@@ -1,0 +1,101 @@
+version: 1.0.0
+hooks:
+  - expression: eth.type = 0x0806
+    location: eth.payload
+    decoding: ARP
+decodings:
+  ARP:
+    name: ARP
+    long_name: Address Resolution Protocol
+    fields:
+      - long_name: Hardware type
+        name: HW type
+        tag: hwtype
+        format: decimal
+        length: 16
+        states:
+          - name: Ethernet
+            value: 1
+      - long_name: Protocol type
+        name: Proto type
+        tag: prototype
+        length: 16
+        states:
+          - name: IPv4
+            value: 2048
+          - name: IPv6
+            value: 34525
+      - long_name: Hardware size
+        name: HW size
+        tag: hwsize
+        format: decimal
+        length: 8
+      - long_name: Protocol size
+        name: Proto size
+        tag: protosize
+        length: 8
+        format: decimal
+      - name: Opcode
+        short_name: Opcode
+        length: 16
+        format: decimal
+        summary: true
+        states:
+          - name: Request
+            value: 1
+          - name: Reply
+            value: 2
+      - long_name: Sender Hardware address
+        name: Sender HW Address
+        tag: src.hw
+        length: ^.hwsize * 8
+        enable: ^.hwtype != 1 || ^.hwsize != 6
+      - long_name: Sender MAC address
+        name: Sender MAC
+        tag: src.hw_mac
+        extend: MACAddress
+        enable: ^.hwtype == 1 && ^.hwsize == 6
+      - long_name: Sender IP address
+        name: Sender IP
+        tag: src.proto_ipv4
+        extend: IPV4Address
+        enable: ^.prototype == 0x0800 && ^.protosize == 4
+      - long_name: Sender IP address
+        name: Sender IP
+        tag: src.proto_ipv6
+        extend: IPV6Address
+        enable: ^.prototype == 0x86DD && ^.protosize == 16
+      - long_name: Sender Protocol address
+        name: Sender proto address
+        tag: src.proto
+        length: ^.protosize * 8
+        enable: >-
+          ( ^.prototype != 0x0800 || ^.protosize != 4 ) && ( ^.prototype != 0x86DD
+          || ^.protosize != 16 )
+      - long_name: Target Hardware address
+        name: Target HW Address
+        tag: dst.hw
+        length: ^.hwsize * 8
+        enable: ^.hwtype != 1 || ^.hwsize != 6
+      - long_name: Target MAC address
+        name: Target MAC
+        tag: dst.hw_mac
+        extend: MACAddress
+        enable: ^.hwtype == 1 && ^.hwsize == 6
+      - long_name: Target IP address
+        name: Target IP
+        tag: dst.proto_ipv4
+        extend: IPV4Address
+        enable: ^.prototype == 0x0800 && ^.protosize == 4
+      - long_name: Target IP address
+        name: Target IP
+        tag: dst.proto_ipv6
+        extend: IPV6Address
+        enable: ^.prototype == 0x86DD && ^.protosize == 16
+      - long_name: Target Protocol address
+        name: Target proto address
+        tag: dst.proto
+        length: ^.protosize * 8
+        enable: >-
+          ( ^.prototype != 0x0800 || ^.protosize != 4 ) && ( ^.prototype != 0x86DD
+          || ^.protosize != 16 )

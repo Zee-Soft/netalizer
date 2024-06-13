@@ -1,0 +1,28 @@
+version: 1.0.0
+template:
+  - ./mrp.wdb
+
+variables:
+  MRPDU_AttributeListType_Enabled: false
+  MRPDU_FourPack_Enabled: 'false'
+  MRPDU_FourPack_States: {}
+  MRPDU_Messagess_States:
+    - name: VLAN Identifier
+      value: 1
+  MRPDU_FirstValue_Field:
+    fields:
+      - name: VLAN ID
+        length: 16
+
+hooks:
+  - expression: eth.type == 0x88F5
+    location: eth.payload
+    protocol: MVRP
+decodings:
+  MVRP:
+    name: Multiple VLAN Registration Protocol
+    tag: mrp-mvrp
+    fields:
+      - name: MVRP-MRP
+        extend: MRPDU
+

@@ -1,0 +1,130 @@
+version: 1.0.0
+type: template
+parameters:
+  - MRPDU_Messagess_States
+  - MRPDU_FourPack_Enabled
+  - MRPDU_FourPack_States
+  - MRPDU_FirstValue_Field
+  - MRPDU_AttributeListType_Enabled
+decodings:
+  MRPDU:
+    fields:
+      - name: Protocol Version
+        length: 8
+      - name: Messages
+        while: .attributetype != 0
+        extend: MRPDU_Messagess
+      - name: End Mark
+        length: 16
+  MRPDU_Messagess:
+    fields:
+      - name: Attribute Type
+        tag: attributetype
+        states: ${{MRPDU_Messagess_States}}
+        length: 8
+      - name: Attribute Length
+        length: 8
+      - name: Attribute List Length
+        enable: ${{MRPDU_AttributeListType_Enabled}}
+        length: 16
+      - name: Vector Attribute
+        tag: vectorattribute
+        extend: MRPDU_VectorAttribute
+        while: .vectorheader != 0
+      - name: End Mark
+        length: 16
+  MRPDU_VectorAttribute:
+    fields:
+      - name: Vector Header
+        extend: MRPDU_VectorHeader
+        tag: vectorheader
+      - name: First Value
+        extend: ${{MRPDU_FirstValue_Field}}
+      - name: threepack
+        enable: ^.vectorheader.numofvalues != 0
+        loop: ( ( ^.vectorheader.numofvalues + 2 ) / 3 ) - 1
+        extend: MRPDU_ThreePack
+      - name: threepack_confitional
+        enable: ^.vectorheader.numofvalues != 0
+        extend: MRPDU_ThreePack_Conditional
+      - name: fourpack
+        enable: ${{MRPDU_FourPack_Enabled}}
+        loop: ^.vectorheader.numofvalues
+        extend: MRPDU_FourPack
+      - tag: padding
+        enable: ${{MRPDU_FourPack_Enabled}} && ^.vectorheader.numofvalues % 4 != 0
+        length: ( 4 - ^.vectorheader.numofvalues % 4 ) * 2
+  MRPDU_VectorHeader:
+    fields:
+      - name: Leave All Events
+        length: 3
+        states:
+          - name: Null Leave All Event
+            value: 0
+          - name: Leave All
+            value: 1
+      - name: Number Of Values
+        tag: numofvalues
+        length: 13
+  MRPDU_ThreePack:
+    type: three_pack
+    length: 8
+    _states:
+      - name: New
+        value: 0
+      - name: JoinIn
+        value: 1
+      - name: In
+        value: 2
+      - name: JoinMt
+        value: 3
+      - name: Mt
+        value: 4
+      - name: Lv
+        value: 5
+    fields:
+      - name: Attribute Event
+        tag: attributeevent
+        extend: MRPDU_ThreePack_States
+      - name: Attribute Event
+        tag: attributeevent
+        extend: MRPDU_ThreePack_States
+      - name: Attribute Event
+        tag: attributeevent
+        extend: MRPDU_ThreePack_States
+  MRPDU_ThreePack_Conditional:
+    type: three_pack
+    length: 8
+    fields:
+      - name: Attribute Event
+        tag: attributeevent
+        extend: MRPDU_ThreePack_States
+      - name: Attribute Event
+        tag: attributeevent
+        extend: MRPDU_ThreePack_States
+        enable: ^.vectorheader.numofvalues % 3 != 1
+      - name: Attribute Event
+        tag: attributeevent
+        extend: MRPDU_ThreePack_States
+        enable: ^.vectorheader.numofvalues % 3 == 0
+  MRPDU_FourPack:
+    fields:
+      - name: Decleration Event
+        tag: declerationevent
+        states: ${{MRPDU_FourPack_States}}
+        length: 2
+
+  MRPDU_ThreePack_States:
+    states:
+      - name: New
+        value: 0
+      - name: JoinIn
+        value: 1
+      - name: In
+        value: 2
+      - name: JoinMt
+        value: 3
+      - name: Mt
+        value: 4
+      - name: Lv
+        value: 5 

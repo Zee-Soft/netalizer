@@ -1,0 +1,328 @@
+version: 1.0.0
+hooks:
+  - expression: '( tcp.dstport == 13400 ) && ( tcp.payload:length > 6 )'
+    location: tcp.payload
+    decoding: DoIP
+  - expression: '( udp.dstport == 13400 ) && ( udp.payload:length > 6 )'
+    location: udp.payload
+    decoding: DoIP
+decodings:
+  DoIP:
+    long_name: Diagnostic over IP
+    short_name: DoIP
+    tag: doip
+    fields:
+      - name: Protocol Version
+        length: 8
+      - name: Inverted Protocol Version
+        length: 8
+      - long_name: Payload Type
+        summary: true
+        name: type
+        length: 16
+        states:
+          - name: Generic DoIP header negative acknowledge
+            value: 0
+          - name: 'Vehicle identifcation request message '
+            value: 1
+          - name: Vehicle identifcation request message with EID
+            value: 2
+          - name: Vehicle identifcation request message with VIN
+            value: 3
+          - name: Vehicle announcement message/vehicle identifcation response message
+            value: 4
+          - name: Routing activation request
+            value: 5
+          - name: Routing activation response
+            value: 6
+          - name: Alive check request
+            value: 7
+          - name: Alive check response
+            value: 8
+          - name: Reserved by this part of ISO 13400
+            start: 9
+            end: 16384
+          - name: 'DoIP entity status request '
+            value: 16385
+          - name: DoIP entity status response
+            value: 16386
+          - name: Diagnostic power mode information request
+            value: 16387
+          - name: Diagnostic power mode information response
+            value: 16388
+          - name: Reserved by this part of ISO 13400
+            start: 16389
+            end: 32768
+          - name: Diagnostic message
+            value: 32769
+          - name: Diagnostic message positive acknowledgement
+            value: 32770
+          - name: Diagnostic message negative acknowledgement
+            value: 32771
+          - name: Reserved by this part of ISO 13400
+            start: 32772
+            end: 61439
+          - name: Reserved for manufacturer-specifc use
+            start: 61440
+            end: 65535
+      - long_name: Payload length
+        name: length
+        length: 32
+        format: decimal
+      - name: Payload
+        extend: DoIPPayload
+  DoIPPayload:
+    type: switch
+    switch: ^.type
+    fields:
+      - case: 0
+        name: Generic DoIP header NACK code
+        length: 8
+        states:
+          - name: Incorrect pattern format
+            value: 0
+          - name: Unknown payload type
+            value: 1
+          - name: Message too large
+            value: 2
+          - name: Out of memory
+            value: 3
+          - name: Invalid payload length
+            value: 4
+          - name: Reserved by this part of ISO 13400
+            start: 5
+            end: 255
+      - case: 2
+        name: EID
+        extend: MACAddress
+      - case: 3
+        name: VIN
+        length: 136
+      - case: 4
+        name: Announcement
+        extend: Announcement
+      - case: 5
+        name: Routing Activation request
+        extend: RoutingActivationRequest
+      - case: 6
+        name: Routing Activation request
+        extend: RoutingActivationResponse
+      - case: 32769
+        name: Diagnostic message
+        extend: DiagnosticMessage
+      - case: 32770
+        name: Diagnostic message ACK
+        extend: DiagnosticMessagePositiveACK
+      - case: 32771
+        name: Diagnostic message NACK
+        extend: DiagnosticMessagePositiveNACK
+      - case: 8
+        name: Alive check response
+        extend: AliveCheckResponse
+      - case: 16388
+        name: Diagnostic power mode information response
+        extend: DiagnosticInformationReesponse
+      - case: 16386
+        name: DoIP entity status response
+        extend: EntityStatusResponse
+  Announcement:
+    fields:
+      - name: VIN
+        length: 136
+      - name: Logical Addrss
+        length: 16
+      - name: EID
+        length: 48
+      - name: GID
+        length: 48
+      - name: Further Action required
+        length: 8
+        states:
+          - name: No further action required
+            value: 0
+          - name: Reserved by this part of ISO 13400
+            start: 1
+            end: 15
+          - name: Routing activation required to initiate central security.
+            value: 16
+          - name: Available for additional OEM-specifc use.
+            start: 17
+            end: 255
+      - name: VIN/GID sync status
+        enable: ^.^.^.length > 32
+        length: 8
+        states:
+          - name: VIN and/or GID are synchronized
+            value: 0
+          - name: Reserved by this part of ISO 13400
+            start: 1
+            end: 15
+          - name: 'Incomplete: VIN and GID are NOT synchronized.'
+            value: 16
+          - name: Reserved by this part of ISO 13400
+            start: 17
+            end: 255
+  RoutingActivationRequest:
+    fields:
+      - name: Source Address
+        tag: sa
+        length: 16
+      - name: Acrivation Type
+        length: 8
+        states:
+          - value: 0
+            name: Default
+          - value: 1
+            name: WWH-OBD
+          - start: 2
+            end: 223
+            name: ISO/SAE reserved
+          - value: 224
+            name: Central security
+          - start: 225
+            end: 255
+            name: Available for additional OEM-specifc use
+      - name: Reserved ISO 13400
+        length: 32
+      - name: Reserved OEM specific
+        enable: ^.^.^.length > 7
+        length: 32
+  RoutingActivationResponse:
+    fields:
+      - name: Logical address of external test equipment
+        length: 16
+      - name: Logical address of DoIP entity
+        length: 16
+      - name: Routing activation responce code
+        length: 8
+        states:
+          - name: Routing activation denied due to unknown source address.
+            value: 0
+          - name: >-
+              Routing activation denied because all concurrently supported
+              TCP_DATA sockets are registered and active.
+            value: 1
+          - name: >-
+              Routing activation denied because an SA different from the table
+              connection entry was received on the already activated TCP_DATA
+              socket.
+            value: 2
+          - name: >-
+              Routing activation denied because the SA is already registered and
+              active on a different TCP_DATA socket.
+            value: 3
+          - name: Routing activation denied due to missing authentication.
+            value: 4
+          - name: Routing activation denied due to rejected confrmation.
+            value: 5
+          - name: >-
+              Routing activation denied due to unsupported routing activation
+              type.
+            value: 6
+          - name: Reserved by this part of ISO 13400.
+            start: 7
+            end: 15
+          - name: Routing successfully activated.
+            value: 16
+          - name: Routing will be activated; confrmation required.
+            value: 17
+          - name: Reserved by this part of ISO 13400.
+            start: 18
+            end: 223
+          - name: Vehicle-manufacturer specifc.
+            value: 224
+            end: 254
+          - name: Reserved by this part of ISO 13400.
+            value: 255
+      - name: Reserved ISO 13400
+        length: 32
+      - name: Reserved OEM specific
+        enable: ^.^.^.length > 9
+        length: 32
+  DiagnosticMessage:
+    fields:
+      - name: Source Address
+        tag: sa
+        length: 16
+      - name: Target Address
+        tag: ta
+        length: 16
+      - name: User Data
+        length: ( ^.^.^.length - 4 ) * 8
+  DiagnosticMessagePositiveACK:
+    fields:
+      - name: Source Address
+        tag: sa
+        length: 16
+      - name: Target Address
+        tag: ta
+        length: 16
+      - name: ACK Code
+        length: 8
+        states:
+          - value: 0
+            name: >-
+              Routing confrmation acknowledge (ACK) message indicating that the
+              diagnostic message was correctly received, processed and put into
+              the transmission buffer of the destination network.
+          - start: 1
+            end: 255
+            name: Reserved ISO 13400
+      - name: Previous User Data
+        enable: ^.^.^.length > 5
+        length: ( ^.^.^.length - 5 ) * 8
+  DiagnosticMessagePositiveNACK:
+    fields:
+      - name: Source Address
+        tag: sa
+        length: 16
+      - name: Target Address
+        tag: ta
+        length: 16
+      - name: NACK Code
+        length: 8
+        states:
+          - name: Reserved by this part of ISO 13400
+            start: 0
+            end: 1
+          - name: Invalid source address mandatory
+            value: 2
+          - name: Unknown target address mandatory
+            value: 3
+          - name: Diagnostic message too large mandatory
+            value: 4
+          - name: Out of memory mandatory
+            value: 5
+          - name: Target unreachable optional
+            value: 6
+          - name: Unknown network optional
+            value: 7
+          - name: Transport protocol error optional
+            value: 8
+          - name: Reserved by this part of ISO 13400
+            start: 9
+            end: 255
+      - name: Previous User Data
+        enable: ^.^.^.length > 5
+        length: ( ^.^.^.length - 5 ) * 8
+  AliveCheckResponse:
+    fields:
+      - name: Source Address
+        length: 16
+  DiagnosticInformationReesponse:
+    fields:
+      - name: Diagnostic power mode
+        length: 8
+  EntityStatusResponse:
+    fields:
+      - name: Node type
+        length: 8
+      - long_name: Max. concurrent TCP_DATA socket
+        name: MCTS
+        length: 8
+      - long_name: Currently open TCP_DATA sockets
+        name: NCTS
+        length: 8
+      - long_name: Max. data size
+        name: MDS
+        length: 32

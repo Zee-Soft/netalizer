@@ -1,0 +1,638 @@
+version: 1.0.0
+hooks:
+  - expression: eth.type == 0x88F7
+    location: eth.payload
+    decoding: PTP
+  - expression: udp.srcport == 319
+    location: udp.payload
+    decoding: PTP
+  - expression: udp.srcport == 320
+    location: udp.payload
+    decoding: PTP
+decodings:
+  PTP:
+    tag: ptp
+    fields:
+      - tag: version
+        length: 4
+        start: 12
+      - type: else_if
+        start: -16
+        fields:
+        - long_name: Precision Time Protocol V2 (IEEE1588)
+          name: PTPv2
+          tag: v2
+          enable: ptp.version == 2
+          extend: PTPv2
+  PTPv2:
+    fields:
+      - tag: header
+        extend: PTPv2Header
+      - extend: Payload
+  PTPv2Header:
+    length: 272
+    fields:
+      - name: Transport specific
+        extend: TransportSpecific
+      - name: Message Type
+        tag: messagetype
+        length: 4
+        states:
+          - name: Sync
+            value: 0
+          - name: Delay_Req
+            value: 1
+          - name: PDelay_Req
+            value: 2
+          - name: PDelay_Resp
+            value: 3
+          - name: reserved
+            start: 4
+            end: 7
+          - name: Follow_Up
+            value: 8
+          - name: Delay_Resp
+            value: 9
+          - name: PDelay_Resp_Follow_Up
+            value: 10
+          - name: Announce
+            value: 11
+          - name: Signaling
+            value: 12
+          - name: Management
+            value: 14
+          - name: reserved
+            start: 15
+            end: 16
+      - name: reserved1
+        length: 4
+      - name: Version
+        length: 4
+        format: decimal
+      - name: Message Length
+        tag: messagelength
+        length: 16
+        format: decimal
+      - name: Domain Number
+        length: 8
+        format: decimal
+      - name: reserved2
+        length: 8
+      - name: Flags
+        extend: PTPv2Flags
+      - name: Correction
+        length: 64
+        extend: int
+      - name: reserved
+        length: 32
+      - name: Source Port Identity
+        extend: PortIdentity
+      - name: Sequence ID
+        length: 16
+      - name: Control Field
+        length: 8
+      - name: Log message interval
+        length: 8
+        extend: int
+  TransportSpecific:
+    name: Transport Specific
+    mask_type: all
+    length: 4
+    summary: true
+    fields:
+      - name: reserved
+        length: 3
+      - name: 802.1as Conform
+        length: 1
+  PTPv2Flags:
+    mask_type: all
+    summary: true
+    length: 16
+    fields:
+      - name: reserved
+        tag: reserved0
+        length: 1
+      - name: Security
+        length: 1
+      - name: Pro Specific 2
+        length: 1
+      - name: Pro Specific 1
+        length: 1
+      - name: reserved
+        tag: reserved1
+        length: 3
+      - name: Unicast
+        length: 1
+      - name: Two Step
+        length: 1
+      - name: Alternate Master
+        length: 1
+      - name: Frequency Traceable
+        length: 1
+      - name: Time Traceabl
+        length: 1
+      - name: Time Scale
+        length: 1
+      - name: UTC Reasonable
+        length: 1
+      - name: LI59
+        length: 1
+      - name: LI61
+        length: 1
+  Payload:
+    type: switch
+    fields:
+      - extend: Sync
+        enable: 'ptp.v2.messagetype == #PTPv2Header.$messagetype.$Sync.value'
+      - extend: Delay_Req
+        enable: 'ptp.v2.messagetype == #PTPv2Header.$messagetype.$Delay_Req.value'
+      - extend: PDelay_Req
+        enable: 'ptp.v2.messagetype == #PTPv2Header.$messagetype.$PDelay_Req.value'
+      - extend: PDelay_Resp
+        enable: 'ptp.v2.messagetype == #PTPv2Header.$messagetype.$PDelay_Resp.value'
+      - extend: Follow_Up
+        enable: 'ptp.v2.messagetype == #PTPv2Header.$messagetype.$Follow_Up.value'
+      - extend: Delay_Resp
+        enable: 'ptp.v2.messagetype == #PTPv2Header.$messagetype.$Delay_Resp.value'
+      - extend: PDelay_Resp_Follow_Up
+        enable: >-
+          ptp.v2.messagetype ==
+          #PTPv2Header.$messagetype.$PDelay_Resp_Follow_Up.value
+      - extend: Announce
+        enable: 'ptp.v2.messagetype == #PTPv2Header.$messagetype.$Announce.value'
+      - extend: Signaling
+        enable: 'ptp.v2.messagetype == #PTPv2Header.$messagetype.$Signaling.value'
+      - extend: Management
+        enable: 'ptp.v2.messagetype == #PTPv2Header.$messagetype.$Management.value'
+  Announce:
+    fields:
+      - name: Origin Timestamp
+        extend: Timestamp
+      - name: Current Utc Offset
+        length: 16
+      - name: reserved
+        length: 8
+      - name: Grandmaster Priority 1
+        length: 8
+      - name: Grandmaster Clock Quality
+        extend: ClockQuality
+      - name: Grandmaster Priority 2
+        length: 8
+      - name: Grandmaster Identity
+        extend: ClockIdentity
+      - name: Steps Removed
+        length: 16
+      - name: Time Source
+        length: 8
+  Sync:
+    fields:
+      - name: Origin Timestamp
+        extend: Timestamp
+  Delay_Req:
+    fields:
+      - name: Origin Timestamp
+        extend: Timestamp
+  Follow_Up:
+    fields:
+      - name: Precise Origin Timestamp
+        extend: Timestamp
+  Delay_Resp:
+    fields:
+      - name: Recieve Timestamp
+        extend: Timestamp
+      - name: Requestion Port Identity
+        extend: PortIdentity
+  PDelay_Req:
+    fields:
+      - name: Origin Timestamp
+        extend: Timestamp
+      - name: reserved
+        length: 80
+  PDelay_Resp:
+    fields:
+      - name: Request Recept Timestamp
+        extend: Timestamp
+      - name: Request Receipt Timestamp
+        extend: PortIdentity
+  PDelay_Resp_Follow_Up:
+    fields:
+      - name: Response Origin Timestamp
+        extend: Timestamp
+      - name: Response Port identity
+        extend: PortIdentity
+  Signaling:
+    fields:
+      - name: Target Port Identity
+        extend: PortIdentity
+      - name: TLV
+        extend: TLV
+        length: '( ptp.v2.messagelength * 8 ) - #PTPv2Header.length'
+  Management:
+    fields:
+      - name: Target Prot Identity
+        extend: PortIdentity
+      - name: Starting Boudary Hops
+        length: 8
+      - name: Boundary Hops
+        length: 8
+      - tag: reserved0
+        name: reserved
+        length: 4
+      - name: Action
+        length: 4
+        states:
+          - name: GET
+            value: 0
+          - name: SET
+            value: 1
+          - name: RESPONSE
+            value: 2
+          - name: COMMAND
+            value: 3
+          - name: ACKNOWLEDGE
+            value: 4
+          - name: Reserved
+            start: 5
+            end: 15
+      - tag: reserved1
+        name: reserved
+        length: 8
+      - name: Management TLV
+        extend: ManagementTLV
+  TLV:
+    fields:
+      - name: TLV Type
+        tag: type
+        length: 16
+        states:
+          - name: Reserved
+            value: 0
+          - name: MANAGEMENT
+            value: 1
+          - name: MANAGEMENT_ERROR_STATUS
+            value: 2
+          - name: ORGANIZATION_EXTENSION
+            value: 3
+          - name: REQUEST_UNICAST_TRANSMISSION
+            value: 4
+          - name: GRANT_UNICAST_TRANSMISSION
+            value: 5
+          - name: CANCEL_UNICAST_TRANSMISSION
+            value: 6
+          - name: ACKNOWLEDGE_CANCEL_UNICAST_TRANSMISSION
+            value: 7
+          - name: PATH_TRACE
+            value: 8
+          - name: ALTERNATE_TIME_OFFSET_INDICATOR
+            value: 9
+          - name: RESERVED_FOR_STANDARD_TLV
+            start: 10
+            end: 8191
+          - name: AUTHENTICATION
+            value: 8192
+          - name: AUTHENTICATION_CHALLENGE
+            value: 8193
+          - name: SECURITY_ASSOCIATION_UPDATE
+            value: 8194
+          - name: CUM_FREQ_SCALE_FACTOR_OFFSET
+            value: 8195
+          - name: RESERVED_FOR_EXPERIMENTAL_TLVS
+            start: 8196
+            end: 16383
+          - name: RESERVED
+            start: 16384
+            end: 65535
+      - name: Length
+        tag: length
+        length: 16
+      - enable: '^.type == #TLV.$type.$MANAGEMENT.value'
+        extend: ManagementTLV
+      - enable: '^.type == #TLV.$type.$ORGANIZATION_EXTENSION.value'
+        extend: OrganizationExtensionTLV
+      - enable: '^.type == #TLV.$type.$MANAGEMENT_ERROR_STATUS.value'
+        extend: ManagementErrorStatusTLV
+  ManagementTLV:
+    fields:
+      - extend: ManagementId
+      - name: data
+        length: ( ^.^.length - 2 ) * 8
+  ManagementId:
+    fields:
+      - name: Management ID
+        length: 16
+        states:
+          - name: NULL_MANAGEMENT
+            value: 0
+          - name: CLOCK_DESCRIPTION
+            value: 1
+          - name: USER_DESCRIPTION
+            value: 2
+          - name: SAVE_IN_NON_VOLATILE_STORAGE
+            value: 3
+          - name: RESET_NON_VOLATILE_STORAGE
+            value: 4
+          - name: INITIALIZE
+            value: 5
+          - name: FAULT_LOG
+            value: 6
+          - name: FAULT_LOG_RESET
+            value: 7
+          - name: Reserved
+            start: 8
+            end: 8191
+          - name: DEFAULT_DATA_SET
+            value: 8192
+          - name: CURRENT_DATA_SET
+            value: 8193
+          - name: PARENT_DATA_SET
+            value: 8194
+          - name: TIME_PROPERTIES_DATA_SET
+            value: 8195
+          - name: PORT_DATA_SET
+            value: 8196
+          - name: PRIORITY1
+            value: 8197
+          - name: PRIORITY2
+            value: 8198
+          - name: DOMAIN
+            value: 8199
+          - name: SLAVE_ONLY
+            value: 8200
+          - name: LOG_ANNOUNCE_INTERVAL
+            value: 8201
+          - name: ANNOUNCE_RECEIPT_TIMEOUT
+            value: 8202
+          - name: LOG_SYNC_INTERVAL
+            value: 8203
+          - name: VERSION_NUMBER
+            value: 8204
+          - name: ENABLE_PORT
+            value: 8205
+          - name: DISABLE_PORT
+            value: 8206
+          - name: TIME
+            value: 8207
+          - name: CLOCK_ACCURACY
+            value: 8208
+          - name: UTC_PROPERTIES
+            value: 8209
+          - name: TRACEABILITY_PROPERTIES
+            value: 8210
+          - name: TIMESCALE_PROPERTIES
+            value: 8211
+          - name: UNICAST_NEGOTIATION_ENABLE
+            value: 8212
+          - name: PATH_TRACE_LIST
+            value: 8213
+          - name: PATH_TRACE_ENABLE
+            value: 8214
+          - name: GRANDMASTER_CLUSTER_TABLE
+            value: 8215
+          - name: UNICAST_MASTER_TABLE
+            value: 8216
+          - name: UNICAST_MASTER_MAX_TABLE_SIZE
+            value: 8217
+          - name: ACCEPTABLE_MASTER_TABLE
+            value: 8218
+          - name: ACCEPTABLE_MASTER_TABLE_ENABLED
+            value: 8219
+          - name: ACCEPTABLE_MASTER_MAX_TABLE_SIZE
+            value: 8220
+          - name: ALTERNATE_MASTER
+            value: 8221
+          - name: ALTERNATE_TIME_OFFSET_ENABLE
+            value: 8222
+          - name: ALTERNATE_TIME_OFFSET_NAME
+            value: 8223
+          - name: ALTERNATE_TIME_OFFSET_MAX_KEY
+            value: 8224
+          - name: ALTERNATE_TIME_OFFSET_PROPERTIES
+            value: 8225
+          - name: Reserved
+            start: 8226
+            end: 16383
+          - name: TRANSPARENT_CLOCK_DEFAULT_DATA_SET
+            value: 16384
+          - name: TRANSPARENT_CLOCK_PORT_DATA_SET
+            value: 16385
+          - name: PRIMARY_DOMAIN
+            value: 16386
+          - name: Reserved
+            start: 16387
+            end: 24575
+          - name: DELAY_MECHANISM
+            value: 24576
+          - name: LOG_MIN_PDELAY_REQ_INTERVAL
+            value: 24577
+          - name: Reserved
+            start: 24578
+            end: 49151
+          - name: implementation_specific
+            start: 49152
+            end: 57343
+          - name: alternate PTP
+            start: 57344
+            end: 65534
+          - name: Reserved
+            value: 65535
+  ManagementErrorStatusTLV:
+    fields:
+      - name: Managemernt Error Id
+        length: 16
+        status:
+          - name: Reserved
+            value: 0
+          - name: RESPONSE_TOO_BIG
+            value: 1
+          - name: NO_SUCH_ID
+            value: 2
+          - name: WRONG_LENGTH
+            value: 3
+          - name: WRONG_VALUE
+            value: 4
+          - name: NOT_SETABLE
+            value: 5
+          - name: NOT_SUPPORTED
+            value: 6
+          - name: Reserved
+            start: 7
+            end: 49151
+          - name: Implementation_specific
+            start: 49152
+            end: 57343
+          - name: PTP Profile Defined
+            start: 57344
+            end: 65533
+          - name: GENERAL_ERROR
+            value: 65534
+          - name: Reserved
+            value: 65535
+      - extend: ManagementId
+      - name: reserved
+        length: 32
+      - name: Display Data
+        tag: text
+        extend: PTPv2Text
+      - name: pad
+        length: '( ( ^.^.length - 8 ) - ^.text:lenght ) * 8 '
+  OrganizationExtensionTLV:
+    fields:
+      - name: Organization Id
+        length: 24
+      - name: Organization Subtype
+        length: 24
+      - name: Data
+        length: ( ^.^.length - 6 ) * 8
+  PathTraceTLV:
+    fields:
+      - name: Path Sequence
+        extend: ClockIdentity
+        length: ^.^.length / 8
+  AlternateTimeOffsetTLV:
+    fields:
+      - name: Key Field
+        length: 8
+      - name: Current Offset
+        length: 32
+        type: int
+      - name: Jump Seconds
+        length: 32
+        type: int
+      - name: Time Of Next Jump
+        length: 48
+      - name: Display Name
+        extend: PTPv2Text
+  AuthenticationTLV:
+    fields:
+      - name: Lifetime ld
+        length: 16
+      - name: Replay Counter
+        length: 32
+      - name: Key Id
+        length: 16
+      - name: Algorithm Id
+        tag: algorithmid
+        length: 8
+        states:
+          - name: 'NULL'
+            value: 0
+          - name: HMAC-SHA 1-96
+            tag: hmacsha1
+            value: 1
+          - name: HMAC-SHA 256-96
+            tag: hmacsha256
+            value: 2
+          - name: Reserved
+            start: 3
+            end: 128
+          - name: Implementation_Specific
+            start: 129
+            end: 255
+      - name: Reserved
+        length: 8
+      - name: pad
+        enabled: '^.algorithmid == #AuthenticationTLV.$algorithmid.$NULL.value'
+        length: 16
+      - name: pad
+        enabled: '^.algorithmid == #AuthenticationTLV.$algorithmid.$hmacsha1.value'
+        length: 4
+  AuthenticationChallengeTLV:
+    fields:
+      - name: challengeType
+        length: 8
+      - name: reserved
+        length: 8
+      - name: request Nonce
+        length: 32
+      - name: Response nonce
+        length: 32
+  SecurityAssociationUpdateTLV:
+    fields:
+      - name: address Type
+        length: 8
+        states:
+          - name: All
+            value: 0
+          - name: Multicast
+            value: 1
+          - name: P-Multicast
+            value: 2
+          - name: Unicast
+            value: 3
+          - name: Reserved
+            start: 4
+            end: 255
+      - name: reserved
+        length: 8
+      - name: Next key Id
+        length: 16
+      - name: Next Lifetime Id
+        length: 16
+  CumFreqScaleFactorOffset:
+    fields:
+      - name: Cumulative Frequecy Scale Daactor offset
+        length: 32
+  TimeInterval:
+    fields:
+      - name: Time Interval
+        length: 64
+        type: int
+        unit: ns
+  Timestamp:
+    length: 80
+    fields:
+      - name: Seconds
+        length: 48
+        summary: true
+        unit: s
+      - name: Nanoseconds
+        length: 32
+        summary: true
+        unit: ns
+  ClockIdentity:
+    fields:
+      - name: Clock Identity
+        length: 64
+  PortIdentity:
+    fields:
+      - extend: ClockIdentity
+      - name: Port Number
+        length: 16
+  PortAddress:
+    fields:
+      - name: networkProtocol
+        length: 16
+      - name: Address Length
+        tag: addresslength
+        length: 16
+      - name: Address Field
+        length: ^.addresslength
+  ClockQuality:
+    fields:
+      - name: Clock Class
+        length: 8
+      - name: Clock Accuracy
+        length: 8
+      - name: Offset Scaled Log Variance
+        length: 16
+  PTPv2Text:
+    fields:
+      - name: Length
+        tag: length
+        length: 8
+      - name: Value
+        length: ^.length
+  FaultRecord:
+    fields:
+      - name: Fault Record Length
+        length: 16
+      - name: Fault Time
+        extend: Timestamp
+      - name: Severrity Code
+        length: 8
+      - name: Fault Name
+        extend: PTPv2Text
+      - name: Fault Value
+        extend: PTPv2Text
+      - name: Fault Description
+        extend: PTPv2Text

@@ -1,0 +1,150 @@
+version: 1.0.0
+template:
+  - ./mrp.wdb
+variables:
+  MRPDU_AttributeListType_Enabled: true
+  MRPDU_FourPack_Enabled: '^.^.attributetype == #MRPDU_Messagess.states.$Listener.value'
+  MRPDU_Messagess_States:
+    - name: Talker Advertise
+      tag: TalkerAdvertise
+      value: 1
+    - name: Talker Failed
+      tag: TalkerFailed
+      value: 2
+    - name: Listener
+      value: 3
+    - name: Domain
+      value: 4
+  MRPDU_FourPack_States: 
+    - name: Ignore
+      value: 0
+    - name: Asking Failed
+      value: 1
+    - name: Ready
+      value: 2
+    - name: Ready Failed
+      value: 3
+  MRPDU_FirstValue_Field: MRPDU_FirstValue_Field
+
+hooks:
+  - expression: eth.type == 0x22EA
+    location: eth.protocol
+    decoding: MSRP
+decodings:
+  MSRP:
+    name: Multiple Stream Registration Protocol
+    tag: mrp_msrp
+    fields:
+      - name: MRP
+        extend: MRPDU
+
+  MRPDU_FirstValue_Field:
+    type: switch
+    switch: ^.^.attributetype
+    fields:
+      - case: 4
+        name: Domain
+        extend: Domain
+      - case: 3
+        name: Listener
+        extend: Listener
+      - case: 1
+        name: Talker Advertise
+        extend: TalkerAdvertise
+      - case: 2
+        name: Talker Failed
+  TalkerAdvertise:
+    fields:
+      - name: Stream ID
+        extend: StreamID
+      - name: Data Frame Paramerters
+        extend: DataFrameParamerters
+      - name: Max frame Size
+        length: 16
+      - name: Max Interval Frames
+        length: 16
+      - name: Priority And Rank
+        tyinheritpe: '#PriorityAndRank'
+      - name: Accumulated Latency
+        length: 32
+  TalkerFailed:
+    fields:
+      - name: Talker Advertise
+        extend: TalkerAdvertise
+      - name: Bridge Id
+        length: 64
+      - name: Failure Code
+        length: 8
+        states:
+          - name: Insufficient bandwidth
+            value: 1
+          - name: Insufficient Bridge resources
+            value: 2
+          - name: Insufficient bandwidth for traffic class.
+            value: 3
+          - name: StreamID in use by another Talker
+            value: 4
+          - name: Stream destination_address already in use
+            value: 5
+          - name: Stream preempted by higher rank
+            value: 6
+          - name: Reported latency has changed
+            value: 7
+          - name: Egress port is not AVB capable1
+            value: 8
+          - name: Use a different destination_address (i.e. MAC DA hash table full)
+            value: 9
+          - name: Out of MSRP resources
+            value: 10
+          - name: Out of MMRP resources
+            value: 11
+          - name: >-
+              Cannot store destination_address (i.e. Bridge is out of MAC DA
+              resources)
+            value: 12
+          - name: Requested priority is not an SR Class (3.175) priority
+            value: 13
+          - name: MaxFrameSize (35.2.2.8.4(a)) is too large for media
+            value: 14
+          - name: msrpMaxFanInPorts (35.2.1.4(f)) limit has been reached
+            value: 15
+          - name: Changes in FirstValue for a registered StreamID.
+            value: 16
+          - name: VLAN is blocked on this egress port (Registration Forbidden)2
+            value: 17
+          - name: VLAN tagging is disabled on this egress port (untagged set)
+            value: 18
+          - name: SR class priority mismatch
+            value: 19
+  PriorityAndRank:
+    fields:
+      - name: Data Frame Priority
+        length: 3
+      - name: Rank
+        length: 1
+      - name: Reserved
+        length: 4
+  Listener:
+    fields:
+      - name: Stream ID
+        extend: StreamID
+  StreamID:
+    fields:
+      - name: MAC Address
+        extend: MACAddress
+      - name: Unique Id
+        length: 16
+  DataFrameParamerters:
+    fields:
+      - name: MAC Address
+        extend: MACAddress
+      - name: VLAN Id
+        length: 16
+  Domain:
+    fields:
+      - name: SR Class Id
+        length: 8
+      - name: SR Class Priority
+        length: 8
+      - name: SR Class VID
+        length: 16

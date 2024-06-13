@@ -1,0 +1,99 @@
+version: 1.0.0
+hooks:
+  - expression: ip.proto == 0x2
+    location: ip.payload
+    decoding: IGMP
+decodings:
+  IGMP:
+    short_name: IGMP
+    tag: igmp
+    long_name: Internet Group Management Protocol
+    fields:
+      - name: Type
+        length: 8
+      - name: payload
+        type: switch
+        switch: ^.Type
+        fields:
+          - case: '0x11'
+            name: Message Query
+            extend: MessageQuery
+          - case: '0x22'
+            name: Report Query
+            extend: ReportMessage
+          - case: '0x16'
+            aliases:
+              - igmp.type.request
+            name: Request Query 16
+            extend: Request
+          - case: '0x17'
+            aliases:
+              - igmp.type.request
+            name: Request Query 17
+            extend: Request
+          - case: '0x12'
+            aliases:
+              - igmp.type.request
+            name: Request Query 12
+            extend: Request
+  MessageQuery:
+    fields:
+      - name: max Resp Code
+        length: 8
+      - name: Checksum
+        length: 8
+      - name: Group Address
+        extend: IPV4Address
+      - name: Resv
+        length: 4
+      - name: S
+        length: 1
+      - name: QRV
+        length: 3
+      - name: QQIC
+        length: 8
+      - name: Number of Sources
+        tag: nos
+        length: 16
+      - name: SourceAddrss
+        loop: ^.nos
+        extend: IPV4Address
+  ReportMessage:
+    fields:
+      - name: reserved
+        length: 8
+      - name: Checksum
+        length: 8
+      - name: Reserved
+        length: 16
+      - name: Number Of Groups records
+        tag: nogr
+        length: 16
+      - name: Group Record
+        loop: ^.nogr
+        extend: GroupRecord
+  GroupRecord:
+    fields:
+      - name: Record Type
+        length: 8
+      - name: Aux Data Len
+        tag: adl
+        length: 8
+      - name: Number Of Sources
+        length: 16
+        tag: nos
+      - name: Multicast Address
+        length: 32
+      - name: Source Address
+        extend: IPV4Address
+        loop: ^.nos
+      - name: Auxiliary Data
+        length: ^.adl * 32
+  Request:
+    fields:
+      - name: max Resp Code
+        length: 8
+      - name: Checksum
+        length: 8
+      - name: Group Address
+        extend: IPV4Address

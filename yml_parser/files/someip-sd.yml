@@ -1,0 +1,229 @@
+version: 1.0.0
+defaults:
+  fields:
+    format: decimal
+hooks:
+  - expression: someip.messageid.id == 0xffff8100
+    location: someip.payload
+    decoding: SomeIPSD
+decodings:
+  SomeIPSD:
+    name: SOME/IP-SD
+    tag: someipsd
+    fields:
+      - name: Flags
+        fields:
+          - name: Reboot
+            short_name: Reboot
+            length: 1
+            summary: true
+            format: tf
+          - name: Unicast
+            short_name: Unicast
+            length: 1
+            summary: true
+            format: tf
+          - name: Reserved
+            length: 6
+            format: hex
+      - name: Reserved
+        length: 24
+        format: hex
+      - name: Length of Entries Array
+        tag: entries_len
+        length: 32
+      - extend: Entries
+        loop: ^.entries_len / 16
+      - name: Length of Options Array
+        tag: options_len
+        length: 32
+      - extend: Options
+        length: ^.options_len * 8
+  Entries:
+    name: entries
+    type: else_if
+    fields:
+      - extend: Type1Entry
+        name: Type1Entry
+        enable: .type == 0 || .type == 1
+      - extend: Type2Entry
+        name: Type2Entry
+        enable: .type == 6 || .type == 7
+  Type1Entry:
+    fields:
+      - name: Type
+        short_name: Type
+        length: 8
+        summary: true
+        states:
+          - name: FindService
+            value: 0
+          - name: OfferService
+            value: 1
+      - name: Index 1st options
+        length: 8
+      - name: Index 2nd options
+        length: 8
+      - name: Number of option 1
+        length: 4
+      - name: Number of option 2
+        length: 4
+      - name: Service ID
+        short_name: Service
+        length: 16
+        format: hex
+        summary: true
+      - name: Instance ID
+        length: 16
+        format: hex
+      - name: Major Version
+        length: 8
+      - name: TTL
+        length: 24
+      - name: Minor Version
+        length: 32
+  Type2Entry:
+    fields:
+      - name: Type
+        short_name: Type
+        length: 8
+        summary: true
+        states:
+          - name: SubscribeEventgroup
+            value: 6
+          - name: SubscribeEventgroupAck
+            value: 7
+      - name: Index 1st options
+        length: 8
+      - name: Index 2nd options
+        length: 8
+      - name: Number of option 1
+        length: 4
+      - name: Number of option 2
+        length: 4
+      - name: Service ID
+        short_name: Service
+        length: 16
+        format: hex
+        summary: true
+      - name: Instance ID
+        length: 16
+        format: hex
+      - name: Major Version
+        length: 8
+      - name: TTL
+        length: 24
+      - name: Reserved
+        length: 12
+      - name: Counter
+        length: 4
+      - name: Eventgroup ID
+        length: 16
+        format: hex
+        summary: true
+        short_name: Eventgroup
+  Options:
+    name: options
+    type: else_if
+    fields:
+      - extend: ConfigurationOption
+        name: Option
+        tag: config
+        enable: .type == 1
+      - extend: IPv4Option
+        aliases:
+          - someipsd.options.entry
+        name: ipv4options
+        tag: ipv4
+        enable: .type == 0x04 || .type == 0x14 || .type == 0x24
+      - extend: IPv6Option
+        aliases:
+          - someipsd.options.entry
+        name: ipv6options
+        tag: ipv6
+        enable: .type == 0x06 || .type == 0x16 || .type == 0x26
+  ConfigurationOption:
+    fields:
+      - name: Length
+        length: 16
+      - name: Type
+        short_name: Type
+        length: 8
+        summary: true
+        states:
+          - name: Configuration
+            value: 1
+      - name: Reserved
+        length: 8
+        format: hex
+      - name: Zero-terminated Configuration String
+        length: .length - 24
+        format: hex
+  IPv4Option:
+    fields:
+      - name: Length
+        length: 16
+      - name: Type
+        short_name: Type
+        length: 8
+        summary: true
+        states:
+          - name: IPv4 Endpoint
+            value: 4
+          - name: IPv4 Multicast
+            value: 20
+          - name: IPv4 SD
+            value: 36
+      - name: Reserved
+        length: 8
+        format: hex
+      - name: IPv4 Address
+        short_name: Address
+        extend: IPV4Address
+        summary: true
+      - name: Reserved
+        length: 8
+        format: hex
+      - name: Layer 4 Protocol
+        short_name: Protocol
+        length: 8
+        states: IPv4.$proto.states
+        summary: true
+      - name: Port Number
+        short_name: Port
+        length: 16
+        summary: true
+  IPv6Option:
+    fields:
+      - name: Length
+        length: 16
+      - name: Type
+        short_name: Type
+        length: 8
+        summary: true
+        states:
+          - name: IPv6 Endpoint
+            value: 6
+          - name: IPv6 Multicast
+            value: 22
+          - name: IPv6 SD
+            value: 38
+      - name: Reserved
+        length: 8
+        format: hex
+      - name: IPv6 Address
+        short_name: Address
+        extend: IPV6Address
+        summary: true
+      - name: Reserved
+        length: 8
+        format: hex
+      - name: Layer 4 Protocol
+        short_name: Protocol
+        length: 8
+        states: IPv6.$nxt.states
+        summary: true
+      - name: Port Number
+        short_name: Port
+        length: 16
+        summary: true

@@ -1,0 +1,68 @@
+
+version: 1.0.0
+hooks:
+  - expression: 'false'
+    location: udp.payload
+    decoding: RTCP
+decodings:
+  RTCP:
+    name: Real-Time Transport Control Protocol
+    short_name: RTCP
+    tag: rtcp
+    fields:
+      - name: Version
+        short_name: Version
+        tag: version
+        length: 2
+        format: decimal
+      - name: Padding
+        short_name: Padding
+        tag: padding
+        length: 1
+        format: decimal
+      - name: Source count
+        short_name: Source count
+        tag: sc
+        length: 5
+        format: decimal
+      - name: Packet type
+        short_name: Packet type
+        tag: pt
+        length: 8
+        format: decimal
+        states:
+          - value: 192
+            name: Full intra-frame request (H.261)
+          - value: 193
+            name: Negative acknowledgement (H.261)
+          - value: 194
+            name: SMPTE time-code mapping
+          - value: 195
+            name: Extended inter-arrival jitter report
+          - value: 200
+            name: Sender report
+          - value: 201
+            name: Receiver report
+          - value: 202
+            name: Source description
+          - value: 203
+            name: Goodbye
+          - value: 204
+            name: Application specific
+          - value: 205
+            name: Generic RTP feedback
+          - value: 206
+            name: Payload-specific feedback
+          - value: 207
+            name: Extended report (RFC 3611)
+          - value: 208
+            name: AVB RTCP packet (IEEE 1733)
+          - value: 209
+            name: Receiver summary information
+          - value: 210
+            name: Port mapping
+      - name: Length
+        short_name: Length
+        tag: length
+        length: 16
+        format: decimal

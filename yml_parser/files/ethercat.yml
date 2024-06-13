@@ -1,0 +1,204 @@
+version: 1.0.0
+defaults:
+  fields:
+    endian: little
+hooks:
+  - expression: eth.type == 0x88A4
+    location: eth.payload
+    decoding: EtherCat
+  - expression: udp.port == 0x88A4
+    location: udp.payload
+    decoding: EtherCat
+decodings:
+  EtherCat:
+    name: EtherCAT
+    fields:
+      - name: Length
+        length: 11
+      - name: reserved
+        length: 1
+      - name: Type
+        length: 4
+      - name: EtherCat PDU
+        tag: pdu
+        extend: PDU
+        enable: ^.type == 1
+        do_while: .next
+      - name: Network Variables
+        extend: PublisherHeader
+        enable: ^.type == 4
+      - name: mailbox
+        extend: Mailbox
+        enable: ^.type == 5
+    fileds:
+      states:
+        - name: EtherCat DLPDUs
+          value: 1
+        - name: Network Variables
+          value: 4
+        - name: Mailbox
+          value: 5
+  PDU:
+    fields:
+      - long_name: Command
+        name: CMD
+        length: 8
+        states:
+          - description: Auto Increment Physical Read
+            name: APRD
+            value: 1
+          - description: Auto Increment Physical Write
+            name: APWR
+            value: 2
+          - description: Auto Increment Physical Read Write
+            name: APRW
+            value: 3
+          - description: Configured Addrss Physical Read
+            name: FPRD
+            value: 4
+          - description: Configured Addrss Physical Write
+            name: FPWR
+            value: 5
+          - description: Configured Addrss Physical Read Write
+            name: FPRW
+            value: 6
+          - description: Broadcast Read
+            name: BRD
+            value: 7
+          - description: Broadcast Write
+            name: BWR
+            value: 8
+          - description: Broadcast Read Write
+            name: BRW
+            value: 9
+          - description: Logical Memory Read
+            name: LRD
+            value: 10
+          - description: Logical Memory Write
+            name: LWR
+            value: 11
+          - description: Logical Memory Read Write
+            name: LRW
+            value: 12
+          - description: Auto Increment Physical read Multiple Write
+            name: ARMW
+            value: 13
+          - description: Configured Address Physical Read Multiple Write
+            name: FRMW
+            value: 14
+      - long_name: Index
+        name: IDX
+        length: 8
+      - long_name: Auto Increment Address
+        name: ADP
+        length: 16
+        enable: >-
+          ^.cmd == #PDU.$CMD.$APRD.value || ^.cmd == #PDU.$CMD.$FPRD.value ||
+          ^.cmd == #PDU.$CMD.$BRD.value || ^.cmd == #PDU.$CMD.$APWR.value || ^.cmd
+          == #PDU.$CMD.$FPWR.value || ^.cmd == #PDU.$CMD.$BWR.value || ^.cmd ==
+          #PDU.$CMD.$APRW.value || ^.cmd == #PDU.$CMD.$FPRW.value || ^.cmd ==
+          #PDU.$CMD.$BRW.value || ^.cmd == #PDU.$CMD.$ARMW.value || ^.cmd ==
+          #PDU.$CMD.$FRMW.value
+      - long_name: Physical Memory/Register Address
+        name: ADO
+        length: 16
+        enable: >-
+          ^.cmd == #PDU.$CMD.$APRD.value || ^.cmd == #PDU.$CMD.$FPRD.value ||
+          ^.cmd == #PDU.$CMD.$BRD.value || ^.cmd == #PDU.$CMD.$APWR.value || ^.cmd
+          == #PDU.$CMD.$FPWR.value || ^.cmd == #PDU.$CMD.$BWR.value || ^.cmd ==
+          #PDU.$CMD.$APRW.value || ^.cmd == #PDU.$CMD.$FPRW.value || ^.cmd ==
+          #PDU.$CMD.$BRW.value || ^.cmd == #PDU.$CMD.$ARMW.value || ^.cmd ==
+          #PDU.$CMD.$FRMW.value
+      - long_name: Logical Address
+        name: ADR
+        length: 32
+        enable: >-
+          ^.cmd == #PDU.$CMD.$LRD.value || ^.cmd == #PDU.$CMD.$LWR.value || ^.cmd
+          == #PDU.$CMD.$LRW.value
+      - long_name: Length
+        name: LEN
+        length: 11
+      - name: reserved
+        length: 3
+      - long_name: Circulating Frame
+        name: C
+        length: 1
+      - long_name: EtherCat PDU Follows
+        name: NEXT
+        length: 1
+      - long_name: reserved
+        name: IRQ
+        length: 16
+      - name: data
+        length: ^.len * 8
+      - long_name: Working Counter
+        name: WKC
+        length: 16
+  PublisherHeader:
+    fields:
+      - long_name: Publisher ID
+        name: PubID
+        length: 48
+      - long_name: Number Of Network Variabes
+        name: CntNV
+        length: 16
+      - long_name: Cycle Number
+        name: CYC
+        length: 16
+      - name: reserved
+        length: 16
+      - name: Network Variable
+        extend: NetworkVar
+        loop: ^.cntnv
+  NetworkVar:
+    fields:
+      - name: Index
+        tag: index
+        length: 16
+      - long_name: Hash Algorithm
+        name: HASH
+        length: 16
+      - long_name: Length
+        name: LEN
+        length: 16
+      - long_name: Quality
+        name: Q
+        length: 16
+      - name: Data
+        length: ^.len * 8
+  Mailbox:
+    fields:
+      - name: Length
+        length: 16
+      - name: Address
+        length: 16
+      - name: Channel
+        length: 6
+      - name: Priority
+        length: 2
+      - name: Type
+        length: 4
+        states:
+          - name: error
+            value: 0
+          - name: reserved
+            value: 1
+          - name: Ethernet Over EtherCat
+            value: 2
+          - name: CAN application protocol over EtherCAT
+            value: 3
+          - name: File Access over EtherCAT
+            value: 4
+          - name: Servo profile over EtherCAT
+            value: 5
+          - name: reserved
+            start: 6
+            end: 14
+          - name: Vendor Specific
+            value: 15
+      - name: Cnt
+        length: 3
+      - name: reserved
+        length: 1
+      - name: Service Data
+        length: ^.length * 8

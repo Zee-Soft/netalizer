@@ -1,0 +1,539 @@
+
+version: 1.0.0
+hooks:
+  - expression: frame.type == 2
+    location: frame.payload
+    decoding: Ethernet
+decodings:
+  Ethernet:
+    name: Ethernet
+    tag: eth
+    fields:
+      - long_name: Destination MAC Address
+        name: Destination
+        extend: MACAddress
+        summary: true
+      - long_name: Source MAC Address
+        name: source
+        extend: MACAddress
+        summary: true
+      - name: Ether Type
+        tag: rawtype
+        extend: EtherType
+      - name: Payload
+        tag: rawpayload
+        aliases:
+          - eth.payload
+        length: frame.payload:length - ( 48 + 48 + 16 + 32 )
+        type: hook
+      - name: Checksum
+        length: 32
+  EtherType:
+    name: Ether Type
+    tag: rawtype
+    aliases:
+      - eth.type
+    length: 16
+    states:
+      - name: IEEE802.3 Length Field
+        start: 0
+        end: 1500
+      - name: Experimental
+        start: 257
+        end: 511
+      - name: XEROX PUP (see 0A00)
+        value: 512
+      - name: PUP Addr Trans (see 0A01)
+        value: 513
+      - name: Nixdorf
+        value: 1024
+      - name: XEROX NS IDP
+        value: 1536
+      - name: DLOG
+        start: 1632
+        end: 1633
+      - name: Internet Protocol version 4 (IPv4)
+        value: 2048
+      - name: X.75 Internet
+        value: 2049
+      - name: NBS Internet
+        value: 2050
+      - name: ECMA Internet
+        value: 2051
+      - name: Chaosnet
+        value: 2052
+      - name: X.25 Level 3
+        value: 2053
+      - name: Address Resolution Protocol (ARP)
+        value: 2054
+      - name: XNS Compatability
+        value: 2055
+      - name: Frame Relay ARP
+        value: 2056
+      - name: Symbolics Private
+        value: 2076
+      - name: Xyplex
+        start: 2184
+        end: 2186
+      - name: Ungermann-Bass net debugr
+        value: 2304
+      - name: Xerox IEEE802.3 PUP
+        value: 2560
+      - name: PUP Addr Trans
+        value: 2561
+      - name: Banyan VINES
+        value: 2989
+      - name: VINES Loopback
+        value: 2990
+      - name: VINES Echo
+        value: 2991
+      - name: Berkeley Trailer nego
+        value: 4096
+      - name: Berkeley Trailer encap/IP
+        start: 4097
+        end: 4111
+      - name: Valid Systems
+        value: 5632
+      - name: TRILL
+        value: 8947
+      - name: L2-IS-IS
+        value: 8948
+      - name: PCS Basic Block Protocol
+        value: 16962
+      - name: BBN Simnet
+        value: 21000
+      - name: DEC Unassigned (Exp.)
+        value: 24576
+      - name: DEC MOP Dump/Load
+        value: 24577
+      - name: DEC MOP Remote Console
+        value: 24578
+      - name: DEC DECNET Phase IV Route
+        value: 24579
+      - name: DEC LAT
+        value: 24580
+      - name: DEC Diagnostic Protocol
+        value: 24581
+      - name: DEC Customer Protocol
+        value: 24582
+      - name: 'DEC LAVC, SCA'
+        value: 24583
+      - name: DEC Unassigned
+        start: 24584
+        end: 24585
+      - name: 3Com Corporation
+        start: 24592
+        end: 24596
+      - name: Trans Ether Bridging
+        value: 25944
+      - name: Raw Frame Relay
+        value: 25945
+      - name: Ungermann-Bass download
+        value: 28672
+      - name: Ungermann-Bass dia/loop
+        value: 28674
+      - name: LRT
+        start: 28704
+        end: 28713
+      - name: Proteon
+        value: 28720
+      - name: Cabletron
+        value: 28724
+      - name: Cronus VLN
+        value: 32771
+      - name: Cronus Direct
+        value: 32772
+      - name: HP Probe
+        value: 32773
+      - name: Nestar
+        value: 32774
+      - name: AT&T_0
+        value: 32776
+      - name: Excelan
+        value: 32784
+      - name: SGI diagnostics
+        value: 32787
+      - name: SGI network games
+        value: 32788
+      - name: SGI reserved
+        value: 32789
+      - name: SGI bounce server
+        value: 32790
+      - name: Apollo Domain
+        value: 32793
+      - name: Tymshare
+        value: 32814
+      - name: 'Tigan, Inc.'
+        value: 32815
+      - name: Reverse Address Resolution Protocol (RARP)
+        value: 32821
+      - name: Aeonic Systems
+        value: 32822
+      - name: DEC LANBridge
+        value: 32824
+      - name: DEC Unassigned
+        start: 32825
+        end: 32828
+      - name: DEC Ethernet Encryption
+        value: 32829
+      - name: DEC Unassigned
+        value: 32830
+      - name: DEC LAN Traffic Monitor
+        value: 32831
+      - name: DEC Unassigned
+        start: 32832
+        end: 32834
+      - name: Planning Research Corp.
+        value: 32836
+      - name: AT&T_1
+        start: 32838
+        end: 32839
+      - name: ExperData
+        value: 32841
+      - name: Stanford V Kernel exp.
+        value: 32859
+      - name: Stanford V Kernel prod.
+        value: 32860
+      - name: Evans & Sutherland
+        value: 32861
+      - name: Little Machines
+        value: 32864
+      - name: Counterpoint Computers
+        value: 32866
+      - name: Univ. of Mass. @ Amherst
+        start: 32869
+        end: 32870
+      - name: Veeco Integrated Auto.
+        value: 32871
+      - name: General Dynamics
+        value: 32872
+      - name: AT&T_2
+        value: 32873
+      - name: Autophon
+        value: 32874
+      - name: ComDesign
+        value: 32876
+      - name: Computgraphic Corp.
+        value: 32877
+      - name: Landmark Graphics Corp.
+        start: 32878
+        end: 32887
+      - name: Matra
+        value: 32890
+      - name: Dansk Data Elektronik
+        value: 32891
+      - name: Merit Internodal
+        value: 32892
+      - name: Vitalink Communications
+        start: 32893
+        end: 32895
+      - name: Vitalink TransLAN III
+        value: 32896
+      - name: Counterpoint Computers
+        start: 32897
+        end: 32899
+      - name: Appletalk
+        value: 32923
+      - name: Datability
+        start: 32924
+        end: 32926
+      - name: Spider Systems Ltd.
+        value: 32927
+      - name: Nixdorf Computers
+        value: 32931
+      - name: Siemens Gammasonics Inc.
+        start: 32932
+        end: 32947
+      - name: DCA Data Exchange Cluster
+        start: 32960
+        end: 32963
+      - name: Banyan Systems
+        start: 32964
+        end: 32965
+      - name: Pacer Software
+        value: 32966
+      - name: Applitek Corporation
+        value: 32967
+      - name: Intergraph Corporation
+        start: 32968
+        end: 32972
+      - name: Harris Corporation
+        start: 32973
+        end: 32974
+      - name: Taylor Instrument
+        start: 32975
+        end: 32978
+      - name: Rosemount Corporation
+        start: 32979
+        end: 32980
+      - name: IBM SNA Service on Ether
+        value: 32981
+      - name: Varian Associates
+        value: 32989
+      - name: Integrated Solutions TRFS
+        start: 32990
+        end: 32991
+      - name: Allen-Bradley
+        start: 32992
+        end: 32995
+      - name: Datability
+        start: 32996
+        end: 33008
+      - name: Retix
+        value: 33010
+      - name: AppleTalk AARP (Kinetics)
+        value: 33011
+      - name: Kinetics
+        start: 33012
+        end: 33013
+      - name: Apollo Computer
+        value: 33015
+      - name: Wellfleet Communications
+        value: 33023
+      - name: 802.1Q Virtual LAN
+        value: 33024
+      - name: Wellfleet Communications
+        start: 33025
+        end: 33027
+      - name: Symbolics Private
+        start: 33031
+        end: 33033
+      - name: Hayes Microcomputers
+        value: 33072
+      - name: VG Laboratory Systems
+        value: 33073
+      - name: Bridge Communications
+        start: 33074
+        end: 33078
+      - name: 'Novell, Inc.'
+        start: 33079
+        end: 33080
+      - name: KTI
+        start: 33081
+        end: 33085
+      - name: Logicraft
+        value: 33096
+      - name: Network Computing Devices
+        value: 33097
+      - name: Alpha Micro
+        value: 33098
+      - name: SNMP
+        value: 33100
+      - name: BIIN
+        start: 33101
+        end: 33102
+      - name: Technically Elite Concept
+        value: 33103
+      - name: Rational Corp
+        value: 33104
+      - name: Qualcomm
+        start: 33105
+        end: 33107
+      - name: Computer Protocol Pty Ltd
+        start: 33116
+        end: 33118
+      - name: Charles River Data System
+        start: 33124
+        end: 33126
+      - name: XTP
+        value: 33149
+      - name: SGI/Time Warner prop.
+        value: 33150
+      - name: HIPPI-FP encapsulation
+        value: 33152
+      - name: 'STP, HIPPI-ST'
+        value: 33153
+      - name: Reserved for HIPPI-6400
+        start: 33154
+        end: 33155
+      - name: Silicon Graphics prop.
+        start: 33156
+        end: 33164
+      - name: Motorola Computer
+        value: 33165
+      - name: Qualcomm
+        start: 33178
+        end: 33187
+      - name: ARAI Bunkichi
+        value: 33188
+      - name: RAD Network Devices
+        start: 33189
+        end: 33198
+      - name: Xyplex
+        start: 33207
+        end: 33209
+      - name: Apricot Computers
+        start: 33228
+        end: 33237
+      - name: Artisoft
+        start: 33238
+        end: 33245
+      - name: Polygon
+        start: 33254
+        end: 33263
+      - name: Comsat Labs
+        start: 33264
+        end: 33266
+      - name: SAIC
+        start: 33267
+        end: 33269
+      - name: VG Analytical
+        start: 33270
+        end: 33272
+      - name: Quantum Software
+        start: 33283
+        end: 33285
+      - name: Ascom Banking Systems
+        start: 33313
+        end: 33314
+      - name: Advanced Encryption Syste
+        start: 33342
+        end: 33344
+      - name: Athena Programming
+        start: 33407
+        end: 33410
+      - name: Charles River Data System
+        start: 33379
+        end: 33386
+      - name: Inst Ind Info Tech
+        start: 33434
+        end: 33435
+      - name: Taurus Controls
+        start: 33436
+        end: 33451
+      - name: Walker Richer & Quinn
+        start: 33452
+        end: 34451
+      - name: Idea Courier
+        start: 34452
+        end: 34461
+      - name: Computer Network Tech
+        start: 34462
+        end: 34465
+      - name: Gateway Communications
+        start: 34467
+        end: 34476
+      - name: SECTRA
+        value: 34523
+      - name: Delta Controls
+        value: 34526
+      - name: Internet Protocol version 6 (IPv6)
+        value: 34525
+      - name: ATOMIC
+        value: 34527
+      - name: Landis & Gyr Powers
+        start: 34528
+        end: 34543
+      - name: Motorola
+        start: 34560
+        end: 34576
+      - name: TCP/IP Compression
+        value: 34667
+      - name: IP Autonomous Systems
+        value: 34668
+      - name: Secure Data
+        value: 34669
+      - name: IEEE Std 802.3 - Ethernet Passive Optical Network (EPON)
+        value: 34824
+      - name: Point-to-Point Protocol (PPP)
+        value: 34827
+      - name: General Switch Management Protocol (GSMP)
+        value: 34828
+      - name: MPLS
+        value: 34887
+      - name: MPLS with upstream-assigned label
+        value: 34888
+      - name: Multicast Channel Allocation Protocol (MCAP)
+        value: 34913
+      - name: PPP over Ethernet (PPPoE) Discovery Stage
+        value: 34915
+      - name: PPP over Ethernet (PPPoE) Session Stage
+        value: 34916
+      - name: IEEE Std 802.1X - Port-based network access control
+        value: 34958
+      - name: IEEE Std 802.1Q - Service VLAN tag identifier (S-Tag)
+        value: 34984
+      - name: Invisible Software
+        start: 35478
+        end: 35479
+      - name: IEEE Std 802 - Local Experimental Ethertype
+        start: 34997
+        end: 34998
+      - name: IEEE Std 802 - OUI Extended Ethertype
+        value: 34999
+      - name: IEEE Std 802.11 - Pre-Authentication (802.11i)
+        value: 35015
+      - name: IEEE Std 802.1AB - Link Layer Discovery Protocol (LLDP)
+        value: 35020
+      - name: IEEE Std 802.1AE - Media Access Control Security
+        value: 35045
+      - name: Provider Backbone Bridging Instance tag
+        value: 35047
+      - name: IEEE Std 802.1Q  - Multiple VLAN Registration Protocol (MVRP)
+        value: 35061
+      - name: IEEE Std 802.1Q - Multiple Multicast Registration Protocol (MMRP)
+        value: 35062
+      - name: IEEE Std 802.11 - Fast Roaming Remote Request (802.11r)
+        value: 35085
+      - name: IEEE Std 802.21 - Media Independent Handover Protocol
+        value: 35095
+      - name: IEEE Std 802.1Qbe - Multiple I-SID Registration Protocol
+        value: 35113
+      - name: TRILL Fine Grained Labeling (FGL)
+        value: 35131
+      - name: IEEE Std 802.1Qbg - ECP Protocol (also used in 802.1BR)
+        value: 35136
+      - name: TRILL RBridge Channel
+        value: 35142
+      - name: GeoNetworking as defined in ETSI EN 302 636-4-1
+        value: 35143
+      - name: NSH (Network Service Header)
+        value: 35151
+      - name: Loopback
+        value: 36864
+      - name: 3Com(Bridge) XNS Sys Mgmt
+        value: 36865
+      - name: 3Com(Bridge) TCP-IP Sys
+        value: 36866
+      - name: 3Com(Bridge) loop detect
+        value: 36867
+      - name: Multi-Topology
+        value: 39458
+      - name: LoWPAN encapsulation
+        value: 41197
+      - name: |-
+          The Ethertype will be used to identify a 'Channel' 
+                in which control messages are encapsulated as payload of GRE packets. 
+                When a GRE packet tagged with the Ethertype is received, the payload 
+                will be handed to the network processor for processing.
+        value: 47082
+      - name: BBN VITAL-LanBridge cache
+        value: 65280
+      - name: ISC Bunker Ramo
+        start: 65280
+        end: 65295
+      - name: Reserved
+        value: 65535
+
+  MACAddress:
+    length: 48
+    fields:
+      - name: MAC Address
+        length: 48
+        format: mac_address
+      - name: LG
+        start: 6
+        length: 1
+        states:
+          - name: Globally unique address
+            value: 0
+          - name: Locally administered address
+            value: 1
+      - name: IG
+        start: 7
+        length: 1
+        states:
+          - name: Individual address
+            value: 0
+          - name: Group address
+            value: 1
