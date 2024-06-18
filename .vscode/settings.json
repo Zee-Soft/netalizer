@@ -1,0 +1,4 @@
+{
+	"cmake.sourceDirectory": "${workspaceFolder}/libs/vsb-io/ICS_VSBIO",
+	"debug.allowBreakpointsEverywhere": true
+}
