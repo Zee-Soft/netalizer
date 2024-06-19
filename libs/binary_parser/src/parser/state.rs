@@ -46,9 +46,28 @@ impl ParseState {
 }
 
 impl State for ParseState {
-  fn solve(&self, expression: &std::rc::Rc<Expression>) -> Option<Number> {
+  fn solve(
+    &self,
+    expression: &std::rc::Rc<Expression>,
+    temp_variables: Option<std::rc::Rc<dyn SchemaInstance>>,
+  ) -> Option<Number> {
     expression.solve(
-      |expression_tag, tag_type| self.get_variable_value(expression_tag, tag_type),
+      |expression_tag, tag_type| {
+        self
+          .get_variable_value(expression_tag, tag_type)
+          .or_else(|| {
+            temp_variables.clone().map_or(None, |v| {
+              v.get_variable_instance(expression_tag)
+                .clone()
+                .map(|inst| match tag_type {
+                  VariableType::Value => inst.get_value(),
+                  VariableType::Start => Some(inst.get_start() as Number),
+                  VariableType::End => Some(inst.get_end() as Number),
+                  VariableType::Length => Some(inst.get_length() as Number),
+                })?
+            })
+          })
+      },
       |expression_tag| self.get_state_value(expression_tag),
     )
   }

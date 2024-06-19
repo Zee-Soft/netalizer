@@ -5,6 +5,8 @@ use crate::traits::VariableInstance;
 
 pub trait Schema {
   fn parse(&self, state: std::rc::Rc<std::cell::RefCell<dyn State>>) -> Result<(), &'static str>;
+  
+  fn get_instance(&self, state: std::rc::Rc<std::cell::RefCell<dyn State>>) -> std::rc::Rc<dyn SchemaInstance>;
 }
 
 pub trait SchemaInstance {

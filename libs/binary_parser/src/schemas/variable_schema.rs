@@ -2,8 +2,10 @@ use super::StaticSchema;
 use crate::expression::Expression;
 use crate::tags::Tag;
 use crate::traits::Schema;
+use crate::traits::SchemaInstance;
 use crate::traits::State;
 use crate::Variable;
+use crate::VariableInstance;
 
 pub struct LoopState {
   key: std::sync::Arc<Tag>,
@@ -69,18 +71,31 @@ fn process_schema(
           expression,
           if_true,
           if_false,
-        } => Ok(if state.borrow().solve(expression).unwrap_or(0.0) != 0.0 {
-          Some(if_true.clone())
-        } else {
-          if_false.clone()
-        }),
+        } => Ok(
+          if state
+            .borrow()
+            .solve(
+              expression,
+              if_true
+                .schema
+                .as_ref()
+                .map_or(None, |s| Some(s.get_instance(state.clone()))),
+            )
+            .unwrap_or(0.0)
+            != 0.0
+          {
+            Some(if_true.clone())
+          } else {
+            if_false.clone()
+          },
+        ),
         GroupNext::Switch {
           cases,
           default,
           expression,
         } => state
           .borrow()
-          .solve(expression)
+          .solve(expression, None)
           .ok_or_else(|| "could not identify the next section")
           .and_then(|v| {
             Ok(
@@ -100,19 +115,19 @@ fn process_schema(
             if state.borrow().get_state_value(&i.key).is_none() {
               let val = state
                 .borrow()
-                .solve(&i.initial)
+                .solve(&i.initial, None)
                 .ok_or("could not initialize state")?;
               state.borrow_mut().set_state_value(&i.key, val);
             } else {
               let val = state
                 .borrow()
-                .solve(&i.increment)
+                .solve(&i.increment, None)
                 .ok_or("could not Increment state")?;
               state.borrow_mut().set_state_value(&i.key, val);
             }
             Ok(())
           })?;
-          if let Some(i) = state.borrow().solve(&condition) {
+          if let Some(i) = state.borrow().solve(&condition, None) {
             if i != 0.0 {
               Ok(Some(if_continue.clone()))
             } else {
@@ -136,7 +151,7 @@ fn process_schema(
 
           state
             .borrow()
-            .solve(&variable.borrow().get_length())
+            .solve(&variable.borrow().get_length(), None)
             .and_then(|length| {
               Some(
                 state
@@ -163,49 +178,66 @@ impl Schema for VariableSchema {
   fn parse(&self, state: std::rc::Rc<std::cell::RefCell<dyn State>>) -> Result<(), &'static str> {
     process_schema(&self.starting_group, &state)
   }
+
+  fn get_instance(
+    &self,
+    state: std::rc::Rc<std::cell::RefCell<dyn State>>,
+  ) -> std::rc::Rc<dyn crate::traits::SchemaInstance> {
+    std::rc::Rc::new(VariableSchemaInstance::new(
+      state.clone(),
+      0,
+      self.starting_group.clone(),
+    ))
+  }
 }
 
-// struct VariableSchemaInstance {
-//   state: std::rc::Rc<std::cell::RefCell<dyn State>>,
-//   location: u64,
-//   schema: std::rc::Rc<VariableSchema>,
-// }
+struct VariableSchemaInstance {
+  state: std::rc::Rc<std::cell::RefCell<dyn State>>,
+  location: u64,
+  schema: std::rc::Rc<Group>,
+}
 
-// impl VariableSchemaInstance {
-//   fn new(
-//     state: std::rc::Rc<std::cell::RefCell<dyn State>>,
-//     location: u64,
-//     schema: std::rc::Rc<VariableSchema>,
-//   ) -> VariableSchemaInstance {
-//     VariableSchemaInstance {
-//       state,
-//       location,
-//       schema,
-//     }
-//   }
-// }
+impl VariableSchemaInstance {
+  fn new(
+    state: std::rc::Rc<std::cell::RefCell<dyn State>>,
+    location: u64,
+    schema: std::rc::Rc<Group>,
+  ) -> VariableSchemaInstance {
+    VariableSchemaInstance {
+      state,
+      location,
+      schema,
+    }
+  }
+}
 
-// impl SchemaInstance for VariableSchemaInstance {
-//   fn get_start(&self) -> u64 {
-//     self.location
-//   }
+impl SchemaInstance for VariableSchemaInstance {
+  fn get_start(&self) -> u64 {
+    self.location
+  }
 
-//   fn get_end(&self) -> u64 {
-//     self.location + self.get_length()
-//   }
+  fn get_end(&self) -> u64 {
+    self.location + self.get_length()
+  }
 
-//   fn get_length(&self) -> u64 {
-//     0
-//   }
+  fn get_length(&self) -> u64 {
+    0
+  }
+  fn get_variable_instance(
+    &self,
+    tag: &std::sync::Arc<Tag>,
+  ) -> Option<std::rc::Rc<dyn VariableInstance>> {
+    None
+  }
 
-//   fn get_child(&self, tag: &std::sync::Arc<Tag>) -> Option<std::rc::Rc<dyn VariableInstance>> {
-//     None
-//   }
+  fn get_variable_instances(&self) -> Vec<std::rc::Rc<dyn VariableInstance>> {
+    vec![]
+  }
 
-//   fn get_children(&self) -> Vec<std::rc::Rc<dyn VariableInstance>> {
-//     vec![]
-//   }
-// }
+  fn get_variables(&self) -> std::rc::Rc<Vec<std::rc::Rc<dyn Variable>>> {
+    std::rc::Rc::new(vec![])
+  }
+}
 
 // impl State for VariableSchemaInstance {
 //   fn solve(&self, expression: &std::rc::Rc<Expression>) -> Option<Number> {

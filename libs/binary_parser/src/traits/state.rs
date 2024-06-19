@@ -9,7 +9,7 @@ use crate::tags::Tag;
 use crate::Hook;
 
 pub trait State {
-  fn solve(&self, expression: &std::rc::Rc<Expression>) -> Option<Number>;
+  fn solve(&self, expression: &std::rc::Rc<Expression>, temp_variables: Option<std::rc::Rc<dyn SchemaInstance>>) -> Option<Number>;
   fn get_buffer(&self) -> std::rc::Rc<Buffer>;
   fn get_buffer_position(&self) -> u64;
   fn get_hook(&self, tag: &std::sync::Arc<Tag>) -> Option<std::rc::Rc<Hook>>;

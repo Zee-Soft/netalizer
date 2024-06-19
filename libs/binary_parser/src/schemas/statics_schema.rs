@@ -19,7 +19,7 @@ struct StaticSchemaState {
 }
 
 pub struct StaticSchema {
-  state: std::rc::Rc<StaticSchemaState>,
+  schema: std::rc::Rc<StaticSchemaState>,
 }
 
 pub fn calculate_length_expression_rec(variables: &[std::rc::Rc<dyn Variable>]) -> Expression {
@@ -71,7 +71,7 @@ impl StaticSchema {
     });
 
     StaticSchema {
-      state: std::rc::Rc::new(StaticSchemaState {
+      schema: std::rc::Rc::new(StaticSchemaState {
         change_buffer_position,
         length_of_schema: if change_buffer_position == true {
           std::rc::Rc::new(calculate_length_expression_rec(&variables[..]))
@@ -93,18 +93,29 @@ impl Schema for StaticSchema {
       .add_schema_instance(std::rc::Rc::new(StaticSchemaInstance::new(
         state.clone(),
         current_location,
-        self.state.clone(),
+        self.schema.clone(),
       )));
 
-    if self.state.change_buffer_position == true {
+    if self.schema.change_buffer_position == true {
       let length = state
         .borrow()
-        .solve(&self.state.length_of_schema)
+        .solve(&self.schema.length_of_schema, None)
         .unwrap_or(0.0) as u64;
       state.borrow_mut().increment_buffer_position(length);
     }
     Ok(())
   }
+
+  fn get_instance(&self, state: std::rc::Rc<std::cell::RefCell<dyn State>>) -> std::rc::Rc<dyn SchemaInstance> {
+    let current_location = state.borrow().get_buffer_position();
+
+    std::rc::Rc::new(StaticSchemaInstance::new(
+      state.clone(),
+      current_location,
+      self.schema.clone(),
+    ))
+  }
+  
 }
 
 pub struct StaticSchemaInstance {
@@ -140,7 +151,7 @@ impl SchemaInstance for StaticSchemaInstance {
     self
       .state
       .borrow()
-      .solve(&self.schema.length_of_schema)
+      .solve(&self.schema.length_of_schema, None)
       .unwrap_or(0.0) as u64
   }
 
@@ -152,7 +163,7 @@ impl SchemaInstance for StaticSchemaInstance {
       let start = self
         .state
         .borrow()
-        .solve(&variable.get_start())
+        .solve(&variable.get_start(), None)
         .unwrap_or(0.0) as u64
         + self.location;
       Some(
@@ -171,7 +182,7 @@ impl SchemaInstance for StaticSchemaInstance {
         let start = self
           .state
           .borrow()
-          .solve(&variable.get_start())
+          .solve(&variable.get_start(), None)
           .unwrap_or(0.0) as u64
           + self.location;
         std::rc::Rc::new(Instance::new(self.state.clone(), start, variable.clone()))

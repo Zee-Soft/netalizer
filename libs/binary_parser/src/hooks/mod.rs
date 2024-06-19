@@ -39,7 +39,7 @@ impl Hooks {
     self.hooks.get(tag).map(|hooks| {
       match hooks
         .iter()
-        .find(|hook| match state.solve(&hook.get_expression()) {
+        .find(|hook| match state.solve(&hook.get_expression(), None) {
           Some(hook) => hook != 0.0,
           None => false,
         }) {

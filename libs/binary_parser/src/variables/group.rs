@@ -5,6 +5,7 @@ use crate::traits::{Endianess, Variable};
 use crate::Expression;
 
 pub struct Group {
+  pub aliases: std::rc::Rc<Vec<std::sync::Arc<Tag>>>,
   pub tag: std::sync::Arc<Tag>,
 
   pub endianess: Endianess,
@@ -16,6 +17,7 @@ pub struct Group {
 
 impl Group {
   pub fn new(
+    aliases: std::rc::Rc<Vec<std::sync::Arc<Tag>>>,
     tag: std::sync::Arc<Tag>,
     endianess: Endianess,
     variables: std::rc::Rc<Vec<std::rc::Rc<dyn Variable>>>,
@@ -23,6 +25,7 @@ impl Group {
     length: Option<std::rc::Rc<Expression>>,
   ) -> Group {
     Group {
+      aliases,
       tag,
       endianess,
       variables: variables.clone(),
@@ -40,6 +43,10 @@ impl Group {
 impl Variable for Group {
   fn is_using_tag(&self, tag: &std::sync::Arc<Tag>) -> bool {
     self.tag == *tag
+  }
+
+  fn get_tags(&self) -> std::rc::Rc<Vec<std::sync::Arc<Tag>>> {
+    self.aliases.clone()
   }
 
   fn get_endianess(&self) -> Endianess {
