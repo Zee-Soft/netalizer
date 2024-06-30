@@ -16,7 +16,7 @@ pub use expression::Token;
 pub use expression::VariableType;
 pub use hooks::Hook;
 pub use parser::Parser;
-pub use schemas::GroupNext;
+pub use schemas::NextSegment;
 pub use schemas::StaticSchema;
 pub use schemas::VariableSchema;
 pub use tags::Tag;

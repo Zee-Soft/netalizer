@@ -7,6 +7,7 @@ decodings:
   ARP:
     name: ARP
     long_name: Address Resolution Protocol
+    type: group
     fields:
       - long_name: Hardware type
         name: HW type

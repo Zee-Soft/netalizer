@@ -17,7 +17,7 @@ variables:
 hooks:
   - expression: eth.type == 0x88F5
     location: eth.payload
-    protocol: MVRP
+    decoding: MVRP
 decodings:
   MVRP:
     name: Multiple VLAN Registration Protocol

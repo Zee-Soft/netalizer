@@ -32,7 +32,7 @@ pub enum StringFormat {
 }
 
 pub trait VariableInstance {
-  fn get_variable(&self) -> Option<std::rc::Rc<dyn Variable>>;
+  fn get_variable(&self) -> std::rc::Rc<dyn Variable>;
   fn get_start(&self) -> u64;
   fn get_end(&self) -> u64;
   fn get_length(&self) -> u64;

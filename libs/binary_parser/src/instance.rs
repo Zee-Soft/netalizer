@@ -27,8 +27,8 @@ impl Instance {
 const CONST_VEV: Vec<std::rc::Rc<dyn VariableInstance>> = vec![];
 
 impl VariableInstance for Instance {
-  fn get_variable(&self) -> Option<std::rc::Rc<dyn Variable>> {
-    Some(self.variable.clone())
+  fn get_variable(&self) -> std::rc::Rc<dyn Variable> {
+    self.variable.clone()
   }
 
   fn get_start(&self) -> u64 {
