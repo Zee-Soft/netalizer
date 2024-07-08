@@ -45,13 +45,14 @@ mod tests {
     data_callback: impl Fn(u64) -> Option<(f64, Vec<u8>)>,
   ) {
     let mut parser = Parser::new();
-    let variables: std::rc::Rc<Vec<std::rc::Rc<dyn Variable>>> = std::rc::Rc::new(vec![std::rc::Rc::new(Raw::new(
-      std::rc::Rc::new(vec![]),
-      Tag::get_tag("test"),
-      Endianess::BigEndian,
-      std::rc::Rc::new(Expression::new(vec![Token::Constant(location as f64)])),
-      std::rc::Rc::new(Expression::new(vec![Token::Constant(length as f64)])),
-    ))]);
+    let variables: std::rc::Rc<Vec<std::rc::Rc<dyn Variable>>> =
+      std::rc::Rc::new(vec![std::rc::Rc::new(Raw::new(
+        std::rc::Rc::new(vec![]),
+        Tag::get_tag("test"),
+        Endianess::BigEndian,
+        std::rc::Rc::new(Expression::new(vec![Token::Constant(location as f64)])),
+        std::rc::Rc::new(Expression::new(vec![Token::Constant(length as f64)])),
+      ))]);
     let schema = std::rc::Rc::new(schemas::StaticSchema::new(variables, true));
     let expression = std::rc::Rc::new(Expression::new(vec![Token::Constant(1.0)]));
     let tags = Tag::get_tag("parser.main");

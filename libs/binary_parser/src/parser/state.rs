@@ -9,21 +9,20 @@ use crate::traits::State;
 use crate::traits::VariableInstance;
 use crate::Hook;
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 pub struct ParseState {
-  buffer: std::rc::Rc<Buffer>,
+  buffer: Rc<Buffer>,
   buffer_position: u64,
-  hooks: std::rc::Rc<std::cell::RefCell<Hooks>>,
-  instances: Vec<std::rc::Rc<dyn SchemaInstance>>,
+  hooks: Rc<std::cell::RefCell<Hooks>>,
+  instances: Vec<Rc<RefCell<dyn SchemaInstance>>>,
   state: HashMap<std::sync::Arc<Tag>, Number>,
 }
 
 impl ParseState {
-  pub fn new(
-    buffer: std::rc::Rc<Buffer>,
-    hooks: std::rc::Rc<std::cell::RefCell<Hooks>>,
-  ) -> ParseState {
+  pub fn new(buffer: Rc<Buffer>, hooks: Rc<std::cell::RefCell<Hooks>>) -> ParseState {
     ParseState {
       buffer,
       buffer_position: 0,
@@ -32,24 +31,13 @@ impl ParseState {
       state: HashMap::new(),
     }
   }
-
-  //   #[warn(dead_code)]
-  //   pub fn new_with_position(buffer: std::rc::Rc<Buffer>, hooks: std::rc::Rc<std::cell::RefCell<Hooks>>, buffer_position: u64) -> ParseState {
-  //     ParseState {
-  //       buffer,
-  //       buffer_position,
-  //       hooks,
-  //       instances: Vec::new(),
-  //       state: HashMap::new(),
-  //     }
-  //   }
 }
 
 impl State for ParseState {
   fn solve(
     &self,
-    expression: &std::rc::Rc<Expression>,
-    temp_variables: Option<std::rc::Rc<dyn SchemaInstance>>,
+    expression: &Rc<Expression>,
+    temp_variables: Option<Rc<RefCell<dyn SchemaInstance>>>,
   ) -> Option<Number> {
     expression.solve(
       |expression_tag, tag_type| {
@@ -57,7 +45,7 @@ impl State for ParseState {
           .get_variable_value(expression_tag, tag_type)
           .or_else(|| {
             temp_variables.clone().map_or(None, |v| {
-              v.get_variable_instance(expression_tag)
+              v.borrow().get_variable_instance(expression_tag)
                 .clone()
                 .map(|inst| match tag_type {
                   VariableType::Value => inst.get_value(),
@@ -72,7 +60,7 @@ impl State for ParseState {
     )
   }
 
-  fn get_buffer(&self) -> std::rc::Rc<Buffer> {
+  fn get_buffer(&self) -> Rc<Buffer> {
     self.buffer.clone()
   }
 
@@ -80,11 +68,11 @@ impl State for ParseState {
     self.buffer_position
   }
 
-  fn get_hook(&self, tag: &std::sync::Arc<Tag>) -> Option<std::rc::Rc<Hook>> {
+  fn get_hook(&self, tag: &std::sync::Arc<Tag>) -> Option<Rc<Hook>> {
     self.hooks.borrow().get_schema(tag, self)
   }
 
-  fn get_hooks(&self) -> std::rc::Rc<std::cell::RefCell<Hooks>> {
+  fn get_hooks(&self) -> Rc<std::cell::RefCell<Hooks>> {
     self.hooks.clone()
   }
 
@@ -100,28 +88,26 @@ impl State for ParseState {
     self.buffer_position -= decrement;
   }
 
-  fn add_schema_instance(&mut self, inst: std::rc::Rc<dyn SchemaInstance>) {
+  fn add_schema_instance(&mut self, inst: Rc<RefCell<dyn SchemaInstance>>) {
     self.instances.push(inst);
   }
 
-  fn get_variable_instance(
-    &self,
-    tag: &std::sync::Arc<Tag>,
-  ) -> Option<std::rc::Rc<dyn VariableInstance>> {
+  fn get_variable_instance(&self, tag: &std::sync::Arc<Tag>) -> Option<Rc<dyn VariableInstance>> {
     Some(
       self
         .instances
         .iter()
-        .rfind(|inst| inst.has_child(tag))?
+        .rfind(|inst| inst.borrow().has_child(tag))?
+        .borrow()
         .get_variable_instance(tag)?,
     )
   }
 
-  fn get_variable_instances(&self) -> Vec<std::rc::Rc<dyn VariableInstance>> {
+  fn get_variable_instances(&self) -> Vec<Rc<dyn VariableInstance>> {
     self
       .instances
       .iter()
-      .flat_map(|inst| inst.get_variable_instances())
+      .flat_map(|inst| inst.borrow().get_variable_instances())
       .collect()
   }
 
@@ -143,6 +129,41 @@ impl State for ParseState {
         VariableType::End => Some(inst.get_end() as Number),
         VariableType::Length => Some(inst.get_length() as Number),
       })?
+  }
+
+  fn get_variable_instance_within_range(
+    &self,
+    tag: &std::sync::Arc<Tag>,
+    bit_start: u64,
+    bit_end: u64,
+  ) -> Option<Rc<dyn VariableInstance>> {
+    self
+      .instances
+      .iter()
+      .rfind(|inst| {
+        if inst.borrow().has_child(tag) {
+          inst.borrow().get_start() >= bit_start && inst.borrow().get_end() <= bit_end
+        } else {
+          false
+        }
+      })?
+      .borrow()
+      .get_variable_instance(tag)
+  }
+
+  fn get_variable_instances_within_range(
+    &self,
+    bit_start: u64,
+    bit_end: u64,
+  ) -> Vec<Rc<dyn VariableInstance>> {
+    // create a function that filters instances by inst.get_start() >= bit_start && inst.get_end() <= bit_end
+
+    self
+      .instances
+      .iter()
+      .filter(|inst| inst.borrow().get_start() >= bit_start && inst.borrow().get_end() <= bit_end)
+      .flat_map(|inst| inst.borrow().get_variable_instances())
+      .collect()
   }
 
   fn get_state_value(&self, tag: &std::sync::Arc<Tag>) -> Option<Number> {

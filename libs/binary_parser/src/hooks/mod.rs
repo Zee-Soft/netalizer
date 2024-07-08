@@ -31,11 +31,7 @@ impl Hooks {
     };
   }
 
-  pub fn get_schema(
-    &self,
-    tag: &Arc<Tag>,
-    state: &dyn State,
-  ) -> Option<Rc<Hook>> {
+  pub fn get_schema(&self, tag: &Arc<Tag>, state: &dyn State) -> Option<Rc<Hook>> {
     self.hooks.get(tag).map(|hooks| {
       match hooks
         .iter()

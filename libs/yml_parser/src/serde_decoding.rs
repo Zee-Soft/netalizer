@@ -1,6 +1,5 @@
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use serde::{ Deserialize, Serialize};
-
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ProtocolFile {
@@ -11,7 +10,6 @@ pub struct ProtocolFile {
   pub decodings: Option<HashMap<String, std::rc::Rc<DecodingSchema>>>,
 }
 
-
 #[derive(Debug, Serialize, Deserialize)]
 pub enum VariableVal {
   Integer(u64),
@@ -21,7 +19,6 @@ pub enum VariableVal {
   StringList(Vec<String>),
   Field(Field),
 }
-
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -41,7 +38,7 @@ pub struct HookLister {
 #[serde(untagged)]
 pub enum Decoding {
   Name(String),
-  Inline(DecodingSchema)
+  Inline(DecodingSchema),
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -51,9 +48,8 @@ pub enum DecodingSchema {
   Variable(Variable),
 }
 
-
 #[derive(Debug, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all="kebab-case" )]
+#[serde(tag = "type", rename_all = "kebab-case")]
 pub enum Field {
   Group(Group),
   ElseIf(ElseIf),
@@ -96,6 +92,7 @@ pub struct Variable {
   pub extend: Option<String>,
   pub format: Option<String>,
   pub length: Option<ExpressionValue>,
+  pub value: Option<ExpressionValue>,
   pub states: Option<Vec<States>>,
   pub enable: Option<ExpressionValue>,
   pub summary: Option<bool>,
@@ -123,7 +120,6 @@ pub struct Hook {
   pub enable: Option<ExpressionValue>,
 }
 
-
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Switch {
   pub expression: ExpressionValue,
@@ -134,7 +130,6 @@ pub struct Switch {
 pub struct ElseIf {
   pub expression: Vec<IfExpression>,
 }
-
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct IfExpression {

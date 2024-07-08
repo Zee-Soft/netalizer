@@ -1,52 +1,56 @@
 mod group_variable;
 mod state;
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use group_variable::GroupVariable;
+use state::VariableSchemaInstance;
+
 use super::StaticSchema;
 use crate::expression::Expression;
 use crate::tags::Tag;
 use crate::traits::Schema;
-use crate::traits::SchemaInstance;
 use crate::traits::State;
 use crate::Variable;
-use crate::VariableInstance;
 
 pub struct LoopState {
   key: std::sync::Arc<Tag>,
-  initial: std::rc::Rc<Expression>,
-  increment: std::rc::Rc<Expression>,
+  initial: Rc<Expression>,
+  increment: Rc<Expression>,
 }
 
 pub enum NextSegment {
   If {
-    expression: std::rc::Rc<Expression>,
-    if_true: std::rc::Rc<Segment>,
-    if_false: Option<std::rc::Rc<Segment>>,
+    expression: Rc<Expression>,
+    if_true: Rc<Segment>,
+    if_false: Option<Rc<Segment>>,
   },
   Switch {
-    expression: std::rc::Rc<Expression>,
-    cases: std::collections::HashMap<i64, std::rc::Rc<Segment>>,
-    default: Option<std::rc::Rc<Segment>>,
+    expression: Rc<Expression>,
+    cases: std::collections::HashMap<i64, Rc<Segment>>,
+    default: Option<Rc<Segment>>,
   },
   Loop {
-    condition: std::rc::Rc<Expression>,
-    if_continue: std::rc::Rc<Segment>,
-    if_break: Option<std::rc::Rc<Segment>>,
+    condition: Rc<Expression>,
+    if_continue: Rc<Segment>,
+    if_break: Option<Rc<Segment>>,
     loop_states: Vec<LoopState>,
   },
   Hook {
     hook: std::sync::Arc<Tag>,
-    variable: std::rc::Rc<dyn Variable>,
-    next: Option<std::rc::Rc<Segment>>,
+    variable: Rc<dyn Variable>,
+    next: Option<Rc<Segment>>,
   },
   Segment {
-    segment: std::rc::Rc<Segment>,
+    segment: Rc<Segment>,
   },
   GroupStart {
-    group: std::rc::Rc<Segment>,
-    next: Option<std::rc::Rc<Segment>>,
+    group: Rc<GroupVariable>,
+    next: Option<Rc<Segment>>,
   },
   GroupEnd {
-    next: Option<std::rc::Rc<Segment>>,
+    next: Option<Rc<Segment>>,
   },
 }
 
@@ -56,22 +60,28 @@ pub struct Segment {
 }
 
 pub struct VariableSchema {
-  starting_group: std::rc::Rc<Segment>,
+  starting_group: Rc<Segment>,
+  schema_group_variable: Rc<GroupVariable>,
 }
 
-
 impl VariableSchema {
-  pub fn new(starting_group: std::rc::Rc<Segment>) -> VariableSchema {
-    VariableSchema { starting_group }
+  pub fn new(starting_group: Rc<Segment>, schema_group_variable: Rc<GroupVariable>) -> VariableSchema {
+    VariableSchema {
+      starting_group,
+      schema_group_variable,
+    }
   }
 }
 
 fn process_schema(
-  group: &std::rc::Rc<Segment>,
-  state: &std::rc::Rc<std::cell::RefCell<dyn State>>,
+  group: &Rc<Segment>,
+  state: &Rc<RefCell<VariableSchemaInstance>>,
 ) -> Result<(), &'static str> {
   match group.schema {
-    Some(ref schema) => schema.parse(state.clone())?,
+    Some(ref schema) => {
+      let state: Rc<RefCell<dyn State>> = state.clone();
+      schema.parse(&state)?
+    }
     None => (),
   }
 
@@ -87,10 +97,10 @@ fn process_schema(
             .borrow()
             .solve(
               expression,
-              if_true
-                .schema
-                .as_ref()
-                .map_or(None, |s| Some(s.get_instance(state.clone()))),
+              if_true.schema.as_ref().map_or(None, |s| {
+                let state: Rc<RefCell<dyn State>> = state.clone();
+                Some(s.get_instance(&state))
+              }),
             )
             .unwrap_or(0.0)
             != 0.0
@@ -155,10 +165,10 @@ fn process_schema(
         } => {
           let current_location = state.borrow().get_buffer_position();
 
-          state
-            .borrow()
-            .get_hook(&hook)
-            .and_then(|hook| Some(hook.get_schema().parse(state.clone()).ok()?));
+          state.borrow().get_hook(&hook).and_then(|hook| {
+            let state: Rc<RefCell<dyn State>> = state.clone();
+            Some(hook.get_schema().parse(&state).ok()?)
+          });
 
           state
             .borrow()
@@ -174,8 +184,14 @@ fn process_schema(
           Ok(next.clone())
         }
         NextSegment::Segment { segment: group } => Ok(Some(group.clone())),
-        NextSegment::GroupStart { group, next } => Ok(next.clone()),
-        NextSegment::GroupEnd { next } => Ok(next.clone()),
+        NextSegment::GroupStart { group, next } => {
+          state.borrow_mut().push_group_instance(&group);
+          Ok(next.clone())
+        }
+        NextSegment::GroupEnd { next } => {
+          state.borrow_mut().pop_group_instance();
+          Ok(next.clone())
+        }
       }?;
 
       match next {
@@ -188,16 +204,15 @@ fn process_schema(
 }
 
 impl Schema for VariableSchema {
-  fn parse(&self, state: std::rc::Rc<std::cell::RefCell<dyn State>>) -> Result<(), &'static str> {
+  fn parse(&self, state: &Rc<RefCell<dyn State>>) -> Result<(), &'static str> {
+    let state = VariableSchemaInstance::new(state, &self.schema_group_variable);
     process_schema(&self.starting_group, &state)
   }
 
   fn get_instance(
     &self,
-    state: std::rc::Rc<std::cell::RefCell<dyn State>>,
-  ) -> std::rc::Rc<dyn crate::traits::SchemaInstance> {
-    std::rc::Rc::new(VariableInstance::new(
-      state.borrow().get_buffer_position(),
-    ))
+    state: &Rc<RefCell<dyn State>>,
+  ) -> Rc<RefCell<dyn crate::traits::SchemaInstance>> {
+    VariableSchemaInstance::new(state, &self.schema_group_variable)
   }
 }

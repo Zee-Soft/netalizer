@@ -2,6 +2,11 @@ use crate::tags::Tag;
 
 pub type Number = f64;
 
+// pub enum Number {
+//   Float(f64),
+//   Integer(i64),
+// }
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum OperatorType {
   Equal,

@@ -36,7 +36,6 @@ impl Variable for Raw {
     self.tag == *tag
   }
 
-  
   fn get_tags(&self) -> std::rc::Rc<Vec<std::sync::Arc<Tag>>> {
     self.aliases.clone()
   }

@@ -1,3 +1,6 @@
+use std::rc::Rc;
+use std::sync::Arc;
+
 use crate::expression::Number;
 use crate::tags::Tag;
 use crate::Expression;
@@ -9,11 +12,11 @@ pub enum Endianess {
 }
 
 pub trait Variable {
-  fn is_using_tag(&self, tag: &std::sync::Arc<Tag>) -> bool;
-  fn get_tags(&self) -> std::rc::Rc<Vec<std::sync::Arc<Tag>>>;
+  fn is_using_tag(&self, tag: &Arc<Tag>) -> bool;
+  fn get_tags(&self) -> Rc<Vec<Arc<Tag>>>;
 
-  fn get_start(&self) -> std::rc::Rc<Expression>;
-  fn get_length(&self) -> std::rc::Rc<Expression>;
+  fn get_start(&self) -> Rc<Expression>;
+  fn get_length(&self) -> Rc<Expression>;
   fn get_endianess(&self) -> Endianess;
 
   fn get_value(&self, inst: &dyn VariableInstance) -> Option<Number>;
@@ -32,7 +35,7 @@ pub enum StringFormat {
 }
 
 pub trait VariableInstance {
-  fn get_variable(&self) -> std::rc::Rc<dyn Variable>;
+  fn get_variable(&self) -> Rc<dyn Variable>;
   fn get_start(&self) -> u64;
   fn get_end(&self) -> u64;
   fn get_length(&self) -> u64;
@@ -41,6 +44,6 @@ pub trait VariableInstance {
   fn get_value(&self) -> Option<Number>;
   fn get_value_as_string(&self, format: StringFormat) -> Option<String>;
 
-  fn get_child(&self, tag: &std::sync::Arc<Tag>) -> Option<std::rc::Rc<dyn VariableInstance>>;
-  fn get_children(&self) -> Vec<std::rc::Rc<dyn VariableInstance>>;
+  fn get_child(&self, tag: &Arc<Tag>) -> Option<Rc<dyn VariableInstance>>;
+  fn get_children(&self) -> Vec<Rc<dyn VariableInstance>>;
 }

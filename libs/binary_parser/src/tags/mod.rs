@@ -38,12 +38,15 @@ impl Tag {
   pub fn get_tag(name: &str) -> Arc<Tag> {
     // we are unwrapping here because we are sure that the hashmap will not be poisoned. since we are the only one writing to it.
     let mut hashmap = TAG_HASHMAP.write().unwrap();
-    hashmap.get(name).cloned() .unwrap_or_else(|| {
+    hashmap
+      .get(name)
+      .cloned()
+      .unwrap_or_else(|| {
         let name = String::from(name);
         let tag = Tag {
           number: hashmap.len() as u64,
           depth: name.split('.').count() as u32 - 1,
-          name: name.clone(), 
+          name: name.clone(),
         };
         let og_tag: Arc<Tag> = Arc::new(tag);
         hashmap.insert(name, og_tag.clone());

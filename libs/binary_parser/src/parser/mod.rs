@@ -39,8 +39,8 @@ impl Parser {
       .borrow()
       .get_schema(&self.root_tag, &init_state)?;
 
-    let state = Rc::new(RefCell::new(init_state));
-    match hook.get_schema().parse(state.clone()).ok() {
+    let state: Rc<RefCell<(dyn State)>> = Rc::new(RefCell::new(init_state));
+    match hook.get_schema().parse(&state).ok() {
       None => return None,
       _ => (),
     };

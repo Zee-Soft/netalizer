@@ -1,3 +1,6 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use crate::tags::Tag;
 
 use crate::instance::Instance;
@@ -13,16 +16,16 @@ use crate::Token;
 
 struct StaticSchemaState {
   change_buffer_position: bool,
-  length_of_schema: std::rc::Rc<Expression>,
-  variables: std::rc::Rc<Vec<std::rc::Rc<dyn Variable>>>,
-  variables_hash: std::collections::HashMap<std::sync::Arc<Tag>, std::rc::Rc<dyn Variable>>,
+  length_of_schema: Rc<Expression>,
+  variables: Rc<Vec<Rc<dyn Variable>>>,
+  variables_hash: std::collections::HashMap<std::sync::Arc<Tag>, Rc<dyn Variable>>,
 }
 
 pub struct StaticSchema {
-  schema: std::rc::Rc<StaticSchemaState>,
+  schema: Rc<StaticSchemaState>,
 }
 
-pub fn calculate_length_expression_rec(variables: &[std::rc::Rc<dyn Variable>]) -> Expression {
+pub fn calculate_length_expression_rec(variables: &[Rc<dyn Variable>]) -> Expression {
   if variables.len() == 0 {
     return Expression::Constant(0.0);
   } else if variables.len() == 1 {
@@ -58,10 +61,7 @@ pub fn calculate_length_expression_rec(variables: &[std::rc::Rc<dyn Variable>]) 
 }
 
 impl StaticSchema {
-  pub fn new(
-    variables: std::rc::Rc<Vec<std::rc::Rc<dyn Variable>>>,
-    change_buffer_position: bool,
-  ) -> StaticSchema {
+  pub fn new(variables: Rc<Vec<Rc<dyn Variable>>>, change_buffer_position: bool) -> StaticSchema {
     let mut variables_hash = std::collections::HashMap::new();
 
     variables.iter().for_each(|variable| {
@@ -71,12 +71,12 @@ impl StaticSchema {
     });
 
     StaticSchema {
-      schema: std::rc::Rc::new(StaticSchemaState {
+      schema: Rc::new(StaticSchemaState {
         change_buffer_position,
         length_of_schema: if change_buffer_position == true {
-          std::rc::Rc::new(calculate_length_expression_rec(&variables[..]))
+          Rc::new(calculate_length_expression_rec(&variables[..]))
         } else {
-          std::rc::Rc::new(Expression::Constant(0.0))
+          Rc::new(Expression::Constant(0.0))
         },
         variables,
         variables_hash,
@@ -86,15 +86,15 @@ impl StaticSchema {
 }
 
 impl Schema for StaticSchema {
-  fn parse(&self, state: std::rc::Rc<std::cell::RefCell<dyn State>>) -> Result<(), &'static str> {
+  fn parse(&self, state: &Rc<RefCell<dyn State>>) -> Result<(), &'static str> {
     let current_location = state.borrow().get_buffer_position();
     state
       .borrow_mut()
-      .add_schema_instance(std::rc::Rc::new(StaticSchemaInstance::new(
-        state.clone(),
+      .add_schema_instance(Rc::new(RefCell::new(StaticSchemaInstance::new(
+        &state,
         current_location,
-        self.schema.clone(),
-      )));
+        &self.schema,
+      ))));
 
     if self.schema.change_buffer_position == true {
       let length = state
@@ -106,34 +106,33 @@ impl Schema for StaticSchema {
     Ok(())
   }
 
-  fn get_instance(&self, state: std::rc::Rc<std::cell::RefCell<dyn State>>) -> std::rc::Rc<dyn SchemaInstance> {
+  fn get_instance(&self, state: &Rc<RefCell<dyn State>>) -> Rc<RefCell<dyn SchemaInstance>> {
     let current_location = state.borrow().get_buffer_position();
 
-    std::rc::Rc::new(StaticSchemaInstance::new(
-      state.clone(),
+    Rc::new(RefCell::new(StaticSchemaInstance::new(
+      &state,
       current_location,
-      self.schema.clone(),
-    ))
+      &self.schema,
+    )))
   }
-  
 }
 
 pub struct StaticSchemaInstance {
-  state: std::rc::Rc<std::cell::RefCell<dyn State>>,
+  state: Rc<RefCell<dyn State>>,
   location: u64,
-  schema: std::rc::Rc<StaticSchemaState>,
+  schema: Rc<StaticSchemaState>,
 }
 
 impl StaticSchemaInstance {
   fn new(
-    state: std::rc::Rc<std::cell::RefCell<dyn State>>,
+    state: &Rc<RefCell<dyn State>>,
     location: u64,
-    schema: std::rc::Rc<StaticSchemaState>,
+    schema: &Rc<StaticSchemaState>,
   ) -> StaticSchemaInstance {
     StaticSchemaInstance {
-      state,
+      state: state.clone(),
       location,
-      schema,
+      schema: schema.clone(),
     }
   }
 }
@@ -155,10 +154,7 @@ impl SchemaInstance for StaticSchemaInstance {
       .unwrap_or(0.0) as u64
   }
 
-  fn get_variable_instance(
-    &self,
-    tag: &std::sync::Arc<Tag>,
-  ) -> Option<std::rc::Rc<dyn VariableInstance>> {
+  fn get_variable_instance(&self, tag: &std::sync::Arc<Tag>) -> Option<Rc<dyn VariableInstance>> {
     self.schema.variables_hash.get(tag).and_then(|variable| {
       let start = self
         .state
@@ -167,13 +163,13 @@ impl SchemaInstance for StaticSchemaInstance {
         .unwrap_or(0.0) as u64
         + self.location;
       Some(
-        std::rc::Rc::new(Instance::new(self.state.clone(), start, variable.clone()))
-          as std::rc::Rc<dyn VariableInstance>,
+        Rc::new(Instance::new(self.state.clone(), start, variable.clone()))
+          as Rc<dyn VariableInstance>,
       )
     })
   }
 
-  fn get_variable_instances(&self) -> Vec<std::rc::Rc<dyn VariableInstance>> {
+  fn get_variable_instances(&self) -> Vec<Rc<dyn VariableInstance>> {
     self
       .schema
       .variables
@@ -185,13 +181,13 @@ impl SchemaInstance for StaticSchemaInstance {
           .solve(&variable.get_start(), None)
           .unwrap_or(0.0) as u64
           + self.location;
-        std::rc::Rc::new(Instance::new(self.state.clone(), start, variable.clone()))
-          as std::rc::Rc<dyn VariableInstance>
+        Rc::new(Instance::new(self.state.clone(), start, variable.clone()))
+          as Rc<dyn VariableInstance>
       })
       .collect()
   }
 
-  fn get_variables(&self) -> std::rc::Rc<Vec<std::rc::Rc<dyn Variable>>> {
+  fn get_variables(&self) -> Rc<Vec<Rc<dyn Variable>>> {
     self.schema.variables.clone()
   }
 }

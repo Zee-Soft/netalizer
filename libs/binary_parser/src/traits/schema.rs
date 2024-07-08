@@ -1,12 +1,15 @@
+use std::rc::Rc;
+use std::cell::RefCell;
+
 use super::State;
 use crate::tags::Tag;
 use crate::traits::Variable;
 use crate::traits::VariableInstance;
 
 pub trait Schema {
-  fn parse(&self, state: std::rc::Rc<std::cell::RefCell<dyn State>>) -> Result<(), &'static str>;
-  
-  fn get_instance(&self, state: std::rc::Rc<std::cell::RefCell<dyn State>>) -> std::rc::Rc<dyn SchemaInstance>;
+  fn parse(&self, state: &Rc<RefCell<dyn State>>) -> Result<(), &'static str>;
+
+  fn get_instance(&self, state: &Rc<RefCell<dyn State>>) -> Rc<RefCell<dyn SchemaInstance>>;
 }
 
 pub trait SchemaInstance {
@@ -18,12 +21,9 @@ pub trait SchemaInstance {
   fn get_end(&self) -> u64;
   fn get_length(&self) -> u64;
 
-  fn get_variable_instance(
-    &self,
-    tag: &std::sync::Arc<Tag>,
-  ) -> Option<std::rc::Rc<dyn VariableInstance>>;
+  fn get_variable_instance(&self, tag: &std::sync::Arc<Tag>) -> Option<Rc<dyn VariableInstance>>;
 
-  fn get_variable_instances(&self) -> Vec<std::rc::Rc<dyn VariableInstance>>;
+  fn get_variable_instances(&self) -> Vec<Rc<dyn VariableInstance>>;
 
-  fn get_variables(&self) -> std::rc::Rc<Vec<std::rc::Rc<dyn Variable>>>;
+  fn get_variables(&self) -> Rc<Vec<Rc<dyn Variable>>>;
 }
