@@ -99,7 +99,7 @@ impl Schema for StaticSchema {
     if self.schema.change_buffer_position == true {
       let length = state
         .borrow()
-        .solve(&self.schema.length_of_schema, None)
+        .solve(&self.schema.length_of_schema)
         .unwrap_or(0.0) as u64;
       state.borrow_mut().increment_buffer_position(length);
     }
@@ -150,7 +150,7 @@ impl SchemaInstance for StaticSchemaInstance {
     self
       .state
       .borrow()
-      .solve(&self.schema.length_of_schema, None)
+      .solve(&self.schema.length_of_schema)
       .unwrap_or(0.0) as u64
   }
 
@@ -159,7 +159,7 @@ impl SchemaInstance for StaticSchemaInstance {
       let start = self
         .state
         .borrow()
-        .solve(&variable.get_start(), None)
+        .solve(&variable.get_start())
         .unwrap_or(0.0) as u64
         + self.location;
       Some(
@@ -178,7 +178,7 @@ impl SchemaInstance for StaticSchemaInstance {
         let start = self
           .state
           .borrow()
-          .solve(&variable.get_start(), None)
+          .solve(&variable.get_start())
           .unwrap_or(0.0) as u64
           + self.location;
         Rc::new(Instance::new(self.state.clone(), start, variable.clone()))

@@ -1,27 +1,30 @@
+use std::rc::Rc;
+use std::sync::Arc;
+
 use crate::tags::Tag;
 use crate::traits::VariableInstance;
 use crate::traits::{Endianess, Variable};
 use crate::Expression;
 
-pub struct Raw {
-  aliases: std::rc::Rc<Vec<std::sync::Arc<Tag>>>,
-  tag: std::sync::Arc<Tag>,
+pub struct RawVariable {
+  aliases: Rc<Vec<Arc<Tag>>>,
+  tag: Arc<Tag>,
 
   endianess: Endianess,
 
-  start: std::rc::Rc<Expression>,
-  length: std::rc::Rc<Expression>,
+  start: Rc<Expression>,
+  length: Rc<Expression>,
 }
 
-impl Raw {
+impl RawVariable {
   pub fn new(
-    aliases: std::rc::Rc<Vec<std::sync::Arc<Tag>>>,
-    tag: std::sync::Arc<Tag>,
+    aliases: Rc<Vec<Arc<Tag>>>,
+    tag: Arc<Tag>,
     endianess: Endianess,
-    start: std::rc::Rc<Expression>,
-    length: std::rc::Rc<Expression>,
-  ) -> Raw {
-    Raw {
+    start: Rc<Expression>,
+    length: Rc<Expression>,
+  ) -> RawVariable {
+    RawVariable {
       aliases,
       tag,
       endianess,
@@ -31,12 +34,12 @@ impl Raw {
   }
 }
 
-impl Variable for Raw {
-  fn is_using_tag(&self, tag: &std::sync::Arc<Tag>) -> bool {
+impl Variable for RawVariable {
+  fn is_using_tag(&self, tag: &Arc<Tag>) -> bool {
     self.tag == *tag
   }
 
-  fn get_tags(&self) -> std::rc::Rc<Vec<std::sync::Arc<Tag>>> {
+  fn get_tags(&self) -> Rc<Vec<Arc<Tag>>> {
     self.aliases.clone()
   }
 
@@ -44,11 +47,11 @@ impl Variable for Raw {
     self.endianess
   }
 
-  fn get_start(&self) -> std::rc::Rc<Expression> {
+  fn get_start(&self) -> Rc<Expression> {
     self.start.clone()
   }
 
-  fn get_length(&self) -> std::rc::Rc<Expression> {
+  fn get_length(&self) -> Rc<Expression> {
     self.length.clone()
   }
 

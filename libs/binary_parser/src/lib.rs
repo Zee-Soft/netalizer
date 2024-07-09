@@ -16,6 +16,7 @@ pub use expression::Token;
 pub use expression::VariableType;
 pub use hooks::Hook;
 pub use parser::Parser;
+pub use schemas::GroupVariable;
 pub use schemas::NextSegment;
 pub use schemas::StaticSchema;
 pub use schemas::VariableSchema;
@@ -25,7 +26,7 @@ pub use traits::Variable;
 pub use traits::VariableInstance;
 pub use variables::Group;
 pub use variables::Numeric;
-pub use variables::Raw;
+pub use variables::RawVariable;
 pub use variables::StateEncoded;
 
 #[cfg(test)]
@@ -35,7 +36,7 @@ mod tests {
   use super::parser::Parser;
   use super::traits::Variable;
   //use super::variables::Numeric;
-  use super::variables::Raw;
+  use super::variables::RawVariable;
   use super::*;
 
   fn one_signal_test(
@@ -46,7 +47,7 @@ mod tests {
   ) {
     let mut parser = Parser::new();
     let variables: std::rc::Rc<Vec<std::rc::Rc<dyn Variable>>> =
-      std::rc::Rc::new(vec![std::rc::Rc::new(Raw::new(
+      std::rc::Rc::new(vec![std::rc::Rc::new(RawVariable::new(
         std::rc::Rc::new(vec![]),
         Tag::get_tag("test"),
         Endianess::BigEndian,

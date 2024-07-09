@@ -34,27 +34,12 @@ impl ParseState {
 }
 
 impl State for ParseState {
-  fn solve(
-    &self,
-    expression: &Rc<Expression>,
-    temp_variables: Option<Rc<RefCell<dyn SchemaInstance>>>,
-  ) -> Option<Number> {
+  fn solve(&self, expression: &Rc<Expression>) -> Option<Number> {
     expression.solve(
       |expression_tag, tag_type| {
         self
-          .get_variable_value(expression_tag, tag_type)
-          .or_else(|| {
-            temp_variables.clone().map_or(None, |v| {
-              v.borrow().get_variable_instance(expression_tag)
-                .clone()
-                .map(|inst| match tag_type {
-                  VariableType::Value => inst.get_value(),
-                  VariableType::Start => Some(inst.get_start() as Number),
-                  VariableType::End => Some(inst.get_end() as Number),
-                  VariableType::Length => Some(inst.get_length() as Number),
-                })?
-            })
-          })
+          .get_variable_instance(expression_tag)
+          .and_then(|i| i.get_variable_value(tag_type))
       },
       |expression_tag| self.get_state_value(expression_tag),
     )
@@ -113,22 +98,6 @@ impl State for ParseState {
 
   fn get_value_range(&self, bit_start: u64, bit_end: u64, big_endian: bool) -> Option<u64> {
     self.buffer.get_value_range(bit_start, bit_end, big_endian)
-  }
-
-  fn get_variable_value(
-    &self,
-    tag: &std::sync::Arc<Tag>,
-    tag_type: &VariableType,
-  ) -> Option<Number> {
-    self
-      .get_variable_instance(tag)
-      .clone()
-      .map(|inst| match tag_type {
-        VariableType::Value => inst.get_value(),
-        VariableType::Start => Some(inst.get_start() as Number),
-        VariableType::End => Some(inst.get_end() as Number),
-        VariableType::Length => Some(inst.get_length() as Number),
-      })?
   }
 
   fn get_variable_instance_within_range(

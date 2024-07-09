@@ -4,7 +4,7 @@ mod state;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use group_variable::GroupVariable;
+pub use group_variable::GroupVariable;
 use state::VariableSchemaInstance;
 
 use super::StaticSchema;
@@ -23,49 +23,48 @@ pub struct LoopState {
 pub enum NextSegment {
   If {
     expression: Rc<Expression>,
-    if_true: Rc<Segment>,
-    if_false: Option<Rc<Segment>>,
+    if_true_segment: Rc<NextSegment>,
+    if_false_segment: Option<Rc<NextSegment>>,
   },
   Switch {
     expression: Rc<Expression>,
-    cases: std::collections::HashMap<i64, Rc<Segment>>,
-    default: Option<Rc<Segment>>,
+    cases: std::collections::HashMap<i64, Rc<NextSegment>>,
+    default: Option<Rc<NextSegment>>,
   },
   Loop {
     condition: Rc<Expression>,
-    if_continue: Rc<Segment>,
-    if_break: Option<Rc<Segment>>,
+    if_continue_segment: Rc<NextSegment>,
+    if_break_segment: Option<Rc<NextSegment>>,
     loop_states: Vec<LoopState>,
   },
   Hook {
     hook: std::sync::Arc<Tag>,
     variable: Rc<dyn Variable>,
-    next: Option<Rc<Segment>>,
+    next_segment: Option<Rc<NextSegment>>,
   },
-  Segment {
-    segment: Rc<Segment>,
+  Schema {
+    schema: StaticSchema,
+    next_segment: Option<Rc<NextSegment>>,
   },
   GroupStart {
     group: Rc<GroupVariable>,
-    next: Option<Rc<Segment>>,
+    next_segment: Option<Rc<NextSegment>>,
   },
   GroupEnd {
-    next: Option<Rc<Segment>>,
+    next_segment: Option<Rc<NextSegment>>,
   },
-}
-
-pub struct Segment {
-  next: Option<NextSegment>,
-  schema: Option<StaticSchema>,
 }
 
 pub struct VariableSchema {
-  starting_group: Rc<Segment>,
+  starting_group: Rc<NextSegment>,
   schema_group_variable: Rc<GroupVariable>,
 }
 
 impl VariableSchema {
-  pub fn new(starting_group: Rc<Segment>, schema_group_variable: Rc<GroupVariable>) -> VariableSchema {
+  pub fn new(
+    starting_group: Rc<NextSegment>,
+    schema_group_variable: Rc<GroupVariable>,
+  ) -> VariableSchema {
     VariableSchema {
       starting_group,
       schema_group_variable,
@@ -74,131 +73,122 @@ impl VariableSchema {
 }
 
 fn process_schema(
-  group: &Rc<Segment>,
+  segment: &Rc<NextSegment>,
   state: &Rc<RefCell<VariableSchemaInstance>>,
 ) -> Result<(), &'static str> {
-  match group.schema {
-    Some(ref schema) => {
-      let state: Rc<RefCell<dyn State>> = state.clone();
-      schema.parse(&state)?
-    }
-    None => (),
-  }
-
-  match &group.next {
-    Some(next) => {
-      let next = match next {
-        NextSegment::If {
-          expression,
-          if_true,
-          if_false,
-        } => Ok(
-          if state
+  let next = match segment.as_ref() {
+    NextSegment::If {
+      expression,
+      if_true_segment: if_true,
+      if_false_segment: if_false,
+    } => Ok(
+      if state
+        .borrow()
+        .solve_with_segment(expression, if_true)
+        .unwrap_or(0.0)
+        != 0.0
+      {
+        Some(if_true.clone())
+      } else {
+        if_false.clone()
+      },
+    ),
+    NextSegment::Switch {
+      cases,
+      default,
+      expression,
+    } => state
+      .borrow()
+      .solve(expression)
+      .ok_or_else(|| "could not identify the next section")
+      .and_then(|v| {
+        Ok(
+          cases
+            .get(&(v as i64))
+            .or(default.as_ref())
+            .map(|t| t.clone()),
+        )
+      }),
+    NextSegment::Loop {
+      condition,
+      if_continue_segment: if_continue,
+      if_break_segment: if_break,
+      loop_states,
+    } => {
+      loop_states.iter().try_for_each(|i| {
+        if state.borrow().get_state_value(&i.key).is_none() {
+          let val = state
             .borrow()
-            .solve(
-              expression,
-              if_true.schema.as_ref().map_or(None, |s| {
-                let state: Rc<RefCell<dyn State>> = state.clone();
-                Some(s.get_instance(&state))
-              }),
-            )
-            .unwrap_or(0.0)
-            != 0.0
-          {
-            Some(if_true.clone())
-          } else {
-            if_false.clone()
-          },
-        ),
-        NextSegment::Switch {
-          cases,
-          default,
-          expression,
-        } => state
-          .borrow()
-          .solve(expression, None)
-          .ok_or_else(|| "could not identify the next section")
-          .and_then(|v| {
-            Ok(
-              cases
-                .get(&(v as i64))
-                .or(default.as_ref())
-                .map(|t| t.clone()),
-            )
-          }),
-        NextSegment::Loop {
-          condition,
-          if_continue,
-          if_break,
-          loop_states,
-        } => {
-          loop_states.iter().try_for_each(|i| {
-            if state.borrow().get_state_value(&i.key).is_none() {
-              let val = state
-                .borrow()
-                .solve(&i.initial, None)
-                .ok_or("could not initialize state")?;
-              state.borrow_mut().set_state_value(&i.key, val);
-            } else {
-              let val = state
-                .borrow()
-                .solve(&i.increment, None)
-                .ok_or("could not Increment state")?;
-              state.borrow_mut().set_state_value(&i.key, val);
-            }
-            Ok(())
-          })?;
-          if let Some(i) = state.borrow().solve(&condition, None) {
-            if i != 0.0 {
-              Ok(Some(if_continue.clone()))
-            } else {
-              Ok(if_break.clone())
-            }
-          } else {
-            Err("loop condition failed")
-          }
-        }
-        NextSegment::Hook {
-          hook,
-          variable,
-          next,
-        } => {
-          let current_location = state.borrow().get_buffer_position();
-
-          state.borrow().get_hook(&hook).and_then(|hook| {
-            let state: Rc<RefCell<dyn State>> = state.clone();
-            Some(hook.get_schema().parse(&state).ok()?)
-          });
-
-          state
+            .solve(&i.initial)
+            .ok_or("could not initialize state")?;
+          state.borrow_mut().set_state_value(&i.key, val);
+        } else {
+          let val = state
             .borrow()
-            .solve(&variable.get_length(), None)
-            .and_then(|length| {
-              Some(
-                state
-                  .borrow_mut()
-                  .set_buffer_position(current_location + length as u64),
-              )
-            });
-
-          Ok(next.clone())
+            .solve(&i.increment)
+            .ok_or("could not Increment state")?;
+          state.borrow_mut().set_state_value(&i.key, val);
         }
-        NextSegment::Segment { segment: group } => Ok(Some(group.clone())),
-        NextSegment::GroupStart { group, next } => {
-          state.borrow_mut().push_group_instance(&group);
-          Ok(next.clone())
+        Ok(())
+      })?;
+      if let Some(i) = state.borrow().solve(&condition) {
+        if i != 0.0 {
+          Ok(Some(if_continue.clone()))
+        } else {
+          Ok(if_break.clone())
         }
-        NextSegment::GroupEnd { next } => {
-          state.borrow_mut().pop_group_instance();
-          Ok(next.clone())
-        }
-      }?;
-
-      match next {
-        Some(x) => return process_schema(&x, state),
-        None => return Ok(()),
+      } else {
+        Err("loop condition failed")
       }
     }
+    NextSegment::Hook {
+      hook,
+      variable,
+      next_segment: next,
+    } => {
+      let current_location = state.borrow().get_buffer_position();
+
+      state.borrow().get_hook(&hook).and_then(|hook| {
+        let state: Rc<RefCell<dyn State>> = state.clone();
+        Some(hook.get_schema().parse(&state).ok()?)
+      });
+
+      state
+        .borrow()
+        .solve(&variable.get_length())
+        .and_then(|length| {
+          Some(
+            state
+              .borrow_mut()
+              .set_buffer_position(current_location + length as u64),
+          )
+        });
+
+      Ok(next.clone())
+    }
+    NextSegment::Schema {
+      next_segment: group,
+      schema,
+    } => {
+      let state: Rc<RefCell<dyn State>> = state.clone();
+      schema.parse(&state)?;
+      Ok(group.clone())
+    }
+    NextSegment::GroupStart {
+      group,
+      next_segment: next,
+    } => {
+      state.borrow_mut().push_group_instance(&group);
+      Ok(Some(next.clone()))
+    }
+    NextSegment::GroupEnd { next_segment: next } => {
+      state.borrow_mut().pop_group_instance();
+      Ok(next.clone())
+    }
+  }?;
+
+  match next {
+    Some(x) => return process_schema(&x, state),
     None => return Ok(()),
   }
 }

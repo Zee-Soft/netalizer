@@ -230,6 +230,7 @@ name = "yml_parser"
 version = "0.1.0"
 dependencies = [
  "binary_parser",
+ "regex",
  "serde",
  "serde_yaml",
  "yaml-rust",

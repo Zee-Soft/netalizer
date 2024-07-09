@@ -1,9 +1,14 @@
-// mod decoding;
 mod serde_decoding;
+// mod decoding;
+
+use regex::Regex;
 
 use std::{collections::HashMap, rc::Rc};
 
-use binary_parser::{Endianess, Expression, StateEncoded, Variable};
+use binary_parser::{
+  Endianess, Expression, FunctionType, GroupVariable, NextSegment, OperatorType, RawVariable,
+  StateEncoded, Tag, Token, Variable, VariableType,
+};
 use serde_decoding::{ExpressionValue, Field, ProtocolFile, VariableVal};
 
 pub fn gen_protocol_from_yml(yml: String) -> Result<ProtocolFile, serde_yaml::Error> {
@@ -21,16 +26,31 @@ pub fn gen_schema_from_protocol(protocol: ProtocolFile) {
 }
 
 pub fn get_segment(variable: VariableVal) {
-  let mut segment: Rc<Vec<Rc<dyn Variable>>> = Rc::new(vec![]);
+  let mut segment: Vec<Rc<dyn Variable>> = vec![];
+
+  let str_to_tag = |x: String| Tag::get_tag(&x);
+  let str_ref_to_tag = |x: &String| Tag::get_tag(x);
 
   match variable {
     VariableVal::Field(field) => match field {
-      Field::Group(group) => {
-        let group = group;
-      }
-      Field::ElseIf(else_if) => {
-        let else_if = else_if;
-      }
+      Field::Group(group) => NextSegment::GroupStart {
+        group: Rc::new(GroupVariable::new(
+          Rc::new(
+            group
+              .aliases
+              .map_or(vec![], |x| x.iter().map(str_ref_to_tag).collect()),
+          ),
+          group.tag.map_or_else(
+            || group.name.map_or(Tag::get_tag(""), str_to_tag),
+            str_to_tag,
+          ),
+          group
+            .start
+            .map_or(None, |x| Some(Rc::new(gen_expression(x)))),
+        )),
+        next_segment: None,
+      },
+      Field::ElseIf(else_if) => {}
       Field::Hook(hook) => {
         let hook = hook;
       }
@@ -52,27 +72,184 @@ pub fn get_segment(variable: VariableVal) {
     }
     VariableVal::Variable(variable) => {
       if variable.states.is_some() {
-        segment.push(Rc::new(StateEncoded::new(
-          variable.aliases,
-          variable.tag,
+        segment.push(Rc::new(RawVariable::new(
+          Rc::new(
+            variable
+              .aliases
+              .map_or(vec![], |x| x.iter().map(str_ref_to_tag).collect()),
+          ),
+          variable.tag.map_or_else(
+            || variable.name.map_or(Tag::get_tag(""), str_to_tag),
+            str_to_tag,
+          ),
           if variable.endian.unwrap_or(String::from("big")) == "big" {
-            Endianess::Big
+            Endianess::BigEndian
           } else {
-            Endianess::Little
+            Endianess::LittleEndian
           },
-          Rc::new(Expression::Constant(0.0)),
-          Rc::new(Expression::Constant(0.0)),
-          variable.states,
+          Rc::new(
+            variable
+              .start
+              .map_or(Expression::Constant(0.0), |x| gen_expression(x)),
+          ),
+          Rc::new(
+            variable
+              .length
+              .map_or(Expression::Constant(0.0), |x| gen_expression(x)),
+          ),
         )));
       }
     }
   }
+}
 
-  pub fn gen_expression(expression: ExpressionValue) -> Rc<Expression>{
-    match expression {
-      ExpressionValue::Float(float) => Rc::new(Expression::Constant(float)),
-      ExpressionValue::Integer(int) => Rc::new(Expression::Constant(int as f64)),
-      ExpressionValue::String(string) => Rc::new(Expression::Constant(string)),
+pub fn gen_expression(expression: ExpressionValue) -> Expression {
+  match expression {
+    ExpressionValue::Float(float) => Expression::Constant(float),
+    ExpressionValue::Integer(int) => Expression::Constant(int as f64),
+    ExpressionValue::String(string) => expression_from_str(string.as_str()),
+  }
+}
+
+fn rec_expression(vec: &[&str]) -> (Vec<Token>, usize) {
+  let mut index = 0;
+  let mut tokens = vec![];
+  while index < vec.len() {
+    if vec[index].starts_with('(') {
+      let (vec, size) = rec_expression(&vec[index + 1..]);
+      tokens.push(Token::Tokens(vec));
+      index += size + 1;
+    } else if vec[index].starts_with(')') {
+      return (tokens, index + 1);
+    } else {
+      tokens.push(token_from_str(vec[index]));
+      index += 1;
+    }
+  }
+  return (tokens, index);
+}
+
+fn expression_from_str(value: &str) -> Expression {
+  let tokens = value
+    .split_whitespace()
+    .filter(|x| !x.is_empty())
+    .collect::<Vec<&str>>();
+
+  Expression::new(rec_expression(&tokens[..]).0)
+}
+
+fn token_from_str(value: &str) -> Token {
+  match value {
+    "+" => Token::Operator {
+      operator_type: OperatorType::Add,
+    },
+    "-" => Token::Operator {
+      operator_type: OperatorType::Subtract,
+    },
+    "*" => Token::Operator {
+      operator_type: OperatorType::Multiply,
+    },
+    "/" => Token::Operator {
+      operator_type: OperatorType::Divide,
+    },
+    "^" => Token::Operator {
+      operator_type: OperatorType::Power,
+    },
+    "==" => Token::Operator {
+      operator_type: OperatorType::Equal,
+    },
+    "!=" => Token::Operator {
+      operator_type: OperatorType::NotEqual,
+    },
+    ">" => Token::Operator {
+      operator_type: OperatorType::GreaterThen,
+    },
+    ">=" => Token::Operator {
+      operator_type: OperatorType::GreaterThenEqualTo,
+    },
+    "<" => Token::Operator {
+      operator_type: OperatorType::LessThen,
+    },
+    "<=" => Token::Operator {
+      operator_type: OperatorType::LessThenEqualTo,
+    },
+    "&&" => Token::Operator {
+      operator_type: OperatorType::And,
+    },
+    "!" => Token::Operator {
+      operator_type: OperatorType::Not,
+    },
+    "||" => Token::Operator {
+      operator_type: OperatorType::Or,
+    },
+    "&" => Token::Operator {
+      operator_type: OperatorType::BitwiseAnd,
+    },
+    "|" => Token::Operator {
+      operator_type: OperatorType::BitwiseOr,
+    },
+    "^" => Token::Operator {
+      operator_type: OperatorType::BitwiseXor,
+    },
+    "<<" => Token::Operator {
+      operator_type: OperatorType::BitShiftLeft,
+    },
+    ">>" => Token::Operator {
+      operator_type: OperatorType::BitShiftRight,
+    },
+    "," => Token::Operator {
+      operator_type: OperatorType::Comma,
+    },
+    "max" => Token::Function {
+      function_type: FunctionType::Max,
+    },
+    "min" => Token::Function {
+      function_type: FunctionType::Min,
+    },
+    _ => {
+      let number = Regex::new(r"^\d+(\.\d+)?").unwrap();
+      if number.is_match(value) {
+        return Token::Constant(value.parse::<Number>().unwrap());
+      }
+
+      let hex = Regex::new(r"^0x[0-9a-fA-F]+").unwrap();
+      if hex.is_match(value) {
+        return Token::Constant(i64::from_str_radix(&value[2..], 16).unwrap() as f64);
+      }
+
+      let binary = Regex::new(r"^0b[01]+").unwrap();
+      if binary.is_match(value) {
+        return Token::Constant(i64::from_str_radix(&value[2..], 2).unwrap() as f64);
+      }
+
+      let octal = Regex::new(r"^0o[0-7]+").unwrap();
+      if octal.is_match(value) {
+        return Token::Constant(i64::from_str_radix(&value[2..], 8).unwrap() as f64);
+      }
+
+      if value.starts_with('#') {
+        return Token::Constant(0.0);
+      }
+
+      let mut split = value.split(':');
+      let first = split.next().unwrap();
+      let second = split.next().unwrap();
+      if second.is_empty() {
+        return Token::Variable {
+          tag: Tag::get_tag(first),
+          var_type: VariableType::Value,
+        };
+      } else {
+        return Token::Variable {
+          tag: Tag::get_tag(first),
+          var_type: match second {
+            "start" => VariableType::Start,
+            "end" => VariableType::End,
+            "length" => VariableType::Length,
+            _ => VariableType::Value,
+          },
+        };
+      }
     }
   }
 }

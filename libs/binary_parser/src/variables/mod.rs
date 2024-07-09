@@ -5,5 +5,5 @@ mod state_encoded;
 
 pub use group::Group;
 pub use numeric::Numeric;
-pub use raw::Raw;
+pub use raw::RawVariable;
 pub use state_encoded::StateEncoded;

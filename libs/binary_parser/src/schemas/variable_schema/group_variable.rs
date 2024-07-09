@@ -72,19 +72,16 @@ pub struct GroupVariableInstance {
 
 impl GroupVariableInstance {
   pub fn new(
-    state: std::rc::Rc<std::cell::RefCell<dyn State>>,
-    schema: std::rc::Rc<GroupVariable>,
+    state: &std::rc::Rc<std::cell::RefCell<dyn State>>,
+    schema: &std::rc::Rc<GroupVariable>,
   ) -> GroupVariableInstance {
     let start_location = state.borrow().get_buffer_position()
-      + state
-        .borrow()
-        .solve(&schema.get_start(), None)
-        .unwrap_or(0.0) as u64;
+      + state.borrow().solve(&schema.get_start()).unwrap_or(0.0) as u64;
     GroupVariableInstance {
-      state,
+      state: state.clone(),
       start_location: start_location,
       end_location: None,
-      schema,
+      schema: schema.clone(),
     }
   }
 

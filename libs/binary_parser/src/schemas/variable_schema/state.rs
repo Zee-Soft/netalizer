@@ -1,10 +1,10 @@
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 use crate::{
   expression::Number,
   hooks::Hooks,
-  traits::{SchemaInstance, State},
-  Buffer, Expression, Hook, Tag, Variable, VariableInstance,
+  traits::{Schema, SchemaInstance, State},
+  Buffer, Expression, Hook, NextSegment, Tag, Variable, VariableInstance, VariableType,
 };
 
 use super::group_variable::{GroupVariable, GroupVariableInstance};
@@ -22,8 +22,8 @@ impl VariableSchemaInstance {
     group_variable: &Rc<GroupVariable>,
   ) -> Rc<RefCell<VariableSchemaInstance>> {
     let schema_group = Rc::new(RefCell::new(GroupVariableInstance::new(
-      state.clone(),
-      group_variable.clone(),
+      state,
+      group_variable,
     )));
     let inst = Rc::new(RefCell::new(VariableSchemaInstance {
       group_instances: vec![schema_group.clone()],
@@ -38,8 +38,8 @@ impl VariableSchemaInstance {
 
   pub fn push_group_instance(&mut self, group_variable: &Rc<GroupVariable>) {
     let inst = Rc::new(RefCell::new(GroupVariableInstance::new(
-      self.state.clone(),
-      group_variable.clone(),
+      &self.state,
+      group_variable,
     )));
     self.group_instances.push(inst.clone());
     self.group_instances_stack.push(inst.clone());
@@ -51,6 +51,54 @@ impl VariableSchemaInstance {
       f.borrow_mut()
         .set_end_location(self.state.borrow().get_buffer_position())
     });
+  }
+
+  fn solve_next_segment(
+    &self,
+    next_segment: &Rc<NextSegment>,
+    expression_tag: &Arc<Tag>,
+    tag_type: &VariableType,
+  ) -> Option<Number> {
+    match next_segment.as_ref() {
+      NextSegment::Schema {
+        schema,
+        next_segment,
+      } => schema
+        .get_instance(&self.state)
+        .borrow()
+        .get_variable_instance(expression_tag)
+        .and_then(|s| s.get_variable_value(tag_type))
+        .or_else(|| {
+          next_segment
+            .clone()
+            .and_then(|x| self.solve_next_segment(&x, expression_tag, tag_type))
+        }),
+      NextSegment::GroupStart {
+        group,
+        next_segment,
+      } => {
+        if group.is_using_tag(expression_tag) {
+          return GroupVariableInstance::new(&self.state, group).get_variable_value(tag_type);
+        }
+        self.solve_next_segment(next_segment, expression_tag, tag_type)
+      }
+      _ => None,
+    }
+  }
+
+  pub fn solve_with_segment(
+    &self,
+    expression: &Rc<Expression>,
+    segment: &Rc<NextSegment>,
+  ) -> Option<Number> {
+    expression.solve(
+      |expression_tag, tag_type| {
+        SchemaInstance::get_variable_instance(self, expression_tag)
+          .and_then(|i| i.get_variable_value(tag_type))
+          .or_else(|| self.solve_next_segment(segment, expression_tag, tag_type))
+      },
+      |expression_tag| self.get_state_value(expression_tag),
+    )
   }
 }
 
@@ -67,10 +115,7 @@ impl SchemaInstance for VariableSchemaInstance {
     self.get_end() - self.get_start()
   }
 
-  fn get_variable_instance(
-    &self,
-    tag: &std::sync::Arc<Tag>,
-  ) -> Option<Rc<dyn VariableInstance>> {
+  fn get_variable_instance(&self, tag: &std::sync::Arc<Tag>) -> Option<Rc<dyn VariableInstance>> {
     Some(
       self
         .instances
@@ -111,12 +156,8 @@ impl SchemaInstance for VariableSchemaInstance {
 }
 
 impl State for VariableSchemaInstance {
-  fn solve(
-    &self,
-    expression: &Rc<Expression>,
-    temp_variables: Option<Rc<RefCell<dyn SchemaInstance>>>,
-  ) -> Option<Number> {
-    self.state.borrow().solve(expression, temp_variables)
+  fn solve(&self, expression: &Rc<Expression>) -> Option<Number> {
+    self.state.borrow().solve(expression)
   }
 
   fn get_buffer(&self) -> Rc<Buffer> {
@@ -166,11 +207,8 @@ impl State for VariableSchemaInstance {
     self.instances.push(inst)
   }
 
-  fn get_variable_instance(
-    &self,
-    tag: &std::sync::Arc<Tag>,
-  ) -> Option<Rc<dyn VariableInstance>> {
-    self.state.borrow().get_variable_instance(tag)
+  fn get_variable_instance(&self, tag: &std::sync::Arc<Tag>) -> Option<Rc<dyn VariableInstance>> {
+    SchemaInstance::get_variable_instance(self, tag)
   }
 
   fn get_variable_instance_within_range(
@@ -198,13 +236,5 @@ impl State for VariableSchemaInstance {
       .state
       .borrow()
       .get_variable_instances_within_range(bit_start, bit_end)
-  }
-
-  fn get_variable_value(
-    &self,
-    tag: &std::sync::Arc<Tag>,
-    tag_type: &crate::VariableType,
-  ) -> Option<crate::expression::Number> {
-    self.state.borrow().get_variable_value(tag, tag_type)
   }
 }

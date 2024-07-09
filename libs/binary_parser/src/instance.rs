@@ -43,7 +43,7 @@ impl VariableInstance for Instance {
     self
       .state
       .borrow()
-      .solve(&self.variable.get_length(), None)
+      .solve(&self.variable.get_length())
       .unwrap_or(0.0) as u64
   }
 
@@ -54,7 +54,7 @@ impl VariableInstance for Instance {
         + self
           .state
           .borrow()
-          .solve(&self.variable.as_ref().get_length(), None)
+          .solve(&self.variable.as_ref().get_length())
           .unwrap_or(0.0) as u64,
       self.variable.as_ref().get_endianess() == Endianess::BigEndian,
     )

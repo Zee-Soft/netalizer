@@ -6,17 +6,12 @@ use super::VariableInstance;
 use crate::buffer::Buffer;
 use crate::expression::Expression;
 use crate::expression::Number;
-use crate::expression::VariableType;
 use crate::hooks::Hooks;
 use crate::tags::Tag;
 use crate::Hook;
 
 pub trait State {
-  fn solve(
-    &self,
-    expression: &Rc<Expression>,
-    temp_variables: Option<Rc<RefCell<dyn SchemaInstance>>>,
-  ) -> Option<Number>;
+  fn solve(&self, expression: &Rc<Expression>) -> Option<Number>;
   fn get_buffer(&self) -> Rc<Buffer>;
   fn get_buffer_position(&self) -> u64;
   fn get_hook(&self, tag: &std::sync::Arc<Tag>) -> Option<Rc<Hook>>;
@@ -41,9 +36,4 @@ pub trait State {
     bit_start: u64,
     bit_end: u64,
   ) -> Vec<Rc<dyn VariableInstance>>;
-  fn get_variable_value(
-    &self,
-    tag: &std::sync::Arc<Tag>,
-    tag_type: &VariableType,
-  ) -> Option<Number>;
 }
