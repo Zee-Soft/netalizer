@@ -19,6 +19,7 @@ pub use parser::Parser;
 pub use schemas::GroupVariable;
 pub use schemas::NextSegment;
 pub use schemas::StaticSchema;
+pub use schemas::StaticSchemaBuilder;
 pub use schemas::VariableSchema;
 pub use tags::Tag;
 pub use traits::Endianess;
@@ -31,6 +32,8 @@ pub use variables::StateEncoded;
 
 #[cfg(test)]
 mod tests {
+  use std::rc::Rc;
+
   use self::tags::Tag;
 
   use super::parser::Parser;
@@ -46,18 +49,17 @@ mod tests {
     data_callback: impl Fn(u64) -> Option<(f64, Vec<u8>)>,
   ) {
     let mut parser = Parser::new();
-    let variables: std::rc::Rc<Vec<std::rc::Rc<dyn Variable>>> =
-      std::rc::Rc::new(vec![std::rc::Rc::new(RawVariable::new(
-        std::rc::Rc::new(vec![]),
-        Tag::get_tag("test"),
-        Endianess::BigEndian,
-        std::rc::Rc::new(Expression::new(vec![Token::Constant(location as f64)])),
-        std::rc::Rc::new(Expression::new(vec![Token::Constant(length as f64)])),
-      ))]);
-    let schema = std::rc::Rc::new(schemas::StaticSchema::new(variables, true));
-    let expression = std::rc::Rc::new(Expression::new(vec![Token::Constant(1.0)]));
+    let variables: Vec<Rc<dyn Variable>> = vec![Rc::new(RawVariable::new(
+      Rc::new(vec![]),
+      Tag::get_tag("test"),
+      Endianess::BigEndian,
+      Rc::new(Expression::new(vec![Token::Constant(location as f64)])),
+      Rc::new(Expression::new(vec![Token::Constant(length as f64)])),
+    ))];
+    let schema = Rc::new(schemas::StaticSchemaBuilder::new(variables, true).build());
+    let expression = Rc::new(Expression::new(vec![Token::Constant(1.0)]));
     let tags = Tag::get_tag("parser.main");
-    let hook = std::rc::Rc::new(Hook::new(schema, expression, tags));
+    let hook = Rc::new(Hook::new(schema, expression, tags));
     parser.add_hook(hook);
 
     let mut i = 0u64;
@@ -69,7 +71,7 @@ mod tests {
 
       let (result, data) = ret.unwrap();
 
-      let instance = match parser.parse_message(std::rc::Rc::new(Buffer::new(data))) {
+      let instance = match parser.parse_message(Rc::new(Buffer::new(data))) {
         Some(x) => x,
         None => {
           assert!(should_fail);

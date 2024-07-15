@@ -6,10 +6,9 @@ use regex::Regex;
 use std::{collections::HashMap, rc::Rc};
 
 use binary_parser::{
-  Endianess, Expression, FunctionType, GroupVariable, NextSegment, OperatorType, RawVariable,
-  StateEncoded, Tag, Token, Variable, VariableType,
+  Endianess, Expression, FunctionType, GroupVariable, NextSegment, OperatorType, RawVariable, StateEncoded, StaticSchema, Tag, Token, Variable, VariableType
 };
-use serde_decoding::{ExpressionValue, Field, ProtocolFile, VariableVal};
+use serde_decoding::{DecodingSchema, ExpressionValue, Field, ProtocolFile, VariableVal};
 
 pub fn gen_protocol_from_yml(yml: String) -> Result<ProtocolFile, serde_yaml::Error> {
   let protocol: ProtocolFile = serde_yaml::from_str(&yml)?;
@@ -25,15 +24,30 @@ pub fn gen_schema_from_protocol(protocol: ProtocolFile) {
   let hooks = protocol.hooks.unwrap_or(Vec::new());
 }
 
-pub fn get_segment(variable: VariableVal) {
-  let mut segment: Vec<Rc<dyn Variable>> = vec![];
+pub fn get_segments(
+  start: DecodingSchema,
+  decodings: Option<HashMap<String, std::rc::Rc<DecodingSchema>>>,
+) {
+}
+
+pub fn get_segment_recur(
+  decoding: DecodingSchema,
+  decodings: Option<HashMap<String, std::rc::Rc<DecodingSchema>>>,
+  next_segment: Option<Rc<NextSegment>>,
+  current_segment: Option<StaticSchema>,
+) {
+  let mut segment: Vec<Rc<NextSegment>> = vec![];
 
   let str_to_tag = |x: String| Tag::get_tag(&x);
   let str_ref_to_tag = |x: &String| Tag::get_tag(x);
 
-  match variable {
-    VariableVal::Field(field) => match field {
-      Field::Group(group) => NextSegment::GroupStart {
+  match decoding {
+    DecodingSchema::Field(field) => match field {
+      Field::Group(group) => {
+        let end_group = NextSegment::GroupEnd {
+          next_segment,
+        };
+        let start_group =  NextSegment::GroupStart {
         group: Rc::new(GroupVariable::new(
           Rc::new(
             group
@@ -48,9 +62,24 @@ pub fn get_segment(variable: VariableVal) {
             .start
             .map_or(None, |x| Some(Rc::new(gen_expression(x)))),
         )),
-        next_segment: None,
-      },
-      Field::ElseIf(else_if) => {}
+        next_segment: group
+          .fields
+          .iter()
+          .rev()
+          .reduce(|x| get_segment_recur(x, decodings))
+          .collect(),
+      }
+      start_group;
+    },
+      
+      Field::ElseIf(else_if) => {
+        // else_if.expression.
+        NextSegment::If {
+          expression: (),
+          if_true_segment: (),
+          if_false_segment: (),
+        }
+      }
       Field::Hook(hook) => {
         let hook = hook;
       }
@@ -58,19 +87,7 @@ pub fn get_segment(variable: VariableVal) {
         let switch = switch;
       }
     },
-    VariableVal::Float(float) => {
-      let float = float;
-    }
-    VariableVal::Integer(int) => {
-      let int = int;
-    }
-    VariableVal::String(string) => {
-      let string = string;
-    }
-    VariableVal::StringList(string_list) => {
-      let string_list = string_list;
-    }
-    VariableVal::Variable(variable) => {
+    DecodingSchema::Variable(variable) => {
       if variable.states.is_some() {
         segment.push(Rc::new(RawVariable::new(
           Rc::new(

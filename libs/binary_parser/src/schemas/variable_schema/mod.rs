@@ -48,7 +48,7 @@ pub enum NextSegment {
   },
   GroupStart {
     group: Rc<GroupVariable>,
-    next_segment: Option<Rc<NextSegment>>,
+    next_segment: Rc<NextSegment>,
   },
   GroupEnd {
     next_segment: Option<Rc<NextSegment>>,

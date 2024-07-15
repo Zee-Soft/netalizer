@@ -1,7 +1,6 @@
 use crate::buffer::Buffer;
 use crate::expression::Expression;
 use crate::expression::Number;
-use crate::expression::VariableType;
 use crate::hooks::Hooks;
 use crate::tags::Tag;
 use crate::traits::SchemaInstance;
