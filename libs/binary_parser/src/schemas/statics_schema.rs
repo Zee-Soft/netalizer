@@ -16,48 +16,45 @@ use crate::Token;
 
 pub struct StaticSchemaBuilder {
   change_buffer_position: bool,
-  length_of_schema: Rc<Expression>,
   variables: Vec<Rc<dyn Variable>>,
   variables_hash: std::collections::HashMap<std::sync::Arc<Tag>, Rc<dyn Variable>>,
 }
 
 impl StaticSchemaBuilder {
-  pub fn new(
-    variables: Vec<Rc<dyn Variable>>,
-    change_buffer_position: bool,
-  ) -> StaticSchemaBuilder {
-    let mut variables_hash = std::collections::HashMap::new();
-
-    variables.iter().for_each(|variable| {
-      variable.get_tags().iter().for_each(|tag| {
-        variables_hash.insert(tag.clone(), variable.clone());
-      })
-    });
-
+  pub fn new() -> StaticSchemaBuilder {
     StaticSchemaBuilder {
-      change_buffer_position,
-      length_of_schema: if change_buffer_position == true {
-        Rc::new(calculate_length_expression_rec(&variables[..]))
-      } else {
-        Rc::new(Expression::Constant(0.0))
-      },
-      variables,
-      variables_hash,
+      change_buffer_position: true,
+      variables: Vec::new(),
+      variables_hash: std::collections::HashMap::new(),
     }
   }
 
-  pub fn add_variable(&mut self, variable: Rc<dyn Variable>) {
+  pub fn set_change_buffer_position(mut self, change_buffer_position: bool) -> StaticSchemaBuilder {
+    self.change_buffer_position = change_buffer_position;
+    self
+  }
+
+  pub fn add_variable(mut self, variable: Rc<dyn Variable>) -> StaticSchemaBuilder {
     variable.get_tags().iter().for_each(|tag| {
       self.variables_hash.insert(tag.clone(), variable.clone());
     });
     self.variables.push(variable);
+    self
+  }
+
+  pub fn get_number_of_variables(&self) -> usize {
+    self.variables.len()
   }
 
   pub fn build(self) -> StaticSchema {
     StaticSchema {
       schema: Rc::new(StaticSchemaState {
         change_buffer_position: self.change_buffer_position,
-        length_of_schema: self.length_of_schema,
+        length_of_schema: if self.change_buffer_position == true {
+          Rc::new(calculate_length_expression_rec(&self.variables[..]))
+        } else {
+          Rc::new(Expression::Constant(0.0))
+        },
         variables: Rc::new(self.variables),
         variables_hash: self.variables_hash,
       }),

@@ -1,16 +1,16 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::{collections::HashMap, rc::Rc};
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ProtocolFile {
   pub version: String,
   pub template: Option<TemplateVal>,
   pub variable: Option<HashMap<String, VariableVal>>,
   pub hooks: Option<Vec<HookLister>>,
-  pub decodings: Option<HashMap<String, std::rc::Rc<DecodingSchema>>>,
+  pub decodings: Option<HashMap<String, DecodingSchema>>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum VariableVal {
   Integer(u64),
   Float(f64),
@@ -20,35 +20,35 @@ pub enum VariableVal {
   Field(Field),
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum TemplateVal {
   String(String),
   StringList(Vec<String>),
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct HookLister {
   expression: String,
   location: String,
   decoding: Decoding,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Decoding {
   Name(String),
-  Inline(DecodingSchema),
+  Inline(Rc<DecodingSchema>),
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum DecodingSchema {
   Field(Field),
   Variable(Variable),
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum Field {
   Group(Group),
@@ -57,7 +57,7 @@ pub enum Field {
   Switch(Switch),
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ExpressionValue {
   String(String),
@@ -65,13 +65,13 @@ pub enum ExpressionValue {
   Float(f64),
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Loop {
   DoWhile(ExpressionValue),
   ForLoop(ExpressionValue),
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Group {
   pub name: Option<String>,
   pub short_name: Option<String>,
@@ -79,12 +79,12 @@ pub struct Group {
   pub tag: Option<String>,
   pub aliases: Option<Vec<String>>,
   pub start: Option<ExpressionValue>,
-  pub fields: Vec<DecodingSchema>,
+  pub fields: Vec<Rc<DecodingSchema>>,
   pub enable: Option<ExpressionValue>,
   pub recursion: Option<Loop>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Variable {
   pub name: Option<String>,
   pub short_name: Option<String>,
@@ -102,7 +102,7 @@ pub struct Variable {
   pub endian: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 
 pub struct States {
   pub name: String,
@@ -112,7 +112,7 @@ pub struct States {
   pub end: Option<u64>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Hook {
   pub name: Option<String>,
   pub short_name: Option<String>,
@@ -123,18 +123,18 @@ pub struct Hook {
   pub enable: Option<ExpressionValue>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Switch {
   pub expression: ExpressionValue,
-  pub cases: HashMap<String, DecodingSchema>,
+  pub cases: HashMap<i64, Rc<DecodingSchema>>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ElseIf {
   pub expression: Vec<IfExpression>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct IfExpression {
   pub expression: ExpressionValue,
   pub decoding: Decoding,

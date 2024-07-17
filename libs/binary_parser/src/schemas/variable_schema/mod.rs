@@ -28,7 +28,7 @@ pub enum NextSegment {
   },
   Switch {
     expression: Rc<Expression>,
-    cases: std::collections::HashMap<i64, Rc<NextSegment>>,
+    cases: std::collections::HashMap<i64, Option<Rc<NextSegment>>>,
     default: Option<Rc<NextSegment>>,
   },
   Loop {
@@ -101,14 +101,7 @@ fn process_schema(
       .borrow()
       .solve(expression)
       .ok_or_else(|| "could not identify the next section")
-      .and_then(|v| {
-        Ok(
-          cases
-            .get(&(v as i64))
-            .or(default.as_ref())
-            .map(|t| t.clone()),
-        )
-      }),
+      .and_then(|v| Ok(cases.get(&(v as i64)).unwrap_or(default).clone())),
     NextSegment::Loop {
       condition,
       if_continue_segment: if_continue,

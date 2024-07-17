@@ -3,12 +3,13 @@ mod serde_decoding;
 
 use regex::Regex;
 
-use std::{collections::HashMap, rc::Rc};
+use std::{borrow::Borrow, collections::HashMap, rc::Rc};
 
 use binary_parser::{
-  Endianess, Expression, FunctionType, GroupVariable, NextSegment, OperatorType, RawVariable, StateEncoded, StaticSchema, Tag, Token, Variable, VariableType
+  Endianess, Expression, FunctionType, GroupVariable, NextSegment, OperatorType, RawVariable,
+  StateEncoded, StaticSchema, StaticSchemaBuilder, Tag, Token, Variable, VariableType,
 };
-use serde_decoding::{DecodingSchema, ExpressionValue, Field, ProtocolFile, VariableVal};
+use serde_decoding::{Decoding, DecodingSchema, ExpressionValue, Field, ProtocolFile, VariableVal};
 
 pub fn gen_protocol_from_yml(yml: String) -> Result<ProtocolFile, serde_yaml::Error> {
   let protocol: ProtocolFile = serde_yaml::from_str(&yml)?;
@@ -24,100 +25,202 @@ pub fn gen_schema_from_protocol(protocol: ProtocolFile) {
   let hooks = protocol.hooks.unwrap_or(Vec::new());
 }
 
-pub fn get_segments(
-  start: DecodingSchema,
-  decodings: Option<HashMap<String, std::rc::Rc<DecodingSchema>>>,
-) {
+enum DecodingSchemaTypes {
+  Single(Rc<DecodingSchema>),
+  Multiple(Vec<Rc<DecodingSchema>>),
 }
 
 pub fn get_segment_recur(
-  decoding: DecodingSchema,
-  decodings: Option<HashMap<String, std::rc::Rc<DecodingSchema>>>,
+  decoding: DecodingSchemaTypes,
+  decodings_lookup: &HashMap<String, Rc<DecodingSchema>>,
   next_segment: Option<Rc<NextSegment>>,
-  current_segment: Option<StaticSchema>,
-) {
-  let mut segment: Vec<Rc<NextSegment>> = vec![];
-
+) -> Option<Rc<NextSegment>> {
   let str_to_tag = |x: String| Tag::get_tag(&x);
   let str_ref_to_tag = |x: &String| Tag::get_tag(x);
 
   match decoding {
-    DecodingSchema::Field(field) => match field {
-      Field::Group(group) => {
-        let end_group = NextSegment::GroupEnd {
-          next_segment,
-        };
-        let start_group =  NextSegment::GroupStart {
-        group: Rc::new(GroupVariable::new(
-          Rc::new(
-            group
-              .aliases
-              .map_or(vec![], |x| x.iter().map(str_ref_to_tag).collect()),
-          ),
-          group.tag.map_or_else(
-            || group.name.map_or(Tag::get_tag(""), str_to_tag),
-            str_to_tag,
-          ),
-          group
-            .start
-            .map_or(None, |x| Some(Rc::new(gen_expression(x)))),
-        )),
-        next_segment: group
-          .fields
+    DecodingSchemaTypes::Single(decoding) => match decoding.borrow() {
+      DecodingSchema::Field(field) => match field {
+        Field::Group(group) => {
+          let end_group = NextSegment::GroupEnd { next_segment };
+
+          let end_group_rc = Rc::new(end_group);
+          let start_group = NextSegment::GroupStart {
+            group: Rc::new(GroupVariable::new(
+              Rc::new(
+                group
+                  .aliases
+                  .map_or(vec![], |x| x.iter().map(str_ref_to_tag).collect()),
+              ),
+              group.tag.map_or_else(
+                || group.name.map_or(Tag::get_tag(""), str_to_tag),
+                str_to_tag,
+              ),
+              group
+                .start
+                .map_or(None, |x| Some(Rc::new(gen_expression(x)))),
+            )),
+            next_segment: get_segment_recur(
+              DecodingSchemaTypes::Multiple(group.fields),
+              decodings_lookup,
+              Some(end_group_rc),
+            )
+            .unwrap_or(end_group_rc),
+          };
+          Some(end_group_rc)
+        }
+        Field::ElseIf(else_if) => else_if
+          .expression
           .iter()
           .rev()
-          .reduce(|x| get_segment_recur(x, decodings))
-          .collect(),
-      }
-      start_group;
-    },
-      
-      Field::ElseIf(else_if) => {
-        // else_if.expression.
-        NextSegment::If {
-          expression: (),
-          if_true_segment: (),
-          if_false_segment: (),
-        }
-      }
-      Field::Hook(hook) => {
-        let hook = hook;
-      }
-      Field::Switch(switch) => {
-        let switch = switch;
-      }
-    },
-    DecodingSchema::Variable(variable) => {
-      if variable.states.is_some() {
-        segment.push(Rc::new(RawVariable::new(
-          Rc::new(
-            variable
-              .aliases
-              .map_or(vec![], |x| x.iter().map(str_ref_to_tag).collect()),
-          ),
-          variable.tag.map_or_else(
-            || variable.name.map_or(Tag::get_tag(""), str_to_tag),
+          .fold(next_segment, |acc, ex| {
+            let decoding = match ex.decoding {
+              Decoding::Name(name) => decodings_lookup.get(&name)?.clone(),
+              Decoding::Inline(inline) => inline.clone(),
+            };
+            let decoding =
+              get_segment_recur(DecodingSchemaTypes::Single(decoding), decodings_lookup, acc);
+
+            match decoding {
+              Some(next_segment) => Some(Rc::new(NextSegment::If {
+                expression: Rc::new(gen_expression(ex.expression)),
+                if_true_segment: next_segment,
+                if_false_segment: acc,
+              })),
+              None => next_segment,
+            }
+          }),
+        Field::Hook(hook) => Some(Rc::new(NextSegment::Hook {
+          hook: hook.tag.map_or_else(
+            || hook.name.map_or(Tag::get_tag(""), str_to_tag),
             str_to_tag,
           ),
-          if variable.endian.unwrap_or(String::from("big")) == "big" {
-            Endianess::BigEndian
-          } else {
-            Endianess::LittleEndian
-          },
-          Rc::new(
-            variable
-              .start
-              .map_or(Expression::Constant(0.0), |x| gen_expression(x)),
-          ),
-          Rc::new(
-            variable
-              .length
-              .map_or(Expression::Constant(0.0), |x| gen_expression(x)),
-          ),
-        )));
+          variable: Rc::new(RawVariable::new(
+            Rc::new(
+              hook
+                .aliases
+                .map_or(vec![], |x| x.iter().map(str_ref_to_tag).collect()),
+            ),
+            hook.tag.map_or_else(
+              || hook.name.map_or(Tag::get_tag(""), str_to_tag),
+              str_to_tag,
+            ),
+            Endianess::BigEndian,
+            Rc::new(Expression::Constant(0.0)),
+            Rc::new(gen_expression_option(hook.length)),
+          )),
+          next_segment: next_segment,
+        })),
+        Field::Switch(switch) => {
+          let mut cases: std::collections::HashMap<i64, Option<Rc<NextSegment>>> =
+            std::collections::HashMap::new();
+
+          switch.cases.iter().for_each(|(key, val)| {
+            cases.insert(
+              key.clone(),
+              get_segment_recur(
+                DecodingSchemaTypes::Single(decoding),
+                decodings_lookup,
+                next_segment,
+              ),
+            );
+          });
+          Some(Rc::new(NextSegment::Switch {
+            expression: Rc::new(gen_expression(switch.expression)),
+            cases: cases,
+            default: next_segment,
+          }))
+        }
+      },
+      DecodingSchema::Variable(variable) => Some(Rc::new(NextSegment::Schema {
+        schema: StaticSchemaBuilder::new()
+          .add_variable(Rc::new(RawVariable::new(
+            Rc::new(
+              variable
+                .aliases
+                .map_or(vec![], |x| x.iter().map(str_ref_to_tag).collect()),
+            ),
+            variable.tag.map_or_else(
+              || variable.name.map_or(Tag::get_tag(""), str_to_tag),
+              str_to_tag,
+            ),
+            if variable.endian.unwrap_or(String::from("big")) == "big" {
+              Endianess::BigEndian
+            } else {
+              Endianess::LittleEndian
+            },
+            Rc::new(gen_expression_option(variable.start)),
+            Rc::new(gen_expression_option(variable.length)),
+          )))
+          .build(),
+        next_segment,
+      })),
+    },
+    DecodingSchemaTypes::Multiple(decodings) => {
+      let mut next_segment = next_segment.clone();
+      let mut schema = StaticSchemaBuilder::new();
+
+      for decoding in decodings.iter().rev() {
+        next_segment = match decoding.borrow() {
+          DecodingSchema::Field(field) => {
+            if schema.get_number_of_variables() > 0 {
+              next_segment = Some(Rc::new(NextSegment::Schema {
+                schema: schema.build(),
+                next_segment,
+              }));
+              schema = StaticSchemaBuilder::new();
+            }
+            get_segment_recur(
+              DecodingSchemaTypes::Single(decoding.clone()),
+              decodings_lookup,
+              next_segment,
+            )
+          }
+
+          DecodingSchema::Variable(variable) => {
+            let enabled = Rc::new(gen_expression_option(variable.start))
+            let start = Rc::new(gen_expression_option(variable.start));
+            let length = Rc::new(gen_expression_option(variable.length));
+            // if variable.length.
+            let next_segment = Rc::new(NextSegment::Schema {
+              schema: StaticSchemaBuilder::new()
+                .add_variable(Rc::new(RawVariable::new(
+                  Rc::new(
+                    variable
+                      .aliases
+                      .map_or(vec![], |x| x.iter().map(str_ref_to_tag).collect()),
+                  ),
+                  variable.tag.map_or_else(
+                    || variable.name.map_or(Tag::get_tag(""), str_to_tag),
+                    str_to_tag,
+                  ),
+                  if variable.endian.unwrap_or(String::from("big")) == "big" {
+                    Endianess::BigEndian
+                  } else {
+                    Endianess::LittleEndian
+                  },
+                  Rc::new(gen_expression_option(variable.start)),
+                  Rc::new(gen_expression_option(variable.length)),
+                )))
+                .build(),
+              next_segment,
+            });
+
+            next_segment
+          }
+        }
       }
+      next_segment
     }
   }
+}
+
+pub fn gen_expression_option(expression: Option<ExpressionValue>) -> Expression {
+  expression.map_or(Expression::Constant(0.0), |expression| match expression {
+    ExpressionValue::Float(float) => Expression::Constant(float),
+    ExpressionValue::Integer(int) => Expression::Constant(int as f64),
+    ExpressionValue::String(string) => expression_from_str(string.as_str()),
+  })
 }
 
 pub fn gen_expression(expression: ExpressionValue) -> Expression {
