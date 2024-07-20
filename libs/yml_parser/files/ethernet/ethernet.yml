@@ -1,33 +1,32 @@
-
 version: 1.0.0
 hooks:
   - expression: frame.type == 2
     location: frame.payload
-    decoding: Ethernet
-decodings:
-  Ethernet:
-    name: Ethernet
-    tag: eth
-    fields:
-      - long_name: Destination MAC Address
-        name: Destination
-        extend: MACAddress
-        summary: true
-      - long_name: Source MAC Address
-        name: source
-        extend: MACAddress
-        summary: true
-      - name: Ether Type
-        tag: rawtype
-        extend: EtherType
-      - name: Payload
-        tag: rawpayload
-        aliases:
-          - eth.payload
-        length: frame.payload:length - ( 48 + 48 + 16 + 32 )
-        type: hook
-      - name: Checksum
-        length: 32
+decoding:
+  name: Ethernet
+  tag: eth
+  fields:
+    - long_name: Destination MAC Address
+      name: Destination
+      extend: MACAddress
+      summary: true
+    - long_name: Source MAC Address
+      name: source
+      extend: MACAddress
+      summary: true
+    - name: Ether Type
+      tag: rawtype
+      extend: EtherType
+    - name: Payload
+      tag: rawpayload
+      aliases:
+        - eth.payload
+      length: frame.payload:length - ( 48 + 48 + 16 + 32 )
+      type: hook
+    - name: Checksum
+      length: 32
+
+variables:
   EtherType:
     name: Ether Type
     tag: rawtype
@@ -116,7 +115,7 @@ decodings:
         value: 24581
       - name: DEC Customer Protocol
         value: 24582
-      - name: 'DEC LAVC, SCA'
+      - name: "DEC LAVC, SCA"
         value: 24583
       - name: DEC Unassigned
         start: 24584
@@ -163,7 +162,7 @@ decodings:
         value: 32793
       - name: Tymshare
         value: 32814
-      - name: 'Tigan, Inc.'
+      - name: "Tigan, Inc."
         value: 32815
       - name: Reverse Address Resolution Protocol (RARP)
         value: 32821
@@ -305,7 +304,7 @@ decodings:
       - name: Bridge Communications
         start: 33074
         end: 33078
-      - name: 'Novell, Inc.'
+      - name: "Novell, Inc."
         start: 33079
         end: 33080
       - name: KTI
@@ -341,7 +340,7 @@ decodings:
         value: 33150
       - name: HIPPI-FP encapsulation
         value: 33152
-      - name: 'STP, HIPPI-ST'
+      - name: "STP, HIPPI-ST"
         value: 33153
       - name: Reserved for HIPPI-6400
         start: 33154

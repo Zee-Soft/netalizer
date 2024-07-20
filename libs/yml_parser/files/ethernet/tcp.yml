@@ -1,66 +1,64 @@
-
 version: 1.0.0
 hooks:
   - expression: ip.proto == 0x06
     location: ip.payload
-    decoding: TCP
-decodings:
-  TCP:
-    long_name: Transmission Control Protocol
-    short_name: TCP
-    tag: tcp
-    fields:
-      - name: Source port
-        short_name: Source port
-        tag: srcport
-        aliases:
-          - port
-        length: 16
-        format: decimal
-        summary: true
-      - name: Destination port
-        short_name: Destination port
-        tag: dstport
-        aliases:
-          - port
-        length: 16
-        format: decimal
-        summary: true
-      - long_name: Sequence number
-        short_name: Seq num
-        tag: seq
-        length: 32
-        format: decimal
-        summary: true
-      - long_name: Acknowledgment number
-        short_name: Ack num
-        tag: ack
-        length: 32
-        format: decimal
-        summary: true
-      - name: Data offset
-        tag: offset
-        length: 4
-        format: decimal
-      - name: Flags
-        extend: Flags
-      - name: Window size
-        tag: window_size_value
-        length: 16
-        format: decimal
-      - name: Checksum
-        length: 16
-      - name: Urgent pointer
-        tag: urgent_pointer
-        length: 16
-        format: decimal
-      - name: Options
-        enable: ^.offset > 5
-        length: ( ^.offset * 4 - 20 ) * 8
-      - name: Payload
-        tag: payload
-        length: 'ip.payload:length - ( ^.offset * 4 * 8 )'
-        type: hook
+decoding:
+  long_name: Transmission Control Protocol
+  short_name: TCP
+  tag: tcp
+  fields:
+    - name: Source port
+      short_name: Source port
+      tag: srcport
+      aliases:
+        - port
+      length: 16
+      format: decimal
+      summary: true
+    - name: Destination port
+      short_name: Destination port
+      tag: dstport
+      aliases:
+        - port
+      length: 16
+      format: decimal
+      summary: true
+    - long_name: Sequence number
+      short_name: Seq num
+      tag: seq
+      length: 32
+      format: decimal
+      summary: true
+    - long_name: Acknowledgment number
+      short_name: Ack num
+      tag: ack
+      length: 32
+      format: decimal
+      summary: true
+    - name: Data offset
+      tag: offset
+      length: 4
+      format: decimal
+    - name: Flags
+      extend: Flags
+    - name: Window size
+      tag: window_size_value
+      length: 16
+      format: decimal
+    - name: Checksum
+      length: 16
+    - name: Urgent pointer
+      tag: urgent_pointer
+      length: 16
+      format: decimal
+    - name: Options
+      enable: ^.offset > 5
+      length: ( ^.offset * 4 - 20 ) * 8
+    - name: Payload
+      tag: payload
+      length: "ip.payload:length - ( ^.offset * 4 * 8 )"
+      type: hook
+variables:
   Flags:
     mask_type: all
     length: 12

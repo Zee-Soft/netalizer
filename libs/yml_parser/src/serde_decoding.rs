@@ -1,37 +1,32 @@
 use serde::{Deserialize, Serialize};
+use serde_yaml::Value;
 use std::{collections::HashMap, rc::Rc};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ProtocolFile {
   pub version: String,
-  pub template: Option<TemplateVal>,
-  pub variable: Option<HashMap<String, VariableVal>>,
+  pub template: Option<Vec<TemplateVal>>,
   pub hooks: Option<Vec<HookLister>>,
-  pub decodings: Option<HashMap<String, DecodingSchema>>,
+  pub decoding: Option<Decoding>,
+  pub parameters: Option<Vec<String>>,
+  pub variable: Option<HashMap<String, DecodingSchema>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub enum VariableVal {
-  Integer(u64),
-  Float(f64),
-  Variable(Variable),
-  String(String),
-  StringList(Vec<String>),
-  Field(Field),
+pub struct ProtocolFileParameters {
+  pub parameters: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum TemplateVal {
-  String(String),
-  StringList(Vec<String>),
+pub struct TemplateVal {
+  pub file: String,
+  pub parameters: Option<HashMap<String, Value>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct HookLister {
-  expression: String,
-  location: String,
-  decoding: Decoding,
+  pub expression: String,
+  pub location: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -77,6 +72,7 @@ pub struct Group {
   pub short_name: Option<String>,
   pub long_name: Option<String>,
   pub tag: Option<String>,
+  pub extend: Option<String>,
   pub aliases: Option<Vec<String>>,
   pub start: Option<ExpressionValue>,
   pub fields: Vec<Rc<DecodingSchema>>,
@@ -138,4 +134,16 @@ pub struct ElseIf {
 pub struct IfExpression {
   pub expression: ExpressionValue,
   pub decoding: Decoding,
+}
+
+pub fn gen_protocol_from_yml(yml: &String) -> Result<ProtocolFile, serde_yaml::Error> {
+  let protocol: ProtocolFile = serde_yaml::from_str(&yml)?;
+  Ok(protocol)
+}
+
+pub fn gen_protocol_parameters_from_yml(
+  yml: &String,
+) -> Result<ProtocolFileParameters, serde_yaml::Error> {
+  let protocol: ProtocolFileParameters = serde_yaml::from_str(&yml)?;
+  Ok(protocol)
 }

@@ -6,7 +6,7 @@ parameters:
   - MRPDU_FourPack_States
   - MRPDU_FirstValue_Field
   - MRPDU_AttributeListType_Enabled
-decodings:
+variables:
   MRPDU:
     fields:
       - name: Protocol Version
@@ -127,4 +127,4 @@ decodings:
       - name: Mt
         value: 4
       - name: Lv
-        value: 5 
+        value: 5

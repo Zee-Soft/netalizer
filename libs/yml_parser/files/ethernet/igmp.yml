@@ -2,40 +2,40 @@ version: 1.0.0
 hooks:
   - expression: ip.proto == 0x2
     location: ip.payload
-    decoding: IGMP
-decodings:
-  IGMP:
-    short_name: IGMP
-    tag: igmp
-    long_name: Internet Group Management Protocol
-    fields:
-      - name: Type
-        length: 8
-      - name: payload
-        type: switch
-        switch: ^.Type
-        fields:
-          - case: '0x11'
-            name: Message Query
-            extend: MessageQuery
-          - case: '0x22'
-            name: Report Query
-            extend: ReportMessage
-          - case: '0x16'
-            aliases:
-              - igmp.type.request
-            name: Request Query 16
-            extend: Request
-          - case: '0x17'
-            aliases:
-              - igmp.type.request
-            name: Request Query 17
-            extend: Request
-          - case: '0x12'
-            aliases:
-              - igmp.type.request
-            name: Request Query 12
-            extend: Request
+decoding:
+  short_name: IGMP
+  tag: igmp
+  long_name: Internet Group Management Protocol
+  fields:
+    - name: Type
+      length: 8
+    - name: payload
+      type: switch
+      switch: ^.Type
+      fields:
+        - case: "0x11"
+          name: Message Query
+          extend: MessageQuery
+        - case: "0x22"
+          name: Report Query
+          extend: ReportMessage
+        - case: "0x16"
+          aliases:
+            - igmp.type.request
+          name: Request Query 16
+          extend: Request
+        - case: "0x17"
+          aliases:
+            - igmp.type.request
+          name: Request Query 17
+          extend: Request
+        - case: "0x12"
+          aliases:
+            - igmp.type.request
+          name: Request Query 12
+          extend: Request
+
+variables:
   MessageQuery:
     fields:
       - name: max Resp Code

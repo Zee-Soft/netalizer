@@ -1,109 +1,107 @@
 version: 1.0.0
 hooks:
-  - expression: 'false'
+  - expression: "false"
     location: udp.payload
-    decoding: RTP
-extend:
-  RTP:
-    name: Real-Time Transport Protocol
-    short_name: RTP
-    tag: rtp
-    fields:
-      - name: Version
-        short_name: Version
-        tag: version
-        length: 2
-        format: decimal
-      - name: Padding
-        short_name: Padding
-        tag: padding
-        length: 1
-      - name: Extension
-        short_name: Extension
-        tag: ext
-        length: 1
-      - name: Contributing source identifiers count
-        tag: cc
-        short_name: CSRC
-        length: 4
-      - name: Marker
-        short_name: Marker
-        tag: marker
-        length: 1
-      - name: Payload type
-        short_name: Payload type
-        tag: p_type
-        length: 7
-        states:
-          - value: 0
-            name: ITU-T G.711 PCMU
-          - value: 1
-            name: USA Federal Standard FS-1016
-          - value: 2
-            name: ITU-T G.721
-          - value: 3
-            name: GSM 06.10
-          - value: 4
-            name: ITU-T G.723
-          - value: 5
-            name: DVI4 8000
-          - value: 6
-            name: DVI4 16000
-          - value: 7
-            name: LPC
-          - value: 8
-            name: ITU-T G.711 PCMA
-          - value: 9
-            name: ITU-T G.722
-          - value: 10
-            name: 16-bit uncompressed stereo audio
-          - value: 11
-            name: 16-bit uncompressed mono audio
-          - value: 12
-            name: QCELP
-          - value: 13
-            name: Comfort noise
-          - value: 14
-            name: MPEG-I/II audio
-          - value: 15
-            name: ITU-T G.728
-          - value: 16
-            name: DVI4 11025
-          - value: 17
-            name: DVI4 22050
-          - value: 17
-            name: ITU-T G.729
-          - value: 26
-            name: JPEG-compressed video
-          - value: 31
-            name: ITU-T H.261
-          - value: 32
-            name: MPEG-I/II video
-          - value: 33
-            name: MPEG-II transport
-          - value: 34
-            name: ITU-T H.263
-          - start: 35
-            end: 71
-            name: Unassigned
-          - start: 72
-            end: 76
-            name: Reserved for RTCP conflict avoidance
-          - start: 77
-            end: 95
-            name: Unassigned
-          - start: 96
-            end: 127
-            name: Dynamic RTP Type
-      - name: Sequence Number
-        short_name: Seq
-        tag: seq
-        length: 16
-      - name: Timestamp
-        short_name: Time
-        tag: timestamp
-        length: 32
-      - name: Synchronization source identifier
-        short_name: SSRC
-        tag: ssrc
-        length: 32
+decoding:
+  name: Real-Time Transport Protocol
+  short_name: RTP
+  tag: rtp
+  fields:
+    - name: Version
+      short_name: Version
+      tag: version
+      length: 2
+      format: decimal
+    - name: Padding
+      short_name: Padding
+      tag: padding
+      length: 1
+    - name: Extension
+      short_name: Extension
+      tag: ext
+      length: 1
+    - name: Contributing source identifiers count
+      tag: cc
+      short_name: CSRC
+      length: 4
+    - name: Marker
+      short_name: Marker
+      tag: marker
+      length: 1
+    - name: Payload type
+      short_name: Payload type
+      tag: p_type
+      length: 7
+      states:
+        - value: 0
+          name: ITU-T G.711 PCMU
+        - value: 1
+          name: USA Federal Standard FS-1016
+        - value: 2
+          name: ITU-T G.721
+        - value: 3
+          name: GSM 06.10
+        - value: 4
+          name: ITU-T G.723
+        - value: 5
+          name: DVI4 8000
+        - value: 6
+          name: DVI4 16000
+        - value: 7
+          name: LPC
+        - value: 8
+          name: ITU-T G.711 PCMA
+        - value: 9
+          name: ITU-T G.722
+        - value: 10
+          name: 16-bit uncompressed stereo audio
+        - value: 11
+          name: 16-bit uncompressed mono audio
+        - value: 12
+          name: QCELP
+        - value: 13
+          name: Comfort noise
+        - value: 14
+          name: MPEG-I/II audio
+        - value: 15
+          name: ITU-T G.728
+        - value: 16
+          name: DVI4 11025
+        - value: 17
+          name: DVI4 22050
+        - value: 17
+          name: ITU-T G.729
+        - value: 26
+          name: JPEG-compressed video
+        - value: 31
+          name: ITU-T H.261
+        - value: 32
+          name: MPEG-I/II video
+        - value: 33
+          name: MPEG-II transport
+        - value: 34
+          name: ITU-T H.263
+        - start: 35
+          end: 71
+          name: Unassigned
+        - start: 72
+          end: 76
+          name: Reserved for RTCP conflict avoidance
+        - start: 77
+          end: 95
+          name: Unassigned
+        - start: 96
+          end: 127
+          name: Dynamic RTP Type
+    - name: Sequence Number
+      short_name: Seq
+      tag: seq
+      length: 16
+    - name: Timestamp
+      short_name: Time
+      tag: timestamp
+      length: 32
+    - name: Synchronization source identifier
+      short_name: SSRC
+      tag: ssrc
+      length: 32

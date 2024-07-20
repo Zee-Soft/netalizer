@@ -2,28 +2,25 @@ version: 1.0.0
 hooks:
   - expression: eth.type == 0x88F7
     location: eth.payload
-    decoding: PTP
   - expression: udp.srcport == 319
     location: udp.payload
-    decoding: PTP
   - expression: udp.srcport == 320
     location: udp.payload
-    decoding: PTP
-decodings:
-  PTP:
-    tag: ptp
-    fields:
-      - tag: version
-        length: 4
-        start: 12
-      - type: else_if
-        start: -16
-        fields:
+decoding:
+  tag: ptp
+  fields:
+    - tag: version
+      length: 4
+      start: 12
+    - type: else_if
+      start: -16
+      fields:
         - long_name: Precision Time Protocol V2 (IEEE1588)
           name: PTPv2
           tag: v2
           enable: ptp.version == 2
           extend: PTPv2
+variables:
   PTPv2:
     fields:
       - tag: header
@@ -143,27 +140,27 @@ decodings:
     type: switch
     fields:
       - extend: Sync
-        enable: 'ptp.v2.messagetype == #PTPv2Header.$messagetype.$Sync.value'
+        enable: "ptp.v2.messagetype == #PTPv2Header.$messagetype.$Sync.value"
       - extend: Delay_Req
-        enable: 'ptp.v2.messagetype == #PTPv2Header.$messagetype.$Delay_Req.value'
+        enable: "ptp.v2.messagetype == #PTPv2Header.$messagetype.$Delay_Req.value"
       - extend: PDelay_Req
-        enable: 'ptp.v2.messagetype == #PTPv2Header.$messagetype.$PDelay_Req.value'
+        enable: "ptp.v2.messagetype == #PTPv2Header.$messagetype.$PDelay_Req.value"
       - extend: PDelay_Resp
-        enable: 'ptp.v2.messagetype == #PTPv2Header.$messagetype.$PDelay_Resp.value'
+        enable: "ptp.v2.messagetype == #PTPv2Header.$messagetype.$PDelay_Resp.value"
       - extend: Follow_Up
-        enable: 'ptp.v2.messagetype == #PTPv2Header.$messagetype.$Follow_Up.value'
+        enable: "ptp.v2.messagetype == #PTPv2Header.$messagetype.$Follow_Up.value"
       - extend: Delay_Resp
-        enable: 'ptp.v2.messagetype == #PTPv2Header.$messagetype.$Delay_Resp.value'
+        enable: "ptp.v2.messagetype == #PTPv2Header.$messagetype.$Delay_Resp.value"
       - extend: PDelay_Resp_Follow_Up
         enable: >-
           ptp.v2.messagetype ==
           #PTPv2Header.$messagetype.$PDelay_Resp_Follow_Up.value
       - extend: Announce
-        enable: 'ptp.v2.messagetype == #PTPv2Header.$messagetype.$Announce.value'
+        enable: "ptp.v2.messagetype == #PTPv2Header.$messagetype.$Announce.value"
       - extend: Signaling
-        enable: 'ptp.v2.messagetype == #PTPv2Header.$messagetype.$Signaling.value'
+        enable: "ptp.v2.messagetype == #PTPv2Header.$messagetype.$Signaling.value"
       - extend: Management
-        enable: 'ptp.v2.messagetype == #PTPv2Header.$messagetype.$Management.value'
+        enable: "ptp.v2.messagetype == #PTPv2Header.$messagetype.$Management.value"
   Announce:
     fields:
       - name: Origin Timestamp
@@ -226,7 +223,7 @@ decodings:
         extend: PortIdentity
       - name: TLV
         extend: TLV
-        length: '( ptp.v2.messagelength * 8 ) - #PTPv2Header.length'
+        length: "( ptp.v2.messagelength * 8 ) - #PTPv2Header.length"
   Management:
     fields:
       - name: Target Prot Identity
@@ -305,11 +302,11 @@ decodings:
       - name: Length
         tag: length
         length: 16
-      - enable: '^.type == #TLV.$type.$MANAGEMENT.value'
+      - enable: "^.type == #TLV.$type.$MANAGEMENT.value"
         extend: ManagementTLV
-      - enable: '^.type == #TLV.$type.$ORGANIZATION_EXTENSION.value'
+      - enable: "^.type == #TLV.$type.$ORGANIZATION_EXTENSION.value"
         extend: OrganizationExtensionTLV
-      - enable: '^.type == #TLV.$type.$MANAGEMENT_ERROR_STATUS.value'
+      - enable: "^.type == #TLV.$type.$MANAGEMENT_ERROR_STATUS.value"
         extend: ManagementErrorStatusTLV
   ManagementTLV:
     fields:
@@ -474,7 +471,7 @@ decodings:
         tag: text
         extend: PTPv2Text
       - name: pad
-        length: '( ( ^.^.length - 8 ) - ^.text:lenght ) * 8 '
+        length: "( ( ^.^.length - 8 ) - ^.text:lenght ) * 8 "
   OrganizationExtensionTLV:
     fields:
       - name: Organization Id
@@ -514,7 +511,7 @@ decodings:
         tag: algorithmid
         length: 8
         states:
-          - name: 'NULL'
+          - name: "NULL"
             value: 0
           - name: HMAC-SHA 1-96
             tag: hmacsha1
@@ -531,10 +528,10 @@ decodings:
       - name: Reserved
         length: 8
       - name: pad
-        enabled: '^.algorithmid == #AuthenticationTLV.$algorithmid.$NULL.value'
+        enabled: "^.algorithmid == #AuthenticationTLV.$algorithmid.$NULL.value"
         length: 16
       - name: pad
-        enabled: '^.algorithmid == #AuthenticationTLV.$algorithmid.$hmacsha1.value'
+        enabled: "^.algorithmid == #AuthenticationTLV.$algorithmid.$hmacsha1.value"
         length: 4
   AuthenticationChallengeTLV:
     fields:

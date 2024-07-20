@@ -1,76 +1,74 @@
 version: 1.0.0
 hooks:
-  - expression: '( tcp.dstport == 13400 ) && ( tcp.payload:length > 6 )'
+  - expression: "( tcp.dstport == 13400 ) && ( tcp.payload:length > 6 )"
     location: tcp.payload
-    decoding: DoIP
-  - expression: '( udp.dstport == 13400 ) && ( udp.payload:length > 6 )'
+  - expression: "( udp.dstport == 13400 ) && ( udp.payload:length > 6 )"
     location: udp.payload
-    decoding: DoIP
-decodings:
-  DoIP:
-    long_name: Diagnostic over IP
-    short_name: DoIP
-    tag: doip
-    fields:
-      - name: Protocol Version
-        length: 8
-      - name: Inverted Protocol Version
-        length: 8
-      - long_name: Payload Type
-        summary: true
-        name: type
-        length: 16
-        states:
-          - name: Generic DoIP header negative acknowledge
-            value: 0
-          - name: 'Vehicle identifcation request message '
-            value: 1
-          - name: Vehicle identifcation request message with EID
-            value: 2
-          - name: Vehicle identifcation request message with VIN
-            value: 3
-          - name: Vehicle announcement message/vehicle identifcation response message
-            value: 4
-          - name: Routing activation request
-            value: 5
-          - name: Routing activation response
-            value: 6
-          - name: Alive check request
-            value: 7
-          - name: Alive check response
-            value: 8
-          - name: Reserved by this part of ISO 13400
-            start: 9
-            end: 16384
-          - name: 'DoIP entity status request '
-            value: 16385
-          - name: DoIP entity status response
-            value: 16386
-          - name: Diagnostic power mode information request
-            value: 16387
-          - name: Diagnostic power mode information response
-            value: 16388
-          - name: Reserved by this part of ISO 13400
-            start: 16389
-            end: 32768
-          - name: Diagnostic message
-            value: 32769
-          - name: Diagnostic message positive acknowledgement
-            value: 32770
-          - name: Diagnostic message negative acknowledgement
-            value: 32771
-          - name: Reserved by this part of ISO 13400
-            start: 32772
-            end: 61439
-          - name: Reserved for manufacturer-specifc use
-            start: 61440
-            end: 65535
-      - long_name: Payload length
-        name: length
-        length: 32
-        format: decimal
-      - name: Payload
-        extend: DoIPPayload
+decoding:
+  long_name: Diagnostic over IP
+  short_name: DoIP
+  tag: doip
+  fields:
+    - name: Protocol Version
+      length: 8
+    - name: Inverted Protocol Version
+      length: 8
+    - long_name: Payload Type
+      summary: true
+      name: type
+      length: 16
+      states:
+        - name: Generic DoIP header negative acknowledge
+          value: 0
+        - name: "Vehicle identifcation request message "
+          value: 1
+        - name: Vehicle identifcation request message with EID
+          value: 2
+        - name: Vehicle identifcation request message with VIN
+          value: 3
+        - name: Vehicle announcement message/vehicle identifcation response message
+          value: 4
+        - name: Routing activation request
+          value: 5
+        - name: Routing activation response
+          value: 6
+        - name: Alive check request
+          value: 7
+        - name: Alive check response
+          value: 8
+        - name: Reserved by this part of ISO 13400
+          start: 9
+          end: 16384
+        - name: "DoIP entity status request "
+          value: 16385
+        - name: DoIP entity status response
+          value: 16386
+        - name: Diagnostic power mode information request
+          value: 16387
+        - name: Diagnostic power mode information response
+          value: 16388
+        - name: Reserved by this part of ISO 13400
+          start: 16389
+          end: 32768
+        - name: Diagnostic message
+          value: 32769
+        - name: Diagnostic message positive acknowledgement
+          value: 32770
+        - name: Diagnostic message negative acknowledgement
+          value: 32771
+        - name: Reserved by this part of ISO 13400
+          start: 32772
+          end: 61439
+        - name: Reserved for manufacturer-specifc use
+          start: 61440
+          end: 65535
+    - long_name: Payload length
+      name: length
+      length: 32
+      format: decimal
+    - name: Payload
+      extend: DoIPPayload
+variables:
   DoIPPayload:
     type: switch
     switch: ^.type
@@ -157,7 +155,7 @@ decodings:
           - name: Reserved by this part of ISO 13400
             start: 1
             end: 15
-          - name: 'Incomplete: VIN and GID are NOT synchronized.'
+          - name: "Incomplete: VIN and GID are NOT synchronized."
             value: 16
           - name: Reserved by this part of ISO 13400
             start: 17

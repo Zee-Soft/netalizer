@@ -1,43 +1,43 @@
 version: 1.0.0
 template:
-  - ./mrp.wdb
-variables:
-  MRPDU_AttributeListType_Enabled: true
-  MRPDU_FourPack_Enabled: '^.^.attributetype == #MRPDU_Messagess.states.$Listener.value'
-  MRPDU_Messagess_States:
-    - name: Talker Advertise
-      tag: TalkerAdvertise
-      value: 1
-    - name: Talker Failed
-      tag: TalkerFailed
-      value: 2
-    - name: Listener
-      value: 3
-    - name: Domain
-      value: 4
-  MRPDU_FourPack_States: 
-    - name: Ignore
-      value: 0
-    - name: Asking Failed
-      value: 1
-    - name: Ready
-      value: 2
-    - name: Ready Failed
-      value: 3
-  MRPDU_FirstValue_Field: MRPDU_FirstValue_Field
+  - file: aria://ethernet/mrp.wdb
+    parameters:
+      MRPDU_AttributeListType_Enabled: true
+      MRPDU_FourPack_Enabled: "^.^.attributetype == #MRPDU_Messagess.states.$Listener.value"
+      MRPDU_Messagess_States:
+        - name: Talker Advertise
+          tag: TalkerAdvertise
+          value: 1
+        - name: Talker Failed
+          tag: TalkerFailed
+          value: 2
+        - name: Listener
+          value: 3
+        - name: Domain
+          value: 4
+      MRPDU_FourPack_States:
+        - name: Ignore
+          value: 0
+        - name: Asking Failed
+          value: 1
+        - name: Ready
+          value: 2
+        - name: Ready Failed
+          value: 3
+      MRPDU_FirstValue_Field: MRPDU_FirstValue_Field
 
 hooks:
   - expression: eth.type == 0x22EA
     location: eth.protocol
-    decoding: MSRP
-decodings:
-  MSRP:
-    name: Multiple Stream Registration Protocol
-    tag: mrp_msrp
-    fields:
-      - name: MRP
-        extend: MRPDU
 
+decoding:
+  name: Multiple Stream Registration Protocol
+  tag: mrp_msrp
+  fields:
+    - name: MRP
+      extend: MRPDU
+
+variables:
   MRPDU_FirstValue_Field:
     type: switch
     switch: ^.^.attributetype
@@ -64,7 +64,7 @@ decodings:
       - name: Max Interval Frames
         length: 16
       - name: Priority And Rank
-        tyinheritpe: '#PriorityAndRank'
+        tyinheritpe: "#PriorityAndRank"
       - name: Accumulated Latency
         length: 32
   TalkerFailed:

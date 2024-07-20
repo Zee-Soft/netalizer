@@ -15,30 +15,54 @@ use crate::OperatorType;
 use crate::Token;
 
 pub struct StaticSchemaBuilder {
-  change_buffer_position: bool,
   variables: Vec<Rc<dyn Variable>>,
+  variables_included_in_length: Vec<Rc<dyn Variable>>,
   variables_hash: std::collections::HashMap<std::sync::Arc<Tag>, Rc<dyn Variable>>,
 }
 
 impl StaticSchemaBuilder {
   pub fn new() -> StaticSchemaBuilder {
     StaticSchemaBuilder {
-      change_buffer_position: true,
       variables: Vec::new(),
+      variables_included_in_length: Vec::new(),
       variables_hash: std::collections::HashMap::new(),
     }
   }
 
-  pub fn set_change_buffer_position(mut self, change_buffer_position: bool) -> StaticSchemaBuilder {
-    self.change_buffer_position = change_buffer_position;
-    self
+  pub fn from_next_segment_add_variable(
+    schema: &StaticSchema,
+    variable: Rc<dyn Variable>,
+  ) -> StaticSchema {
+    let mut variables_hash = schema.schema.variables_hash.clone();
+    variable.get_tags().iter().for_each(|tag| {
+      variables_hash.insert(tag.clone(), variable.clone());
+    });
+
+    let mut variables = schema.schema.variables.as_ref().clone();
+    variables.push(variable.clone());
+
+    StaticSchema {
+      schema: Rc::new(StaticSchemaState {
+        length_of_schema: schema.schema.length_of_schema.clone(),
+        variables: Rc::new(variables),
+        variables_hash,
+      }),
+    }
   }
 
-  pub fn add_variable(mut self, variable: Rc<dyn Variable>) -> StaticSchemaBuilder {
+  pub fn add_variable(
+    mut self,
+    variable: Rc<dyn Variable>,
+    change_buffer_position: bool,
+  ) -> StaticSchemaBuilder {
     variable.get_tags().iter().for_each(|tag| {
       self.variables_hash.insert(tag.clone(), variable.clone());
     });
-    self.variables.push(variable);
+    self.variables.push(variable.clone());
+
+    if change_buffer_position == true {
+      self.variables_included_in_length.push(variable);
+    }
     self
   }
 
@@ -49,12 +73,9 @@ impl StaticSchemaBuilder {
   pub fn build(self) -> StaticSchema {
     StaticSchema {
       schema: Rc::new(StaticSchemaState {
-        change_buffer_position: self.change_buffer_position,
-        length_of_schema: if self.change_buffer_position == true {
-          Rc::new(calculate_length_expression_rec(&self.variables[..]))
-        } else {
-          Rc::new(Expression::Constant(0.0))
-        },
+        length_of_schema: Rc::new(calculate_length_expression_rec(
+          &self.variables_included_in_length[..],
+        )),
         variables: Rc::new(self.variables),
         variables_hash: self.variables_hash,
       }),
@@ -62,7 +83,6 @@ impl StaticSchemaBuilder {
   }
 }
 struct StaticSchemaState {
-  change_buffer_position: bool,
   length_of_schema: Rc<Expression>,
   variables: Rc<Vec<Rc<dyn Variable>>>,
   variables_hash: std::collections::HashMap<std::sync::Arc<Tag>, Rc<dyn Variable>>,
@@ -118,13 +138,12 @@ impl Schema for StaticSchema {
         &self.schema,
       ))));
 
-    if self.schema.change_buffer_position == true {
-      let length = state
-        .borrow()
-        .solve(&self.schema.length_of_schema)
-        .unwrap_or(0.0) as u64;
-      state.borrow_mut().increment_buffer_position(length);
-    }
+    let length = state
+      .borrow()
+      .solve(&self.schema.length_of_schema)
+      .unwrap_or(0.0) as u64;
+    state.borrow_mut().increment_buffer_position(length);
+
     Ok(())
   }
 

@@ -2,506 +2,505 @@ version: 1.0.0
 hooks:
   - expression: eth.type == 0x800
     location: eth.payload
-    decoding: Ipv4
-decodings:
-  IPv4:
-    long_name: Internet Protocol Version 4
-    short_name: IPv4
-    tag: ipv4
-    fields:
-      - name: Version
-        length: 4
-        format: decimal
-      - name: Header length
-        length: 4
-        tag: hdr_len
-        format: decimal
-      - name: Differentiated Services Field
-        short_name: Differentiated Services
-        tag: dsfield
-        extend: Differentiated
-      - name: Total length
-        tag: len
-        short_name: Length
-        length: 16
-        format: decimal
-      - name: Identification
-        short_name: ID
-        tag: id
-        length: 16
-      - name: Flags
-        extend: Flags
-      - name: Fragment offset
-        tag: frag_offset
-        length: 13
-        format: decimal
-      - name: Time to live
-        tag: ttl
-        short_name: TTL
-        length: 8
-        format: decimal
-      - name: Protocol
-        tag: proto
-        aliases:
-          - ip.proto
-        format: decimal
-        length: 8
-        states:
-          - value: 0
-            name: HOPOPT
-            description: IPv6 Hop-by-Hop Option RFC 8200
-          - value: 1
-            name: ICMP
-            description: Internet Control Message Protocol RFC 792
-          - value: 2
-            name: IGMP
-            description: Internet Group Management Protocol RFC 1112
-          - value: 3
-            name: GGP
-            description: Gateway-to-Gateway Protocol RFC 823
-          - value: 4
-            name: IP in IP
-            description: IP in IP (encapsulation) RFC 2003
-          - value: 5
-            name: ST
-            description: "Internet Stream Protocol RFC 1190, RFC 1819"
-          - value: 6
-            name: TCP
-            description: Transmission Control Protocol RFC 793
-          - value: 7
-            name: CBT
-            description: Core-based trees RFC 2189
-          - value: 8
-            name: EGP
-            description: Exterior Gateway Protocol RFC 888
-          - value: 9
-            name: IGP
-            description: >-
-              Interior Gateway Protocol (any private interior gateway (used by
-              Cisco for their IGRP))
-          - value: 10
-            name: BBN CC MON
-            description: BBN RCC Monitoring
-          - value: 11
-            name: NVP
-            description: "I \tNetwork Voice Protocol \tRFC 741"
-          - value: 12
-            name: PUP
-            description: Xerox PUP
-          - value: 13
-            name: ARGUS
-            description: ARGUS
-          - value: 14
-            name: EMCON
-            description: EMCON
-          - value: 15
-            name: XNET
-            description: Cross Net Debugger IEN 158
-          - value: 16
-            name: CHAOS
-            description: Chaos
-          - value: 17
-            name: UDP
-            description: User Datagram Protocol RFC 768
-          - value: 18
-            name: MUX
-            description: Multiplexing IEN 90
-          - value: 19
-            name: DCN MEAS
-            description: DCN Measurement Subsystems
-          - value: 20
-            name: HMP
-            description: Host Monitoring Protocol RFC 869
-          - value: 21
-            name: PRM
-            description: Packet Radio Measurement
-          - value: 22
-            name: XNS
-            description: DP XEROX NS IDP
-          - value: 23
-            name: TRUNK 1
-            description: Trunk-1
-          - value: 24
-            name: TRUNK 2
-            description: Trunk-2
-          - value: 25
-            name: LEAF_1
-            description: Leaf-1
-          - value: 26
-            name: LEAF_2
-            description: Leaf-2
-          - value: 27
-            name: RDP
-            description: Reliable Data Protocol RFC 908
-          - value: 28
-            name: IRTP
-            description: Internet Reliable Transaction Protocol RFC 938
-          - value: 29
-            name: ISO TP4
-            description: ISO Transport Protocol Class 4 RFC 905
-          - value: 30
-            name: NETBLT
-            description: Bulk Data Transfer Protocol RFC 998
-          - value: 31
-            name: MFE NSP
-            description: MFE Network Services Protocol
-          - value: 32
-            name: MERIT INP
-            description: MERIT Internodal Protocol
-          - value: 33
-            name: DCCP
-            description: Datagram Congestion Control Protocol RFC 4340
-          - value: 34
-            name: 3PC
-            description: Third Party Connect Protocol
-          - value: 35
-            name: IDPR
-            description: Inter-Domain Policy Routing Protocol RFC 1479
-          - value: 36
-            name: XTP
-            description: Xpress Transport Protocol
-          - value: 37
-            name: DDP
-            description: Datagram Delivery Protocol
-          - value: 38
-            name: IDPR CMTP
-            description: IDPR Control Message Transport Protocol
-          - value: 39
-            name: TP
-            description: TP++ Transport Protocol
-          - value: 40
-            name: IL
-            description: IL Transport Protocol
-          - value: 41
-            name: IPv6
-            description: IPv6 Encapsulation RFC 2473
-          - value: 42
-            name: SDRP
-            description: Source Demand Routing Protocol RFC 1940
-          - value: 43
-            name: IPv6 Route
-            description: Routing Header for IPv6 RFC 8200
-          - value: 44
-            name: IPv6 Frag
-            description: Fragment Header for IPv6 RFC 8200
-          - value: 45
-            name: IDRP
-            description: Inter-Domain Routing Protocol
-          - value: 46
-            name: RSVP
-            description: Resource Reservation Protocol RFC 2205
-          - value: 47
-            name: GREs
-            description: "Generic Routing Encapsulation RFC 2784, RFC 2890"
-          - value: 48
-            name: DSR
-            description: Dynamic Source Routing Protocol RFC 4728
-          - value: 49
-            name: BNA
-            description: Burroughs Network Architecture
-          - value: 50
-            name: ESP
-            description: Encapsulating Security Payload RFC 4303
-          - value: 51
-            name: AH
-            description: Authentication Header RFC 4302
-          - value: 52
-            name: I
-            description: "LSP \tIntegrated Net Layer Security Protocol TUBA"
-          - value: 53
-            name: SWIPE
-            description: "SwIPe \tIP with Encryption"
-          - value: 54
-            name: NARP
-            description: NBMA Address Resolution Protocol RFC 1735
-          - value: 55
-            name: MOBILE
-            description: IP Mobility (Min Encap) RFC 2004
-          - value: 56
-            name: TLSP
-            description: Transport Layer Security Protocol (using Kryptonet key management)
-          - value: 57
-            name: SKIP
-            description: Simple Key-Management for Internet Protocol RFC 2356
-          - value: 58
-            name: IPv6 ICMP
-            description: "ICMP for IPv6 RFC 4443, RFC 4884"
-          - value: 59
-            name: IPv6 NoNxt
-            description: No Next Header for IPv6 RFC 8200
-          - value: 60
-            name: IPv6 Opts
-            description: Destination Options for IPv6 RFC 8200
-          - value: 61
-            name: AHIP
-            description: Any host internal protocol
-          - value: 62
-            name: CFTP
-            description: CFTP
-          - value: 63
-            name: ALN
-            description: Any local network
-          - value: 64
-            name: SAT EXPAK
-            description: SATNET and Backroom EXPAK
-          - value: 65
-            name: KRYPTOLAN
-            description: Kryptolan
-          - value: 66
-            name: RVD
-            description: MIT Remote Virtual Disk Protocol
-          - value: 67
-            name: IPPC
-            description: Internet Pluribus Packet Core
-          - value: 68
-            name: ADFS
-            description: Any distributed file system
-          - value: 69
-            name: SAT
-            description: ON SATNET Monitoring
-          - value: 70
-            name: VISA
-            description: VISA Protocol
-          - value: 71
-            name: IPCU
-            description: Internet Packet Core Utility
-          - value: 72
-            name: CPNX
-            description: Computer Protocol Network Executive
-          - value: 73
-            name: CPHB
-            description: Computer Protocol Heart Beat
-          - value: 74
-            name: WSN
-            description: Wang Span Network
-          - value: 75
-            name: PVP
-            description: Packet Video Protocol
-          - value: 76
-            name: BR SAT MON
-            description: Backroom SATNET Monitoring
-          - value: 77
-            name: SUN ND
-            description: SUN ND PROTOCOL-Temporary
-          - value: 78
-            name: WB MON
-            description: WIDEBAND Monitoring
-          - value: 79
-            name: WB EXPAK
-            description: WIDEBAND EXPAK
-          - value: 80
-            name: ISO IP
-            description: International Organization for Standardization Internet Protocol
-          - value: 81
-            name: VMTP
-            description: Versatile Message Transaction Protocol RFC 1045
-          - value: 82
-            name: SECURE VMTP
-            description: Secure Versatile Message Transaction Protocol RFC 1045
-          - value: 83
-            name: VINES
-            description: VINES
-          - value: 84
-            name: TTP
-            description: TTP
-          - value: 84
-            name: IPTM
-            description: Internet Protocol Traffic Manager
-          - value: 85
-            name: NSFNET IGP
-            description: NSFNET-IGP
-          - value: 86
-            name: DGP
-            description: Dissimilar Gateway Protocol
-          - value: 87
-            name: TCF
-            description: TCF
-          - value: 88
-            name: EIGRP
-            description: EIGRP
-          - value: 89
-            name: OSPF
-            description: Open Shortest Path First RFC 1583
-          - value: 90
-            name: Sprite
-            description: PC Sprite RPC Protocol
-          - value: 91
-            name: LARP
-            description: Locus Address Resolution Protocol
-          - value: 92
-            name: MTP
-            description: Multicast Transport Protocol
-          - value: 93
-            name: AX
-            description: "5 \tAX.25"
-          - value: 94
-            name: OS
-            description: KA9Q NOS compatible IP over IP tunneling
-          - value: 95
-            name: MICP
-            description: Mobile Internetworking Control Protocol
-          - value: 96
-            name: SCC
-            description: P Semaphore Communications Sec. Pro
-          - value: 97
-            name: ETHERIP
-            description: Ethernet-within-IP Encapsulation RFC 3378
-          - value: 98
-            name: ENCAP
-            description: Encapsulation Header RFC 1241
-          - value: 99
-            name: APES
-            description: Any private encryption scheme
-          - value: 100
-            name: GMTP
-            description: GMTP
-          - value: 101
-            name: IFMP
-            description: Ipsilon Flow Management Protocol
-          - value: 102
-            name: PNNI
-            description: PNNI over IP
-          - value: 103
-            name: PIM
-            description: Protocol Independent Multicast
-          - value: 104
-            name: ARIS
-            description: IBM's ARIS (Aggregate Route IP Switching) Protocol
-          - value: 105
-            name: SCPS
-            description: "SCPS (Space Communications Protocol Standards) SCPS-TP[2]"
-          - value: 106
-            name: QNX
-            description: QNX
-          - value: 107
-            name: A
-            description: Active Networks
-          - value: 108
-            name: IPComp
-            description: IP Payload Compression Protocol RFC 3173
-          - value: 109
-            name: SNP
-            description: Sitara Networks Protocol
-          - value: 110
-            name: Compaq
-            description: eer Compaq Peer Protocol
-          - value: 111
-            name: IPX
-            description: n-IP IPX in IP
-          - value: 112
-            name: VRRP
-            description: "Virtual Router Redundancy Protocol, Common Address Redundancy Protocol (not IANA assigned) \tVRRP:RFC 3768"
-          - value: 113
-            name: PGM
-            description: PGM Reliable Transport Protocol RFC 3208
-          - value: 114
-            name: AZHP
-            description: Any 0-hop protocol
-          - value: 115
-            name: L2TP
-            description: Layer Two Tunneling Protocol Version 3 RFC 3931
-          - value: 116
-            name: DDX
-            description: D-II Data Exchange (DDX)
-          - value: 117
-            name: IATP
-            description: Interactive Agent Transfer Protocol
-          - value: 118
-            name: STP
-            description: Schedule Transfer Protocol
-          - value: 119
-            name: SRP
-            description: SpectraLink Radio Protocol
-          - value: 120
-            name: UTI
-            description: Universal Transport Interface Protocol
-          - value: 121
-            name: SMP
-            description: Simple Message Protocol
-          - value: 122
-            name: SM
-            description: Simple Multicast Protocol draft-perlman-simple-multicast-03
-          - value: 123
-            name: PTP
-            description: Performance Transparency Protocol
-          - value: 124
-            name: IS IS Over IPv4
-            description: "Intermediate System to Intermediate System (IS-IS) Protocol over IPv4 \tRFC 1142 and RFC 1195"
-          - value: 125
-            name: FIRE
-            description: Flexible Intra-AS Routing Environment
-          - value: 126
-            name: CRTP
-            description: Combat Radio Transport Protocol
-          - value: 127
-            name: CRUDP
-            description: Combat Radio User Datagram
-          - value: 128
-            name: SSCOPMCE
-            description: "Service-Specific Connection-Oriented Protocol in a Multilink and Connectionless Environment \tITU-T Q.2111 (1999)"
-          - value: 129
-            name: IPLT
-          - value: 130
-            name: SPS
-            description: Secure Packet Shield
-          - value: 131
-            name: PIPE
-            description: >-
-              Private IP Encapsulation within IP Expired I-D
-              draft-petri-mobileip-pipe-00.txt
-          - value: 132
-            name: SCTP
-            description: Stream Control Transmission Protocol RFC 4960
-          - value: 133
-            name: FC
-            description: Fibre Channel
-          - value: 134
-            name: RSVP E2E-IGNORE
-            description: Reservation Protocol (RSVP) End-to-End Ignore RFC 3175
-          - value: 135
-            name: Mobility Header
-            description: Mobility Extension Header for IPv6 RFC 6275
-          - value: 136
-            name: UDPLite
-            description: Lightweight User Datagram Protocol RFC 3828
-          - value: 137
-            name: MPLS in-IP
-            description: "Multiprotocol Label Switching Encapsulated in IP RFC 4023, RFC 5332"
-          - value: 138
-            name: manet
-            description: MANET Protocols RFC 5498
-          - value: 139
-            name: HIP
-            description: Host Identity Protocol RFC 5201
-          - value: 140
-            name: Shim6
-            description: Site Multihoming by IPv6 Intermediation RFC 5533
-          - value: 141
-            name: WESP
-            description: Wrapped Encapsulating Security Payload RFC 5840
-          - value: 142
-            name: ROHC
-      - name: Checksum
-        length: 16
-      - name: Source IP Address
-        short_name: Source
-        tag: src
-        extend: IPV4Address
-        summary: true
-      - name: Destination IP Address
-        short_name: Destination
-        tag: dst
-        extend: IPV4Address
-        summary: true
-      - name: Options
-        enable: ^.hdr_len > 5
-        length: ( ^.hdr_len * 4 - 20 ) * 8
-      - name: Payload
-        tag: payload
-        aliases:
-          - ip.payload
-        length: eth.payload:length - ( ^.hdr_len * 4 * 8 )
-        type: hook
+decoding:
+  long_name: Internet Protocol Version 4
+  short_name: IPv4
+  tag: ipv4
+  fields:
+    - name: Version
+      length: 4
+      format: decimal
+    - name: Header length
+      length: 4
+      tag: hdr_len
+      format: decimal
+    - name: Differentiated Services Field
+      short_name: Differentiated Services
+      tag: dsfield
+      extend: Differentiated
+    - name: Total length
+      tag: len
+      short_name: Length
+      length: 16
+      format: decimal
+    - name: Identification
+      short_name: ID
+      tag: id
+      length: 16
+    - name: Flags
+      extend: Flags
+    - name: Fragment offset
+      tag: frag_offset
+      length: 13
+      format: decimal
+    - name: Time to live
+      tag: ttl
+      short_name: TTL
+      length: 8
+      format: decimal
+    - name: Protocol
+      tag: proto
+      aliases:
+        - ip.proto
+      format: decimal
+      length: 8
+      states:
+        - value: 0
+          name: HOPOPT
+          description: IPv6 Hop-by-Hop Option RFC 8200
+        - value: 1
+          name: ICMP
+          description: Internet Control Message Protocol RFC 792
+        - value: 2
+          name: IGMP
+          description: Internet Group Management Protocol RFC 1112
+        - value: 3
+          name: GGP
+          description: Gateway-to-Gateway Protocol RFC 823
+        - value: 4
+          name: IP in IP
+          description: IP in IP (encapsulation) RFC 2003
+        - value: 5
+          name: ST
+          description: "Internet Stream Protocol RFC 1190, RFC 1819"
+        - value: 6
+          name: TCP
+          description: Transmission Control Protocol RFC 793
+        - value: 7
+          name: CBT
+          description: Core-based trees RFC 2189
+        - value: 8
+          name: EGP
+          description: Exterior Gateway Protocol RFC 888
+        - value: 9
+          name: IGP
+          description: >-
+            Interior Gateway Protocol (any private interior gateway (used by
+            Cisco for their IGRP))
+        - value: 10
+          name: BBN CC MON
+          description: BBN RCC Monitoring
+        - value: 11
+          name: NVP
+          description: "I \tNetwork Voice Protocol \tRFC 741"
+        - value: 12
+          name: PUP
+          description: Xerox PUP
+        - value: 13
+          name: ARGUS
+          description: ARGUS
+        - value: 14
+          name: EMCON
+          description: EMCON
+        - value: 15
+          name: XNET
+          description: Cross Net Debugger IEN 158
+        - value: 16
+          name: CHAOS
+          description: Chaos
+        - value: 17
+          name: UDP
+          description: User Datagram Protocol RFC 768
+        - value: 18
+          name: MUX
+          description: Multiplexing IEN 90
+        - value: 19
+          name: DCN MEAS
+          description: DCN Measurement Subsystems
+        - value: 20
+          name: HMP
+          description: Host Monitoring Protocol RFC 869
+        - value: 21
+          name: PRM
+          description: Packet Radio Measurement
+        - value: 22
+          name: XNS
+          description: DP XEROX NS IDP
+        - value: 23
+          name: TRUNK 1
+          description: Trunk-1
+        - value: 24
+          name: TRUNK 2
+          description: Trunk-2
+        - value: 25
+          name: LEAF_1
+          description: Leaf-1
+        - value: 26
+          name: LEAF_2
+          description: Leaf-2
+        - value: 27
+          name: RDP
+          description: Reliable Data Protocol RFC 908
+        - value: 28
+          name: IRTP
+          description: Internet Reliable Transaction Protocol RFC 938
+        - value: 29
+          name: ISO TP4
+          description: ISO Transport Protocol Class 4 RFC 905
+        - value: 30
+          name: NETBLT
+          description: Bulk Data Transfer Protocol RFC 998
+        - value: 31
+          name: MFE NSP
+          description: MFE Network Services Protocol
+        - value: 32
+          name: MERIT INP
+          description: MERIT Internodal Protocol
+        - value: 33
+          name: DCCP
+          description: Datagram Congestion Control Protocol RFC 4340
+        - value: 34
+          name: 3PC
+          description: Third Party Connect Protocol
+        - value: 35
+          name: IDPR
+          description: Inter-Domain Policy Routing Protocol RFC 1479
+        - value: 36
+          name: XTP
+          description: Xpress Transport Protocol
+        - value: 37
+          name: DDP
+          description: Datagram Delivery Protocol
+        - value: 38
+          name: IDPR CMTP
+          description: IDPR Control Message Transport Protocol
+        - value: 39
+          name: TP
+          description: TP++ Transport Protocol
+        - value: 40
+          name: IL
+          description: IL Transport Protocol
+        - value: 41
+          name: IPv6
+          description: IPv6 Encapsulation RFC 2473
+        - value: 42
+          name: SDRP
+          description: Source Demand Routing Protocol RFC 1940
+        - value: 43
+          name: IPv6 Route
+          description: Routing Header for IPv6 RFC 8200
+        - value: 44
+          name: IPv6 Frag
+          description: Fragment Header for IPv6 RFC 8200
+        - value: 45
+          name: IDRP
+          description: Inter-Domain Routing Protocol
+        - value: 46
+          name: RSVP
+          description: Resource Reservation Protocol RFC 2205
+        - value: 47
+          name: GREs
+          description: "Generic Routing Encapsulation RFC 2784, RFC 2890"
+        - value: 48
+          name: DSR
+          description: Dynamic Source Routing Protocol RFC 4728
+        - value: 49
+          name: BNA
+          description: Burroughs Network Architecture
+        - value: 50
+          name: ESP
+          description: Encapsulating Security Payload RFC 4303
+        - value: 51
+          name: AH
+          description: Authentication Header RFC 4302
+        - value: 52
+          name: I
+          description: "LSP \tIntegrated Net Layer Security Protocol TUBA"
+        - value: 53
+          name: SWIPE
+          description: "SwIPe \tIP with Encryption"
+        - value: 54
+          name: NARP
+          description: NBMA Address Resolution Protocol RFC 1735
+        - value: 55
+          name: MOBILE
+          description: IP Mobility (Min Encap) RFC 2004
+        - value: 56
+          name: TLSP
+          description: Transport Layer Security Protocol (using Kryptonet key management)
+        - value: 57
+          name: SKIP
+          description: Simple Key-Management for Internet Protocol RFC 2356
+        - value: 58
+          name: IPv6 ICMP
+          description: "ICMP for IPv6 RFC 4443, RFC 4884"
+        - value: 59
+          name: IPv6 NoNxt
+          description: No Next Header for IPv6 RFC 8200
+        - value: 60
+          name: IPv6 Opts
+          description: Destination Options for IPv6 RFC 8200
+        - value: 61
+          name: AHIP
+          description: Any host internal protocol
+        - value: 62
+          name: CFTP
+          description: CFTP
+        - value: 63
+          name: ALN
+          description: Any local network
+        - value: 64
+          name: SAT EXPAK
+          description: SATNET and Backroom EXPAK
+        - value: 65
+          name: KRYPTOLAN
+          description: Kryptolan
+        - value: 66
+          name: RVD
+          description: MIT Remote Virtual Disk Protocol
+        - value: 67
+          name: IPPC
+          description: Internet Pluribus Packet Core
+        - value: 68
+          name: ADFS
+          description: Any distributed file system
+        - value: 69
+          name: SAT
+          description: ON SATNET Monitoring
+        - value: 70
+          name: VISA
+          description: VISA Protocol
+        - value: 71
+          name: IPCU
+          description: Internet Packet Core Utility
+        - value: 72
+          name: CPNX
+          description: Computer Protocol Network Executive
+        - value: 73
+          name: CPHB
+          description: Computer Protocol Heart Beat
+        - value: 74
+          name: WSN
+          description: Wang Span Network
+        - value: 75
+          name: PVP
+          description: Packet Video Protocol
+        - value: 76
+          name: BR SAT MON
+          description: Backroom SATNET Monitoring
+        - value: 77
+          name: SUN ND
+          description: SUN ND PROTOCOL-Temporary
+        - value: 78
+          name: WB MON
+          description: WIDEBAND Monitoring
+        - value: 79
+          name: WB EXPAK
+          description: WIDEBAND EXPAK
+        - value: 80
+          name: ISO IP
+          description: International Organization for Standardization Internet Protocol
+        - value: 81
+          name: VMTP
+          description: Versatile Message Transaction Protocol RFC 1045
+        - value: 82
+          name: SECURE VMTP
+          description: Secure Versatile Message Transaction Protocol RFC 1045
+        - value: 83
+          name: VINES
+          description: VINES
+        - value: 84
+          name: TTP
+          description: TTP
+        - value: 84
+          name: IPTM
+          description: Internet Protocol Traffic Manager
+        - value: 85
+          name: NSFNET IGP
+          description: NSFNET-IGP
+        - value: 86
+          name: DGP
+          description: Dissimilar Gateway Protocol
+        - value: 87
+          name: TCF
+          description: TCF
+        - value: 88
+          name: EIGRP
+          description: EIGRP
+        - value: 89
+          name: OSPF
+          description: Open Shortest Path First RFC 1583
+        - value: 90
+          name: Sprite
+          description: PC Sprite RPC Protocol
+        - value: 91
+          name: LARP
+          description: Locus Address Resolution Protocol
+        - value: 92
+          name: MTP
+          description: Multicast Transport Protocol
+        - value: 93
+          name: AX
+          description: "5 \tAX.25"
+        - value: 94
+          name: OS
+          description: KA9Q NOS compatible IP over IP tunneling
+        - value: 95
+          name: MICP
+          description: Mobile Internetworking Control Protocol
+        - value: 96
+          name: SCC
+          description: P Semaphore Communications Sec. Pro
+        - value: 97
+          name: ETHERIP
+          description: Ethernet-within-IP Encapsulation RFC 3378
+        - value: 98
+          name: ENCAP
+          description: Encapsulation Header RFC 1241
+        - value: 99
+          name: APES
+          description: Any private encryption scheme
+        - value: 100
+          name: GMTP
+          description: GMTP
+        - value: 101
+          name: IFMP
+          description: Ipsilon Flow Management Protocol
+        - value: 102
+          name: PNNI
+          description: PNNI over IP
+        - value: 103
+          name: PIM
+          description: Protocol Independent Multicast
+        - value: 104
+          name: ARIS
+          description: IBM's ARIS (Aggregate Route IP Switching) Protocol
+        - value: 105
+          name: SCPS
+          description: "SCPS (Space Communications Protocol Standards) SCPS-TP[2]"
+        - value: 106
+          name: QNX
+          description: QNX
+        - value: 107
+          name: A
+          description: Active Networks
+        - value: 108
+          name: IPComp
+          description: IP Payload Compression Protocol RFC 3173
+        - value: 109
+          name: SNP
+          description: Sitara Networks Protocol
+        - value: 110
+          name: Compaq
+          description: eer Compaq Peer Protocol
+        - value: 111
+          name: IPX
+          description: n-IP IPX in IP
+        - value: 112
+          name: VRRP
+          description: "Virtual Router Redundancy Protocol, Common Address Redundancy Protocol (not IANA assigned) \tVRRP:RFC 3768"
+        - value: 113
+          name: PGM
+          description: PGM Reliable Transport Protocol RFC 3208
+        - value: 114
+          name: AZHP
+          description: Any 0-hop protocol
+        - value: 115
+          name: L2TP
+          description: Layer Two Tunneling Protocol Version 3 RFC 3931
+        - value: 116
+          name: DDX
+          description: D-II Data Exchange (DDX)
+        - value: 117
+          name: IATP
+          description: Interactive Agent Transfer Protocol
+        - value: 118
+          name: STP
+          description: Schedule Transfer Protocol
+        - value: 119
+          name: SRP
+          description: SpectraLink Radio Protocol
+        - value: 120
+          name: UTI
+          description: Universal Transport Interface Protocol
+        - value: 121
+          name: SMP
+          description: Simple Message Protocol
+        - value: 122
+          name: SM
+          description: Simple Multicast Protocol draft-perlman-simple-multicast-03
+        - value: 123
+          name: PTP
+          description: Performance Transparency Protocol
+        - value: 124
+          name: IS IS Over IPv4
+          description: "Intermediate System to Intermediate System (IS-IS) Protocol over IPv4 \tRFC 1142 and RFC 1195"
+        - value: 125
+          name: FIRE
+          description: Flexible Intra-AS Routing Environment
+        - value: 126
+          name: CRTP
+          description: Combat Radio Transport Protocol
+        - value: 127
+          name: CRUDP
+          description: Combat Radio User Datagram
+        - value: 128
+          name: SSCOPMCE
+          description: "Service-Specific Connection-Oriented Protocol in a Multilink and Connectionless Environment \tITU-T Q.2111 (1999)"
+        - value: 129
+          name: IPLT
+        - value: 130
+          name: SPS
+          description: Secure Packet Shield
+        - value: 131
+          name: PIPE
+          description: >-
+            Private IP Encapsulation within IP Expired I-D
+            draft-petri-mobileip-pipe-00.txt
+        - value: 132
+          name: SCTP
+          description: Stream Control Transmission Protocol RFC 4960
+        - value: 133
+          name: FC
+          description: Fibre Channel
+        - value: 134
+          name: RSVP E2E-IGNORE
+          description: Reservation Protocol (RSVP) End-to-End Ignore RFC 3175
+        - value: 135
+          name: Mobility Header
+          description: Mobility Extension Header for IPv6 RFC 6275
+        - value: 136
+          name: UDPLite
+          description: Lightweight User Datagram Protocol RFC 3828
+        - value: 137
+          name: MPLS in-IP
+          description: "Multiprotocol Label Switching Encapsulated in IP RFC 4023, RFC 5332"
+        - value: 138
+          name: manet
+          description: MANET Protocols RFC 5498
+        - value: 139
+          name: HIP
+          description: Host Identity Protocol RFC 5201
+        - value: 140
+          name: Shim6
+          description: Site Multihoming by IPv6 Intermediation RFC 5533
+        - value: 141
+          name: WESP
+          description: Wrapped Encapsulating Security Payload RFC 5840
+        - value: 142
+          name: ROHC
+    - name: Checksum
+      length: 16
+    - name: Source IP Address
+      short_name: Source
+      tag: src
+      extend: IPV4Address
+      summary: true
+    - name: Destination IP Address
+      short_name: Destination
+      tag: dst
+      extend: IPV4Address
+      summary: true
+    - name: Options
+      enable: ^.hdr_len > 5
+      length: ( ^.hdr_len * 4 - 20 ) * 8
+    - name: Payload
+      tag: payload
+      aliases:
+        - ip.payload
+      length: eth.payload:length - ( ^.hdr_len * 4 * 8 )
+      type: hook
+variables:
   Differentiated:
     summary: true
     fields:

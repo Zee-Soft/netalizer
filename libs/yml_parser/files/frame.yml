@@ -1,30 +1,29 @@
-
 version: 1.0.0
 hooks:
-  - expression: '1' # always true
+  - expression: "1" # always true
     location: parser.main
-    decoding: 
-      name: Frame
-      type: group
-      fields:
-        - name: version
-          length: 8
-        - name: timestamp
-          length: 64
-        - name: type
-          length: 8
-          states:
-            - value: 0
-              name: CAN
-            - value: 1
-              name: LIN
-            - value: 2
-              name: Ethernet
-            - value: 255
-              name: Unknown
-        - name: Payload
-          tag: payload
-          length: parser.main:length - (8 + 64 + 8)
-          type: hook
-          perameters:
-            - ^.type
+decoding:
+  name: Frame
+  type: group
+  fields:
+    - name: version
+      length: 8
+    - name: timestamp
+      length: 64
+    - name: type
+      length: 8
+      states:
+        - value: 0
+          name: CAN
+        - value: 1
+          name: LIN
+        - value: 2
+          name: Ethernet
+        - value: 255
+          name: Unknown
+    - name: Payload
+      tag: payload
+      length: parser.main:length - (8 + 64 + 8)
+      type: hook
+      perameters:
+        - ^.type

@@ -1,50 +1,49 @@
-
 version: 1.0.0
 hooks:
-  - expression: '1' # always true
+  - expression: "1" # always true
     location: parser.main
-    decoding: 
-      name: Frame
-      type: group
-      fields:
-        - name: timestamp
-          length: 32
-          format: decimal
-        - name: ArbId
-          tag: arb_id
-          length: 32
-        - name: dlc
-          length: 32
-        - name: Channel
-          tag: ch
-          length: 32
-        - name: Extended ArbId
-          lenth: 1
-          tag: extended
-        - name: Error Frame
-          length: 1
-          tag: error
-        - name: Remote Frame
-          length: 1
-          tag: remote
-        - name: CAN FD
-          length: 1
-          tag: can_fd
-        - name: Recieved Frame
-          length: 1
-          tag: received
-        - name: Bitrate Switch
-          length: 1
-          tag: bitrate_switch
-        - name: Error State Indicator
-          length: 1
-          tag: error_state
-        - name: Data Length
-          length: 8
-          tag: data_length
-        - name: Data
-          tag: data
-          length: ^.data_length * 8
-          type: hook
-          perameters:
-            - ^.arb_id
+decoding:
+  name: Frame
+  type: group
+  fields:
+    - name: timestamp
+      length: 32
+      format: decimal
+    - name: ArbId
+      tag: arb_id
+      length: 32
+    - name: dlc
+      length: 32
+    - name: Channel
+      tag: ch
+      length: 32
+    - name: Extended ArbId
+      lenth: 1
+      tag: extended
+    - name: Error Frame
+      length: 1
+      tag: error
+    - name: Remote Frame
+      length: 1
+      tag: remote
+    - name: CAN FD
+      length: 1
+      tag: can_fd
+    - name: Recieved Frame
+      length: 1
+      tag: received
+    - name: Bitrate Switch
+      length: 1
+      tag: bitrate_switch
+    - name: Error State Indicator
+      length: 1
+      tag: error_state
+    - name: Data Length
+      length: 8
+      tag: data_length
+    - name: Data
+      tag: data
+      length: ^.data_length * 8
+      type: hook
+      perameters:
+        - ^.arb_id

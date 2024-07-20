@@ -2,35 +2,33 @@ version: 1.0.0
 hooks:
   - expression: ip.proto == 0x11 && ipv4.frag_offset == 0 && ipv4.flags.mf == 0
     location: ip.payload
-    decoding: UDP
-decodings:
-  UDP:
-    long_name: User Datagram Protocol
-    name: UDP
-    tag: udp
-    fields:
-      - name: Source port
-        short_name: Source port
-        tag: srcport
-        aliases:
-          - port
-        length: 16
-        format: decimal
-        summary: true
-      - name: Destination port
-        short_name: Destination port
-        tag: dstport
-        aliases:
-          - port
-        length: 16
-        format: decimal
-        summary: true
-      - name: Length
-        tag: length
-        length: 16
-        format: decimal
-      - name: Checksum
-        length: 16
-      - name: Payload
-        length: ^.length * 8 - 8 * 8
-        type: hook
+decoding:
+  long_name: User Datagram Protocol
+  name: UDP
+  tag: udp
+  fields:
+    - name: Source port
+      short_name: Source port
+      tag: srcport
+      aliases:
+        - port
+      length: 16
+      format: decimal
+      summary: true
+    - name: Destination port
+      short_name: Destination port
+      tag: dstport
+      aliases:
+        - port
+      length: 16
+      format: decimal
+      summary: true
+    - name: Length
+      tag: length
+      length: 16
+      format: decimal
+    - name: Checksum
+      length: 16
+    - name: Payload
+      length: ^.length * 8 - 8 * 8
+      type: hook
