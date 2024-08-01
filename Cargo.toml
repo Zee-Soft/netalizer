@@ -1,7 +1,6 @@
 [workspace]
-members = ["./libs/*"]
+members = ["./libs/*", "./apps/*"]
 
 # [[bin]]
 # name = "permission-gateway"
 # path = "./apps/permission-gateway/src/main.rs"
-

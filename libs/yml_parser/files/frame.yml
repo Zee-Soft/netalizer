@@ -9,7 +9,7 @@ decoding:
     - name: version
       length: 8
     - name: timestamp
-      length: 64
+      length: 128
     - name: type
       length: 8
       states:
@@ -21,6 +21,8 @@ decoding:
           name: Ethernet
         - value: 255
           name: Unknown
+    - name: network
+      length: 8
     - name: Payload
       tag: payload
       length: parser.main:length - (8 + 64 + 8)

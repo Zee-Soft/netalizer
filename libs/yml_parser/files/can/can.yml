@@ -6,19 +6,11 @@ decoding:
   name: Frame
   type: group
   fields:
-    - name: timestamp
-      length: 32
-      format: decimal
     - name: ArbId
       tag: arb_id
       length: 32
-    - name: dlc
-      length: 32
-    - name: Channel
-      tag: ch
-      length: 32
     - name: Extended ArbId
-      lenth: 1
+      length: 1
       tag: extended
     - name: Error Frame
       length: 1
@@ -38,6 +30,8 @@ decoding:
     - name: Error State Indicator
       length: 1
       tag: error_state
+    - name: reserved
+      length: 1
     - name: Data Length
       length: 8
       tag: data_length
