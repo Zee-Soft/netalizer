@@ -13,8 +13,26 @@
     "lib": ["es2020", "dom"],
     "skipLibCheck": true,
     "skipDefaultLibCheck": true,
+    "strict": true,
+    "strictBindCallApply": true,
+    "strictNullChecks": true,
+    "strictFunctionTypes": true,
+    "strictPropertyInitialization": true,
+    "strictBuiltinIteratorReturn": true,
+    "alwaysStrict": true,
     "baseUrl": ".",
-    "paths": {}
+    "paths": {
+      "@zsoft/helper-functions": ["libs/utils/helper-functions/src/index.ts"],
+      "@zsoft/hooks": ["libs/react-utils/hooks/src/index.ts"],
+      "@zsoft/logging-manager": ["libs/managers/logging/src/index.ts"],
+      "@zsoft/raw-data-manager": ["libs/managers/raw-data/src/index.ts"],
+      "@zsoft/safe-await": ["libs/utils/safe-await/src/index.ts"],
+      "@zsoft/session": ["libs/utils/session/src/index.ts"],
+      "@zsoft/session-context": [
+        "libs/react-utils/session-context/src/index.ts"
+      ],
+      "@zsoft/subscribable": ["libs/utils/subscribable/src/index.ts"]
+    }
   },
   "exclude": ["node_modules", "tmp"]
 }

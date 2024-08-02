@@ -1,0 +1,9 @@
+{
+  "name": "managers-raw-data",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/managers/raw-data/src",
+  "projectType": "library",
+  "tags": [],
+  "// targets": "to see all targets run: nx show project managers-raw-data --web",
+  "targets": {}
+}

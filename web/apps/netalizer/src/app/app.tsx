@@ -1,10 +1,11 @@
-import NxWelcome from './nx-welcome';
+import { SessionContextProvider } from '@zsoft/session-context';
+import { Dashboard } from './dashboard';
 
 export function App() {
   return (
-    <div>
-      <NxWelcome title="netalizer" />
-    </div>
+    <SessionContextProvider>
+      <Dashboard />
+    </SessionContextProvider>
   );
 }
 
