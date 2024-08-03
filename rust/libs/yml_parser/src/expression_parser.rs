@@ -58,7 +58,7 @@ fn token_from_str(value: &str) -> Token {
     "/" => Token::Operator {
       operator_type: OperatorType::Divide,
     },
-    "^" => Token::Operator {
+    "**" => Token::Operator {
       operator_type: OperatorType::Power,
     },
     "==" => Token::Operator {

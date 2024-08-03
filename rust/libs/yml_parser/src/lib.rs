@@ -1,6 +1,8 @@
 mod expression_parser;
+mod extend_processing;
 mod preprocessor;
 mod serde_decoding;
+mod state_extractor;
 mod variable_selector;
 
 use expression_parser::{gen_expression, gen_expression_option};
@@ -13,14 +15,14 @@ use binary_parser::{
 };
 use serde_decoding::{Decoding, DecodingSchema, Field, ProtocolFile, Variable};
 
-pub fn gen_schema_from_protocol(protocol: ProtocolFile) {
-  let version = protocol.version;
+// pub fn gen_schema_from_protocol(protocol: ProtocolFile) {
+//   let version = protocol.version;
 
-  let template = protocol.template;
-  let variables = protocol.variable.unwrap_or(HashMap::new());
-  let decoding = protocol.decoding;
-  let hooks = protocol.hooks.unwrap_or(Vec::new());
-}
+//   let template = protocol.template;
+//   let variables = protocol.variable.unwrap_or(HashMap::new());
+//   let decoding = protocol.decoding;
+//   let hooks = protocol.hooks.unwrap_or(Vec::new());
+// }
 
 pub fn get_segment_recur_single(
   decoding: Rc<DecodingSchema>,
@@ -295,7 +297,7 @@ mod tests {
 
       let protocol = gen_protocol_from_yml(&yml)?;
 
-      // println!("DISPLAY THE PROTOCOL {:#?}", protocol);
+      println!("DISPLAY THE PROTOCOL {:#?}", protocol);
     }
 
     Ok(())

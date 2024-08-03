@@ -9,7 +9,7 @@ pub struct ProtocolFile {
   pub hooks: Option<Vec<HookLister>>,
   pub decoding: Option<Decoding>,
   pub parameters: Option<Vec<String>>,
-  pub variable: Option<HashMap<String, DecodingSchema>>,
+  pub variables: Option<HashMap<String, Rc<DecodingSchema>>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -91,7 +91,7 @@ pub struct Variable {
   pub format: Option<String>,
   pub length: Option<ExpressionValue>,
   pub value: Option<ExpressionValue>,
-  pub states: Option<Vec<States>>,
+  pub states: Option<Vec<State>>,
   pub start: Option<ExpressionValue>,
   pub enable: Option<ExpressionValue>,
   pub summary: Option<bool>,
@@ -100,8 +100,9 @@ pub struct Variable {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 
-pub struct States {
+pub struct State {
   pub name: String,
+  pub tag: Option<String>,
   pub description: Option<String>,
   pub value: Option<u64>,
   pub start: Option<u64>,
@@ -117,6 +118,7 @@ pub struct Hook {
   pub aliases: Option<Vec<String>>,
   pub length: Option<ExpressionValue>,
   pub enable: Option<ExpressionValue>,
+  pub fields: Vec<Rc<DecodingSchema>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -127,13 +129,13 @@ pub struct Switch {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ElseIf {
-  pub expression: Vec<IfExpression>,
+  pub expressions: Vec<IfExpression>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct IfExpression {
   pub expression: ExpressionValue,
-  pub decoding: Decoding,
+  pub decoding: Rc<DecodingSchema>,
 }
 
 pub fn gen_protocol_from_yml(yml: &String) -> Result<ProtocolFile, serde_yaml::Error> {
