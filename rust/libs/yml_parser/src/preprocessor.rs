@@ -1,3 +1,5 @@
+use anyhow::Context;
+use anyhow::Result;
 use regex::Regex;
 use serde_yaml::Value;
 
@@ -7,11 +9,11 @@ use crate::serde_decoding::{
 
 use std::{env, fs, path::Path};
 
-pub fn preprocessor(yml: ProtocolFile) -> Result<ProtocolFile, Box<dyn std::error::Error>> {
+pub fn preprocessor(yml: ProtocolFile) -> Result<ProtocolFile> {
   preprocessor_internal(yml, &get_file)
 }
 
-fn get_file(file_path: &str) -> Result<String, Box<dyn std::error::Error>> {
+fn get_file(file_path: &str) -> Result<String> {
   let decoding_file_location = env::var("NETALIZER_FILE_ARCHIVE_LOCATION").unwrap_or(String::from(
     env::current_dir()
       .unwrap_or_default()
@@ -25,34 +27,31 @@ fn get_file(file_path: &str) -> Result<String, Box<dyn std::error::Error>> {
     .replace("/", std::path::MAIN_SEPARATOR_STR)
     .replace("{{NETALIZER_ARCHIVE}}", &decoding_file_location);
   let path = Path::new(&file_location);
-  Ok(fs::read_to_string(&path)?)
+  Ok(fs::read_to_string(&path).context(format!("could not open file {}", file_path))?)
 }
 
 fn preprocessor_internal(
   mut yml: ProtocolFile,
-  get_file: &dyn Fn(&str) -> Result<String, Box<dyn std::error::Error>>,
-) -> Result<ProtocolFile, Box<dyn std::error::Error>> {
+  get_file: &dyn Fn(&str) -> Result<String>,
+) -> Result<ProtocolFile> {
   if yml.template.is_some() {
     if let Some(templates) = yml.template.as_ref() {
       for template in templates.iter() {
         let mut file_content = get_file(template.file.as_str())?;
 
-        let file_parameters = gen_protocol_parameters_from_yml(&file_content)?;
+        let file_parameters = gen_protocol_parameters_from_yml(&file_content).context(format!(
+          "could not extract parameters from {}",
+          template.file
+        ))?;
 
         if let Some(parameters) = file_parameters.parameters {
           for parameter in parameters.iter() {
             let param_value = template
               .parameters
               .as_ref()
-              .ok_or(Box::<dyn std::error::Error>::from(format!(
-                "no value given for parameter {}",
-                &parameter
-              )))?
+              .context(format!("no value given for parameter {}", &parameter))?
               .get(parameter)
-              .ok_or(Box::<dyn std::error::Error>::from(format!(
-                "no value given for parameter {}",
-                &parameter
-              )))?;
+              .context(format!("no value given for parameter {}", &parameter))?;
 
             match param_value {
               Value::String(v) => {
@@ -77,7 +76,7 @@ fn preprocessor_internal(
                   r"([ ]*)[a-zA-Z]+:.*\$\{{\{{{template_name}\}}\}}.*(?:\n|$)",
                   template_name = parameter
                 );
-                let reg = Regex::new(&reg_format)?;
+                let reg = Regex::new(&reg_format).context("issue creating sequence regex")?;
 
                 loop {
                   let mat = reg.captures(&file_content);
@@ -96,7 +95,8 @@ fn preprocessor_internal(
                     format!(
                       "\n{}{}",
                       " ".repeat(length + 2),
-                      serde_yaml::to_string(&value)?
+                      serde_yaml::to_string(&value)
+                        .context("could not convert value to string for injection")?
                         .replace("\n", format!("\n{}", " ".repeat(length + 2)).as_str())
                     )
                     .as_str(),
@@ -110,7 +110,7 @@ fn preprocessor_internal(
                   r"([ ]*)[a-zA-Z]+:.*\$\{{\{{{template_name}\}}\}}.*(?:\n|$)",
                   template_name = parameter
                 );
-                let reg = Regex::new(&reg_format)?;
+                let reg = Regex::new(&reg_format).context("issue creating mapping regex")?;
 
                 loop {
                   let mat = reg.captures(&file_content);
@@ -129,7 +129,8 @@ fn preprocessor_internal(
                     format!(
                       "\n{}{}",
                       " ".repeat(length + 2),
-                      serde_yaml::to_string(&value)?
+                      serde_yaml::to_string(&value)
+                        .context("could not convert value to string for injection")?
                         .replace("\n", format!("\n{}", " ".repeat(length + 2)).as_str())
                     )
                     .as_str(),
@@ -142,7 +143,8 @@ fn preprocessor_internal(
           }
         }
 
-        let protocol = gen_protocol_from_yml(&file_content)?;
+        let protocol = gen_protocol_from_yml(&file_content)
+          .context("could not parser file after preprocessing")?;
         yml.variables = match yml.variables {
           Some(mut variables) => {
             if let Some(protocol_variables) = protocol.variables {

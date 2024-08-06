@@ -82,12 +82,15 @@ impl StaticSchemaBuilder {
     }
   }
 }
+
+#[derive(Debug)]
 struct StaticSchemaState {
   length_of_schema: Rc<Expression>,
   variables: Rc<Vec<Rc<dyn Variable>>>,
   variables_hash: std::collections::HashMap<std::sync::Arc<Tag>, Rc<dyn Variable>>,
 }
 
+#[derive(Debug)]
 pub struct StaticSchema {
   schema: Rc<StaticSchemaState>,
 }

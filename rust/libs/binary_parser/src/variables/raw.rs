@@ -7,8 +7,7 @@ use crate::traits::{Endianess, Variable};
 use crate::Expression;
 
 pub struct RawVariable {
-  aliases: Rc<Vec<Arc<Tag>>>,
-  tag: Arc<Tag>,
+  tags: Rc<Vec<Arc<Tag>>>,
 
   endianess: Endianess,
 
@@ -24,9 +23,10 @@ impl RawVariable {
     start: Rc<Expression>,
     length: Rc<Expression>,
   ) -> RawVariable {
+    let mut tags = (*aliases).clone();
+    tags.push(tag.clone());
     RawVariable {
-      aliases,
-      tag,
+      tags: Rc::new(tags),
       endianess,
       start,
       length,
@@ -36,11 +36,11 @@ impl RawVariable {
 
 impl Variable for RawVariable {
   fn is_using_tag(&self, tag: &Arc<Tag>) -> bool {
-    self.tag == *tag
+    self.tags.contains(tag)
   }
 
   fn get_tags(&self) -> Rc<Vec<Arc<Tag>>> {
-    self.aliases.clone()
+    self.tags.clone()
   }
 
   fn get_endianess(&self) -> Endianess {

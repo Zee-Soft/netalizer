@@ -1,50 +1,68 @@
+use std::collections::HashMap;
+
 use regex::Regex;
 
 use crate::serde_decoding::ExpressionValue;
 use binary_parser::{Expression, FunctionType, OperatorType, Tag, Token, VariableType};
 
-pub fn gen_expression_option(expression: &Option<ExpressionValue>) -> Expression {
-  expression
-    .as_ref()
-    .map_or(Expression::Constant(0.0), gen_expression)
+pub fn gen_expression_option(
+  expression: &Option<ExpressionValue>,
+  states: &HashMap<String, u64>,
+  variable_tag: &str,
+) -> Expression {
+  expression.as_ref().map_or(Expression::Constant(0.0), |f| {
+    gen_expression(f, states, variable_tag)
+  })
 }
 
-pub fn gen_expression(expression: &ExpressionValue) -> Expression {
+pub fn gen_expression(
+  expression: &ExpressionValue,
+  states: &HashMap<String, u64>,
+  variable_tag: &str,
+) -> Expression {
   match expression {
     ExpressionValue::Float(float) => Expression::Constant(float.clone()),
     ExpressionValue::Integer(int) => Expression::Constant(int.clone() as f64),
-    ExpressionValue::String(string) => expression_from_str(string.as_str()),
+    ExpressionValue::String(string) => expression_from_str(string.as_str(), states, variable_tag),
   }
 }
 
-fn rec_expression(vec: &[&str]) -> (Vec<Token>, usize) {
+fn rec_expression(
+  vec: &[&str],
+  states: &HashMap<String, u64>,
+  variable_tag: &str,
+) -> (Vec<Token>, usize) {
   let mut index = 0;
   let mut tokens = vec![];
   while index < vec.len() {
     if vec[index].starts_with('(') {
-      let (vec, size) = rec_expression(&vec[index + 1..]);
+      let (vec, size) = rec_expression(&vec[index + 1..], states, variable_tag);
       tokens.push(Token::Tokens(vec));
       index += size + 1;
     } else if vec[index].starts_with(')') {
       return (tokens, index + 1);
     } else {
-      tokens.push(token_from_str(vec[index]));
+      tokens.push(token_from_str(vec[index], states, variable_tag));
       index += 1;
     }
   }
   return (tokens, index);
 }
 
-fn expression_from_str(value: &str) -> Expression {
+fn expression_from_str(
+  value: &str,
+  states: &HashMap<String, u64>,
+  variable_tag: &str,
+) -> Expression {
   let tokens = value
     .split_whitespace()
     .filter(|x| !x.is_empty())
     .collect::<Vec<&str>>();
 
-  Expression::new(rec_expression(&tokens[..]).0)
+  Expression::new(rec_expression(&tokens[..], states, variable_tag).0)
 }
 
-fn token_from_str(value: &str) -> Token {
+fn token_from_str(value: &str, states: &HashMap<String, u64>, variable_tag: &str) -> Token {
   match value {
     "+" => Token::Operator {
       operator_type: OperatorType::Add,
@@ -134,12 +152,36 @@ fn token_from_str(value: &str) -> Token {
       }
 
       if value.starts_with('#') {
-        return Token::Constant(0.0);
+        return Token::Constant(states.get(&value[1..]).unwrap_or(&0).clone() as f64);
       }
 
       let mut split = value.split(':');
-      let first = split.next().unwrap();
+      let mut first = split.next().unwrap();
       let second = split.next().unwrap();
+
+      let mut pop_count = 0;
+      loop {
+        if first.starts_with("^.") {
+          first = &first[2..];
+          pop_count += 1;
+        } else {
+          break;
+        }
+      }
+
+      let a = if pop_count > 0 {
+        let tag = variable_tag
+          .split(".")
+          .take(variable_tag.split(".").count() - pop_count)
+          .collect::<Vec<&str>>();
+
+        format!("{}.{}", tag.join("."), first)
+      } else {
+        first.to_string()
+      };
+
+      first = a.as_str();
+
       if second.is_empty() {
         return Token::Variable {
           tag: Tag::get_tag(first),

@@ -5,6 +5,7 @@ use crate::traits::{State, StringFormat};
 use crate::Token;
 use crate::{Endianess, Expression, Variable, VariableInstance};
 
+#[derive(Debug)]
 pub struct GroupVariable {
   aliases: std::rc::Rc<Vec<std::sync::Arc<Tag>>>,
   tag: std::sync::Arc<Tag>,

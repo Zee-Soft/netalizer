@@ -5,10 +5,11 @@ hooks:
 decoding:
   name: Ethernet
   tag: eth
+  type: group
   fields:
     - long_name: Destination MAC Address
       name: Destination
-      extend: MACAddress
+      extend: MACAddress2
       summary: true
     - long_name: Source MAC Address
       name: source
@@ -516,6 +517,7 @@ variables:
 
   MACAddress:
     length: 48
+    type: group
     fields:
       - name: MAC Address
         length: 48

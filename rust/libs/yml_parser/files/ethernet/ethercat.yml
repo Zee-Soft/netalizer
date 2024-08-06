@@ -44,45 +44,59 @@ variables:
         states:
           - description: Auto Increment Physical Read
             name: APRD
+            tag: Ethercat_CMD_APRD
             value: 1
           - description: Auto Increment Physical Write
             name: APWR
+            tag: Ethercat_CMD_APWR
             value: 2
           - description: Auto Increment Physical Read Write
             name: APRW
+            tag: Ethercat_CMD_APRW
             value: 3
           - description: Configured Addrss Physical Read
             name: FPRD
+            tag: Ethercat_CMD_FPRD
             value: 4
           - description: Configured Addrss Physical Write
             name: FPWR
+            tag: Ethercat_CMD_FPWR
             value: 5
           - description: Configured Addrss Physical Read Write
             name: FPRW
+            tag: Ethercat_CMD_FPRW
             value: 6
           - description: Broadcast Read
             name: BRD
+            tag: Ethercat_CMD_BRD
             value: 7
           - description: Broadcast Write
             name: BWR
+            tag: Ethercat_CMD_BWR
             value: 8
           - description: Broadcast Read Write
             name: BRW
+            tag: Ethercat_CMD_BRW
             value: 9
           - description: Logical Memory Read
             name: LRD
+            tag: Ethercat_CMD_LRD
             value: 10
           - description: Logical Memory Write
             name: LWR
+            tag: Ethercat_CMD_LWR
             value: 11
           - description: Logical Memory Read Write
             name: LRW
+            tag: Ethercat_CMD_LRW
             value: 12
           - description: Auto Increment Physical read Multiple Write
             name: ARMW
+            tag: Ethercat_CMD_ARMW
             value: 13
           - description: Configured Address Physical Read Multiple Write
             name: FRMW
+            tag: Ethercat_CMD_FRMW
             value: 14
       - long_name: Index
         name: IDX
@@ -91,28 +105,28 @@ variables:
         name: ADP
         length: 16
         enable: >-
-          ^.cmd == #PDU.$CMD.$APRD.value || ^.cmd == #PDU.$CMD.$FPRD.value ||
-          ^.cmd == #PDU.$CMD.$BRD.value || ^.cmd == #PDU.$CMD.$APWR.value || ^.cmd
-          == #PDU.$CMD.$FPWR.value || ^.cmd == #PDU.$CMD.$BWR.value || ^.cmd ==
-          #PDU.$CMD.$APRW.value || ^.cmd == #PDU.$CMD.$FPRW.value || ^.cmd ==
-          #PDU.$CMD.$BRW.value || ^.cmd == #PDU.$CMD.$ARMW.value || ^.cmd ==
-          #PDU.$CMD.$FRMW.value
+          ^.cmd == #Ethercat_CMD_APRD || ^.cmd == #Ethercat_CMD_FPRD ||
+          ^.cmd == #Ethercat_CMD_BRD || ^.cmd == #Ethercat_CMD_APWR || ^.cmd
+          == #Ethercat_CMD_FPWR || ^.cmd == #Ethercat_CMD_BWR || ^.cmd ==
+          #Ethercat_CMD_APRW || ^.cmd == #Ethercat_CMD_FPRW || ^.cmd ==
+          #Ethercat_CMD_BRW || ^.cmd == #Ethercat_CMD_ARMW || ^.cmd ==
+          #Ethercat_CMD_FRMW
       - long_name: Physical Memory/Register Address
         name: ADO
         length: 16
         enable: >-
-          ^.cmd == #PDU.$CMD.$APRD.value || ^.cmd == #PDU.$CMD.$FPRD.value ||
-          ^.cmd == #PDU.$CMD.$BRD.value || ^.cmd == #PDU.$CMD.$APWR.value || ^.cmd
-          == #PDU.$CMD.$FPWR.value || ^.cmd == #PDU.$CMD.$BWR.value || ^.cmd ==
-          #PDU.$CMD.$APRW.value || ^.cmd == #PDU.$CMD.$FPRW.value || ^.cmd ==
-          #PDU.$CMD.$BRW.value || ^.cmd == #PDU.$CMD.$ARMW.value || ^.cmd ==
-          #PDU.$CMD.$FRMW.value
+          ^.cmd == #Ethercat_CMD_APRD || ^.cmd == #Ethercat_CMD_FPRD ||
+          ^.cmd == #Ethercat_CMD_BRD || ^.cmd == #Ethercat_CMD_APWR || ^.cmd
+          == #Ethercat_CMD_FPWR || ^.cmd == #Ethercat_CMD_BWR || ^.cmd ==
+          #Ethercat_CMD_APRW || ^.cmd == #Ethercat_CMD_FPRW || ^.cmd ==
+          #Ethercat_CMD_BRW || ^.cmd == #Ethercat_CMD_ARMW || ^.cmd ==
+          #Ethercat_CMD_FRMW
       - long_name: Logical Address
         name: ADR
         length: 32
         enable: >-
-          ^.cmd == #PDU.$CMD.$LRD.value || ^.cmd == #PDU.$CMD.$LWR.value || ^.cmd
-          == #PDU.$CMD.$LRW.value
+          ^.cmd == #Ethercat_CMD_LRD || ^.cmd == #Ethercat_CMD_LWR || ^.cmd
+          == #Ethercat_CMD_LRW
       - long_name: Length
         name: LEN
         length: 11

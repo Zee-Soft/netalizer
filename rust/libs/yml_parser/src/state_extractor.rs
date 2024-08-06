@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use crate::serde_decoding::{Decoding, DecodingSchema, Field, ProtocolFile};
 
-pub fn extract_state_from_file(yml: &ProtocolFile) -> HashMap<String, u32> {
+pub fn extract_state_from_file(yml: &ProtocolFile) -> HashMap<String, u64> {
   let states = HashMap::new();
 
   let decoding = match yml.decoding.as_ref() {
@@ -19,9 +19,9 @@ pub fn extract_state_from_file(yml: &ProtocolFile) -> HashMap<String, u32> {
 }
 
 fn extract_state_from_decoding(
-  states: HashMap<String, u32>,
+  states: HashMap<String, u64>,
   decoding: &DecodingSchema,
-) -> HashMap<String, u32> {
+) -> HashMap<String, u64> {
   let mut states = states;
   match decoding {
     DecodingSchema::Field(field) => match field {

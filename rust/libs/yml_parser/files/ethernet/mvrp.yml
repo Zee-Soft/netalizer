@@ -1,6 +1,6 @@
 version: 1.0.0
 template:
-  - file: ./mrp.wdb
+  - file: file://{{NETALIZER_ARCIVE}}/ethernet/mrp.yml
     parameters:
       MRPDU_AttributeListType_Enabled: false
       MRPDU_FourPack_Enabled: "false"
@@ -20,6 +20,7 @@ hooks:
 decoding:
   name: Multiple VLAN Registration Protocol
   tag: mrp-mvrp
+  type: group
   fields:
     - name: MVRP-MRP
       extend: MRPDU

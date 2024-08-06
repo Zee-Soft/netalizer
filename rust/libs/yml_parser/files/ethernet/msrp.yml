@@ -1,19 +1,21 @@
 version: 1.0.0
 template:
-  - file: aria://ethernet/mrp.wdb
+  - file: file://{{NETALIZER_ARCHIVE}}/ethernet/mrp.yml
     parameters:
       MRPDU_AttributeListType_Enabled: true
-      MRPDU_FourPack_Enabled: "^.^.attributetype == #MRPDU_Messagess.states.$Listener.value"
+      MRPDU_FourPack_Enabled: "^.^.attributetype == #MRPDU_Messagess_States_Listener"
       MRPDU_Messagess_States:
         - name: Talker Advertise
-          tag: TalkerAdvertise
+          tag: MRPDU_Messagess_States_Talker_Advertise
           value: 1
         - name: Talker Failed
-          tag: TalkerFailed
+          tag: MRPDU_Messagess_States_Talker_Failed
           value: 2
         - name: Listener
+          tag: MRPDU_Messagess_States_Listener
           value: 3
         - name: Domain
+          tag: MRPDU_Messagess_States_Domain
           value: 4
       MRPDU_FourPack_States:
         - name: Ignore
@@ -33,6 +35,7 @@ hooks:
 decoding:
   name: Multiple Stream Registration Protocol
   tag: mrp_msrp
+  type: group
   fields:
     - name: MRP
       extend: MRPDU
@@ -54,6 +57,7 @@ variables:
       - case: 2
         name: Talker Failed
   TalkerAdvertise:
+    type: group
     fields:
       - name: Stream ID
         extend: StreamID
@@ -64,10 +68,11 @@ variables:
       - name: Max Interval Frames
         length: 16
       - name: Priority And Rank
-        tyinheritpe: "#PriorityAndRank"
+        extend: PriorityAndRank
       - name: Accumulated Latency
         length: 32
   TalkerFailed:
+    type: group
     fields:
       - name: Talker Advertise
         extend: TalkerAdvertise
@@ -117,6 +122,7 @@ variables:
           - name: SR class priority mismatch
             value: 19
   PriorityAndRank:
+    type: group
     fields:
       - name: Data Frame Priority
         length: 3
@@ -125,22 +131,26 @@ variables:
       - name: Reserved
         length: 4
   Listener:
+    type: group
     fields:
       - name: Stream ID
         extend: StreamID
   StreamID:
+    type: group
     fields:
       - name: MAC Address
         extend: MACAddress
       - name: Unique Id
         length: 16
   DataFrameParamerters:
+    type: group
     fields:
       - name: MAC Address
         extend: MACAddress
       - name: VLAN Id
         length: 16
   Domain:
+    type: group
     fields:
       - name: SR Class Id
         length: 8

@@ -1,6 +1,8 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use core::fmt::Debug;
+
 use crate::expression::Number;
 use crate::tags::Tag;
 use crate::{Expression, VariableType};
@@ -22,6 +24,12 @@ pub trait Variable {
   fn get_value(&self, inst: &dyn VariableInstance) -> Option<Number>;
   fn get_value_as_string(&self, inst: &dyn VariableInstance) -> Option<String> {
     self.get_value(inst).map(|f| f.to_string())
+  }
+}
+
+impl Debug for dyn Variable {
+  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    write!(f, "Variable{{{:#?}}}", self.get_tags())
   }
 }
 

@@ -8,6 +8,7 @@ parameters:
   - MRPDU_AttributeListType_Enabled
 variables:
   MRPDU:
+    type: group
     fields:
       - name: Protocol Version
         length: 8
@@ -17,6 +18,7 @@ variables:
       - name: End Mark
         length: 16
   MRPDU_Messagess:
+    type: group
     fields:
       - name: Attribute Type
         tag: attributetype
@@ -34,6 +36,7 @@ variables:
       - name: End Mark
         length: 16
   MRPDU_VectorAttribute:
+    type: group
     fields:
       - name: Vector Header
         extend: MRPDU_VectorHeader
@@ -55,6 +58,7 @@ variables:
         enable: ${{MRPDU_FourPack_Enabled}} && ^.vectorheader.numofvalues % 4 != 0
         length: ( 4 - ^.vectorheader.numofvalues % 4 ) * 2
   MRPDU_VectorHeader:
+    type: group
     fields:
       - name: Leave All Events
         length: 3
@@ -69,19 +73,6 @@ variables:
   MRPDU_ThreePack:
     type: three_pack
     length: 8
-    _states:
-      - name: New
-        value: 0
-      - name: JoinIn
-        value: 1
-      - name: In
-        value: 2
-      - name: JoinMt
-        value: 3
-      - name: Mt
-        value: 4
-      - name: Lv
-        value: 5
     fields:
       - name: Attribute Event
         tag: attributeevent
@@ -108,6 +99,7 @@ variables:
         extend: MRPDU_ThreePack_States
         enable: ^.vectorheader.numofvalues % 3 == 0
   MRPDU_FourPack:
+    type: group
     fields:
       - name: Decleration Event
         tag: declerationevent

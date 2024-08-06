@@ -36,29 +36,41 @@ variables:
         length: 4
         states:
           - name: Sync
+            tag: Message_Type_Sync
             value: 0
           - name: Delay_Req
+            tag: Message_Type_Delay_Req
             value: 1
           - name: PDelay_Req
+            tag: Message_Type_PDelay_Req
             value: 2
           - name: PDelay_Resp
+            tag: Message_Type_PDelay_Resp
             value: 3
           - name: reserved
+            tag: Message_Type_reserved
             start: 4
             end: 7
           - name: Follow_Up
+            tag: Message_Type_Follow_Up
             value: 8
           - name: Delay_Resp
+            tag: Message_Type_Delay_Resp
             value: 9
           - name: PDelay_Resp_Follow_Up
+            tag: Message_Type_PDelay_Resp_Follow_Up
             value: 10
           - name: Announce
+            tag: Message_Type_Announce
             value: 11
           - name: Signaling
+            tag: Message_Type_Signaling
             value: 12
           - name: Management
+            tag: Message_Type_Management
             value: 14
           - name: reserved
+            tag: Message_Type_reserved
             start: 15
             end: 16
       - name: reserved1
@@ -140,27 +152,25 @@ variables:
     type: switch
     fields:
       - extend: Sync
-        enable: "ptp.v2.messagetype == #PTPv2Header.$messagetype.$Sync.value"
+        enable: "ptp.v2.messagetype == #Message_Type_Sync"
       - extend: Delay_Req
-        enable: "ptp.v2.messagetype == #PTPv2Header.$messagetype.$Delay_Req.value"
+        enable: "ptp.v2.messagetype == #Message_Type_Delay_Req"
       - extend: PDelay_Req
-        enable: "ptp.v2.messagetype == #PTPv2Header.$messagetype.$PDelay_Req.value"
+        enable: "ptp.v2.messagetype == #Message_Type_PDelay_Req"
       - extend: PDelay_Resp
-        enable: "ptp.v2.messagetype == #PTPv2Header.$messagetype.$PDelay_Resp.value"
+        enable: "ptp.v2.messagetype == #Message_Type_PDelay_Resp"
       - extend: Follow_Up
-        enable: "ptp.v2.messagetype == #PTPv2Header.$messagetype.$Follow_Up.value"
+        enable: "ptp.v2.messagetype == #Message_Type_Follow_Up"
       - extend: Delay_Resp
-        enable: "ptp.v2.messagetype == #PTPv2Header.$messagetype.$Delay_Resp.value"
+        enable: "ptp.v2.messagetype == #Message_Type_Delay_Resp"
       - extend: PDelay_Resp_Follow_Up
-        enable: >-
-          ptp.v2.messagetype ==
-          #PTPv2Header.$messagetype.$PDelay_Resp_Follow_Up.value
+        enable: "ptp.v2.messagetype == #Message_Type_PDelay_Resp_Follow_Up"
       - extend: Announce
-        enable: "ptp.v2.messagetype == #PTPv2Header.$messagetype.$Announce.value"
+        enable: "ptp.v2.messagetype == #Message_Type_Announce"
       - extend: Signaling
-        enable: "ptp.v2.messagetype == #PTPv2Header.$messagetype.$Signaling.value"
+        enable: "ptp.v2.messagetype == #Message_Type_Signaling"
       - extend: Management
-        enable: "ptp.v2.messagetype == #PTPv2Header.$messagetype.$Management.value"
+        enable: "ptp.v2.messagetype == #Message_Type_Management"
   Announce:
     fields:
       - name: Origin Timestamp
@@ -223,7 +233,7 @@ variables:
         extend: PortIdentity
       - name: TLV
         extend: TLV
-        length: "( ptp.v2.messagelength * 8 ) - #PTPv2Header.length"
+        length: "( ptp.v2.messagelength * 8 ) - 272" # 272 is the length of the header
   Management:
     fields:
       - name: Target Prot Identity
@@ -263,50 +273,67 @@ variables:
         length: 16
         states:
           - name: Reserved
+            tag: TLV_Type_Reserved
             value: 0
           - name: MANAGEMENT
+            tag: TLV_Type_MANAGEMENT
             value: 1
           - name: MANAGEMENT_ERROR_STATUS
+            tag: TLV_Type_MANAGEMENT_ERROR_STATUS
             value: 2
           - name: ORGANIZATION_EXTENSION
+            tag: TLV_Type_ORGANIZATION_EXTENSION
             value: 3
           - name: REQUEST_UNICAST_TRANSMISSION
+            tag: TLV_Type_REQUEST_UNICAST_TRANSMISSION
             value: 4
           - name: GRANT_UNICAST_TRANSMISSION
+            tag: TLV_Type_GRANT_UNICAST_TRANSMISSION
             value: 5
           - name: CANCEL_UNICAST_TRANSMISSION
+            tag: TLV_Type_CANCEL_UNICAST_TRANSMISSION
             value: 6
           - name: ACKNOWLEDGE_CANCEL_UNICAST_TRANSMISSION
+            tag: TLV_Type_ACKNOWLEDGE_CANCEL_UNICAST_TRANSMISSION
             value: 7
           - name: PATH_TRACE
+            tag: TLV_Type_PATH_TRACE
             value: 8
           - name: ALTERNATE_TIME_OFFSET_INDICATOR
+            tag: TLV_Type_ALTERNATE_TIME_OFFSET_INDICATOR
             value: 9
           - name: RESERVED_FOR_STANDARD_TLV
+            tag: TLV_Type_RESERVED_FOR_STANDARD_TLV
             start: 10
             end: 8191
           - name: AUTHENTICATION
+            tag: TLV_Type_AUTHENTICATION
             value: 8192
           - name: AUTHENTICATION_CHALLENGE
+            tag: TLV_Type_AUTHENTICATION_CHALLENGE
             value: 8193
           - name: SECURITY_ASSOCIATION_UPDATE
+            tag: TLV_Type_SECURITY_ASSOCIATION_UPDATE
             value: 8194
           - name: CUM_FREQ_SCALE_FACTOR_OFFSET
+            tag: TLV_Type_CUM_FREQ_SCALE_FACTOR_OFFSET
             value: 8195
           - name: RESERVED_FOR_EXPERIMENTAL_TLVS
+            tag: TLV_Type_RESERVED_FOR_EXPERIMENTAL_TLVS
             start: 8196
             end: 16383
           - name: RESERVED
+            tag: TLV_Type_RESERVED
             start: 16384
             end: 65535
       - name: Length
         tag: length
         length: 16
-      - enable: "^.type == #TLV.$type.$MANAGEMENT.value"
+      - enable: "^.type == #TLV_Type_MANAGEMENT"
         extend: ManagementTLV
-      - enable: "^.type == #TLV.$type.$ORGANIZATION_EXTENSION.value"
+      - enable: "^.type == #TLV_Type_ORGANIZATION_EXTENSION"
         extend: OrganizationExtensionTLV
-      - enable: "^.type == #TLV.$type.$MANAGEMENT_ERROR_STATUS.value"
+      - enable: "^.type == #TLV_Type_MANAGEMENT_ERROR_STATUS"
         extend: ManagementErrorStatusTLV
   ManagementTLV:
     fields:
@@ -512,26 +539,29 @@ variables:
         length: 8
         states:
           - name: "NULL"
+            tag: Algorithm_Id_NULL
             value: 0
           - name: HMAC-SHA 1-96
-            tag: hmacsha1
+            tag: Algorithm_Id_hmacsha1
             value: 1
           - name: HMAC-SHA 256-96
-            tag: hmacsha256
+            tag: Algorithm_Id_hmacsha256
             value: 2
           - name: Reserved
+            tag: Algorithm_Id_Reserved
             start: 3
             end: 128
           - name: Implementation_Specific
+            tag: Algorithm_Id_Implementation_Specific
             start: 129
             end: 255
       - name: Reserved
         length: 8
       - name: pad
-        enabled: "^.algorithmid == #AuthenticationTLV.$algorithmid.$NULL.value"
+        enabled: "^.algorithmid == #Algorithm_Id_NULL"
         length: 16
       - name: pad
-        enabled: "^.algorithmid == #AuthenticationTLV.$algorithmid.$hmacsha1.value"
+        enabled: "^.algorithmid == #Algorithm_Id_hmacsha1"
         length: 4
   AuthenticationChallengeTLV:
     fields:

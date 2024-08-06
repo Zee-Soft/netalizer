@@ -5,7 +5,7 @@ this the the the file that describes the layout of a binary data
 ## Layout
 
 All Protocols are can be described at the root level of the file.
-There are 2 main objects in the .wdb file setup and fields
+There are 2 main objects in the .yml file setup and fields
 
 The following is the structure of the file in TOML notation here is the [spec](https://github.com/toml-lang/toml).
 

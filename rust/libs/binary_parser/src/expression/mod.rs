@@ -9,6 +9,7 @@ pub use token::OperatorType;
 pub use token::Token;
 pub use token::VariableType;
 
+#[derive(Debug)]
 pub enum Expression {
   Constant(Number),
   Variable(Vec<Token>),
