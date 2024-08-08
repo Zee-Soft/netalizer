@@ -63,3 +63,14 @@ pub trait VariableInstance {
   fn get_child(&self, tag: &Arc<Tag>) -> Option<Rc<dyn VariableInstance>>;
   fn get_children(&self) -> Vec<Rc<dyn VariableInstance>>;
 }
+
+impl Debug for dyn VariableInstance {
+  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    write!(
+      f,
+      "VariableInstance{{{:#?}}} {:#?} ",
+      self.get_value_as_string(StringFormat::Default),
+      self.get_children()
+    )
+  }
+}

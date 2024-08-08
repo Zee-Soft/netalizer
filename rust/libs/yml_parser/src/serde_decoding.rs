@@ -6,7 +6,7 @@ use std::{collections::HashMap, rc::Rc};
 pub struct ProtocolFile {
   pub version: String,
   pub template: Option<Vec<TemplateVal>>,
-  pub hooks: Option<Vec<HookLister>>,
+  pub hooks: Rc<Option<Vec<HookLister>>>,
   pub decoding: Option<Decoding>,
   pub parameters: Option<Vec<String>>,
   pub variables: Option<HashMap<String, Rc<DecodingSchema>>>,
@@ -25,7 +25,7 @@ pub struct TemplateVal {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct HookLister {
-  pub expression: String,
+  pub expression: ExpressionValue,
   pub location: String,
 }
 

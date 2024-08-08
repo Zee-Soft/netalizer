@@ -56,7 +56,13 @@ mod tests {
       Rc::new(Expression::new(vec![Token::Constant(location as f64)])),
       Rc::new(Expression::new(vec![Token::Constant(length as f64)])),
     ))];
-    let schema = Rc::new(schemas::StaticSchemaBuilder::new(variables, true).build());
+
+    let schema_build = variables.into_iter().fold(
+      schemas::StaticSchemaBuilder::new(),
+      |schema_build, variable| schema_build.add_variable(variable, true),
+    );
+
+    let schema = Rc::new(schema_build.build());
     let expression = Rc::new(Expression::new(vec![Token::Constant(1.0)]));
     let tags = Tag::get_tag("parser.main");
     let hook = Rc::new(Hook::new(schema, expression, tags));

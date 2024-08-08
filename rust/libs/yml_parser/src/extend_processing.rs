@@ -2,7 +2,6 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::{Context, Result};
 use serde_yaml::Value;
-use thiserror::Error;
 
 use crate::serde_decoding::{Decoding, ProtocolFile};
 

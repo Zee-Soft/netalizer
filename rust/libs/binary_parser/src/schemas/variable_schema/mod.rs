@@ -14,6 +14,8 @@ use crate::traits::Schema;
 use crate::traits::State;
 use crate::Variable;
 
+use anyhow::{Error, Result};
+
 #[derive(Debug)]
 pub struct LoopState {
   key: std::sync::Arc<Tag>,
@@ -64,18 +66,14 @@ pub struct VariableSchema {
 }
 
 impl VariableSchema {
-  pub fn new(
-    starting_group: Rc<NextSegment>,
-  ) -> Result<VariableSchema, Box<dyn std::error::Error>> {
+  pub fn new(starting_group: Rc<NextSegment>) -> Result<VariableSchema> {
     if let NextSegment::GroupStart { group, .. } = starting_group.clone().as_ref() {
       Ok(VariableSchema {
         starting_group,
         schema_group_variable: group.clone(),
       })
     } else {
-      Err(Box::<dyn std::error::Error>::from(
-        "VariableSchema must start with a group",
-      ))
+      Err(Error::msg("VariableSchema must start with a group"))
     }
   }
 }
