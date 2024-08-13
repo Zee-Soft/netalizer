@@ -1,15 +1,15 @@
 use serde::{Deserialize, Serialize};
 use serde_yaml::Value;
-use std::{collections::HashMap, rc::Rc};
+use std::{collections::HashMap, sync::Arc};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ProtocolFile {
   pub version: String,
   pub template: Option<Vec<TemplateVal>>,
-  pub hooks: Rc<Option<Vec<HookLister>>>,
+  pub hooks: Arc<Option<Vec<HookLister>>>,
   pub decoding: Option<Decoding>,
   pub parameters: Option<Vec<String>>,
-  pub variables: Option<HashMap<String, Rc<DecodingSchema>>>,
+  pub variables: Option<HashMap<String, Arc<DecodingSchema>>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -33,7 +33,7 @@ pub struct HookLister {
 #[serde(untagged)]
 pub enum Decoding {
   Name(String),
-  Inline(Rc<DecodingSchema>),
+  Inline(Arc<DecodingSchema>),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -75,7 +75,7 @@ pub struct Group {
   pub extend: Option<String>,
   pub aliases: Option<Vec<String>>,
   pub start: Option<ExpressionValue>,
-  pub fields: Vec<Rc<DecodingSchema>>,
+  pub fields: Vec<Arc<DecodingSchema>>,
   pub enable: Option<ExpressionValue>,
   pub recursion: Option<Loop>,
 }
@@ -118,13 +118,13 @@ pub struct Hook {
   pub aliases: Option<Vec<String>>,
   pub length: Option<ExpressionValue>,
   pub enable: Option<ExpressionValue>,
-  pub fields: Vec<Rc<DecodingSchema>>,
+  pub fields: Vec<Arc<DecodingSchema>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Switch {
   pub expression: ExpressionValue,
-  pub cases: HashMap<i64, Rc<DecodingSchema>>,
+  pub cases: HashMap<i64, Arc<DecodingSchema>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -135,7 +135,7 @@ pub struct ElseIf {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct IfExpression {
   pub expression: ExpressionValue,
-  pub decoding: Rc<DecodingSchema>,
+  pub decoding: Arc<DecodingSchema>,
 }
 
 pub fn gen_protocol_from_yml(yml: &String) -> Result<ProtocolFile, serde_yaml::Error> {

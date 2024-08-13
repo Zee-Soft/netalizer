@@ -1,19 +1,29 @@
-use std::rc::Rc;
-use std::cell::RefCell;
+use std::sync::Arc;
+use std::sync::RwLock;
+
+use core::fmt::Debug;
 
 use super::State;
 use crate::tags::Tag;
 use crate::traits::Variable;
 use crate::traits::VariableInstance;
 
-pub trait Schema {
-  fn parse(&self, state: &Rc<RefCell<dyn State>>) -> Result<(), &'static str>;
+use anyhow::Result;
 
-  fn get_instance(&self, state: &Rc<RefCell<dyn State>>) -> Rc<RefCell<dyn SchemaInstance>>;
+pub trait Schema: Send + Sync {
+  fn parse(&self, state: &Arc<RwLock<dyn State>>) -> Result<()>;
+
+  fn get_instance(&self, state: &Arc<RwLock<dyn State>>) -> Arc<RwLock<dyn SchemaInstance>>;
 }
 
-pub trait SchemaInstance {
-  fn has_child(&self, tag: &std::sync::Arc<Tag>) -> bool {
+impl Debug for dyn Schema {
+  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    write!(f, "Schema {{}}  ",)
+  }
+}
+
+pub trait SchemaInstance: Send + Sync {
+  fn has_child(&self, tag: &Arc<Tag>) -> bool {
     self.get_variable_instance(tag).is_some()
   }
 
@@ -21,9 +31,9 @@ pub trait SchemaInstance {
   fn get_end(&self) -> u64;
   fn get_length(&self) -> u64;
 
-  fn get_variable_instance(&self, tag: &std::sync::Arc<Tag>) -> Option<Rc<dyn VariableInstance>>;
+  fn get_variable_instance(&self, tag: &Arc<Tag>) -> Option<Arc<dyn VariableInstance>>;
 
-  fn get_variable_instances(&self) -> Vec<Rc<dyn VariableInstance>>;
+  fn get_variable_instances(&self) -> Vec<Arc<dyn VariableInstance>>;
 
-  fn get_variables(&self) -> Rc<Vec<Rc<dyn Variable>>>;
+  fn get_variables(&self) -> Arc<Vec<Arc<dyn Variable>>>;
 }

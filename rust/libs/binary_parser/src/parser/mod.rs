@@ -1,8 +1,5 @@
 mod state;
-
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 pub(crate) use state::ParseState;
 
@@ -14,7 +11,7 @@ use crate::tags::Tag;
 use crate::traits::State;
 
 pub struct Parser {
-  hooks: Rc<RefCell<Hooks>>,
+  hooks: Arc<RwLock<Hooks>>,
   root_tag: Arc<Tag>,
 }
 
@@ -22,30 +19,31 @@ impl Parser {
   pub fn new() -> Parser {
     let root_tag = Tag::get_tag("parser.main");
     Parser {
-      hooks: Rc::new(RefCell::new(Hooks::new())),
+      hooks: Arc::new(RwLock::new(Hooks::new())),
       root_tag,
     }
   }
 
-  pub fn add_hook(&mut self, hook: Rc<Hook>) {
-    self.hooks.borrow_mut().add_hook(&hook);
+  pub fn add_hook(&mut self, hook: Arc<Hook>) {
+    self.hooks.write().unwrap().add_hook(&hook);
   }
 
-  pub fn parse_message(&mut self, buffer: Rc<Buffer>) -> Option<Vec<Rc<dyn VariableInstance>>> {
+  pub fn parse_message(&mut self, buffer: Arc<Buffer>) -> Option<Vec<Arc<dyn VariableInstance>>> {
     let init_state = ParseState::new(buffer, self.hooks.clone());
 
     let hook = self
       .hooks
-      .borrow()
+      .read()
+      .unwrap()
       .get_schema(&self.root_tag, &init_state)?;
 
-    let state: Rc<RefCell<(dyn State)>> = Rc::new(RefCell::new(init_state));
+    let state: Arc<RwLock<(dyn State)>> = Arc::new(RwLock::new(init_state));
     match hook.get_schema().parse(&state).ok() {
       None => return None,
       _ => (),
     };
 
-    let instances = state.borrow().get_variable_instances();
+    let instances = state.read().unwrap().get_variable_instances();
     Some(instances)
   }
 }

@@ -8,20 +8,20 @@ use crate::traits::State;
 use crate::traits::VariableInstance;
 use crate::Hook;
 
-use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::RwLock;
 
 pub struct ParseState {
-  buffer: Rc<Buffer>,
+  buffer: Arc<Buffer>,
   buffer_position: u64,
-  hooks: Rc<std::cell::RefCell<Hooks>>,
-  instances: Vec<Rc<RefCell<dyn SchemaInstance>>>,
+  hooks: Arc<RwLock<Hooks>>,
+  instances: Vec<Arc<RwLock<dyn SchemaInstance>>>,
   state: HashMap<std::sync::Arc<Tag>, Number>,
 }
 
 impl ParseState {
-  pub fn new(buffer: Rc<Buffer>, hooks: Rc<std::cell::RefCell<Hooks>>) -> ParseState {
+  pub fn new(buffer: Arc<Buffer>, hooks: Arc<RwLock<Hooks>>) -> ParseState {
     ParseState {
       buffer,
       buffer_position: 0,
@@ -33,7 +33,7 @@ impl ParseState {
 }
 
 impl State for ParseState {
-  fn solve(&self, expression: &Rc<Expression>) -> Option<Number> {
+  fn solve(&self, expression: &Arc<Expression>) -> Option<Number> {
     expression.solve(
       |expression_tag, tag_type| {
         self
@@ -44,7 +44,7 @@ impl State for ParseState {
     )
   }
 
-  fn get_buffer(&self) -> Rc<Buffer> {
+  fn get_buffer(&self) -> Arc<Buffer> {
     self.buffer.clone()
   }
 
@@ -52,11 +52,11 @@ impl State for ParseState {
     self.buffer_position
   }
 
-  fn get_hook(&self, tag: &std::sync::Arc<Tag>) -> Option<Rc<Hook>> {
-    self.hooks.borrow().get_schema(tag, self)
+  fn get_hook(&self, tag: &std::sync::Arc<Tag>) -> Option<Arc<Hook>> {
+    self.hooks.read().ok()?.get_schema(tag, self)
   }
 
-  fn get_hooks(&self) -> Rc<std::cell::RefCell<Hooks>> {
+  fn get_hooks(&self) -> Arc<RwLock<Hooks>> {
     self.hooks.clone()
   }
 
@@ -72,26 +72,37 @@ impl State for ParseState {
     self.buffer_position -= decrement;
   }
 
-  fn add_schema_instance(&mut self, inst: Rc<RefCell<dyn SchemaInstance>>) {
+  fn add_schema_instance(&mut self, inst: Arc<RwLock<dyn SchemaInstance>>) {
     self.instances.push(inst);
   }
 
-  fn get_variable_instance(&self, tag: &std::sync::Arc<Tag>) -> Option<Rc<dyn VariableInstance>> {
+  fn get_variable_instance(&self, tag: &std::sync::Arc<Tag>) -> Option<Arc<dyn VariableInstance>> {
     Some(
       self
         .instances
         .iter()
-        .rfind(|inst| inst.borrow().has_child(tag))?
-        .borrow()
+        .rfind(|inst| {
+          inst
+            .read()
+            .and_then(|x| Ok(x.has_child(tag)))
+            .unwrap_or(false)
+        })?
+        .read()
+        .ok()?
         .get_variable_instance(tag)?,
     )
   }
 
-  fn get_variable_instances(&self) -> Vec<Rc<dyn VariableInstance>> {
+  fn get_variable_instances(&self) -> Vec<Arc<dyn VariableInstance>> {
     self
       .instances
       .iter()
-      .flat_map(|inst| inst.borrow().get_variable_instances())
+      .flat_map(|inst| {
+        inst
+          .read()
+          .and_then(|x| Ok(x.get_variable_instances()))
+          .unwrap_or_default()
+      })
       .collect()
   }
 
@@ -104,18 +115,23 @@ impl State for ParseState {
     tag: &std::sync::Arc<Tag>,
     bit_start: u64,
     bit_end: u64,
-  ) -> Option<Rc<dyn VariableInstance>> {
+  ) -> Option<Arc<dyn VariableInstance>> {
     self
       .instances
       .iter()
       .rfind(|inst| {
-        if inst.borrow().has_child(tag) {
-          inst.borrow().get_start() >= bit_start && inst.borrow().get_end() <= bit_end
+        if let Ok(inst) = inst.read() {
+          if inst.has_child(tag) {
+            inst.get_start() >= bit_start && inst.get_end() <= bit_end
+          } else {
+            false
+          }
         } else {
           false
         }
       })?
-      .borrow()
+      .read()
+      .ok()?
       .get_variable_instance(tag)
   }
 
@@ -123,14 +139,25 @@ impl State for ParseState {
     &self,
     bit_start: u64,
     bit_end: u64,
-  ) -> Vec<Rc<dyn VariableInstance>> {
+  ) -> Vec<Arc<dyn VariableInstance>> {
     // create a function that filters instances by inst.get_start() >= bit_start && inst.get_end() <= bit_end
 
     self
       .instances
       .iter()
-      .filter(|inst| inst.borrow().get_start() >= bit_start && inst.borrow().get_end() <= bit_end)
-      .flat_map(|inst| inst.borrow().get_variable_instances())
+      .filter(|inst| {
+        if let Ok(inst) = inst.read() {
+          inst.get_start() >= bit_start && inst.get_end() <= bit_end
+        } else {
+          false
+        }
+      })
+      .flat_map(|inst| {
+        inst
+          .read()
+          .and_then(|x| Ok(x.get_variable_instances()))
+          .unwrap_or_default()
+      })
       .collect()
   }
 

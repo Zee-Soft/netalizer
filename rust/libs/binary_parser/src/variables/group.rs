@@ -5,24 +5,24 @@ use crate::traits::{Endianess, Variable};
 use crate::Expression;
 
 pub struct Group {
-  pub aliases: std::rc::Rc<Vec<std::sync::Arc<Tag>>>,
+  pub aliases: std::sync::Arc<Vec<std::sync::Arc<Tag>>>,
   pub tag: std::sync::Arc<Tag>,
 
   pub endianess: Endianess,
-  pub variables: std::rc::Rc<Vec<std::rc::Rc<dyn Variable>>>,
+  pub variables: std::sync::Arc<Vec<std::sync::Arc<dyn Variable>>>,
 
-  pub start: std::rc::Rc<Expression>,
-  pub length: std::rc::Rc<Expression>,
+  pub start: std::sync::Arc<Expression>,
+  pub length: std::sync::Arc<Expression>,
 }
 
 impl Group {
   pub fn new(
-    aliases: std::rc::Rc<Vec<std::sync::Arc<Tag>>>,
+    aliases: std::sync::Arc<Vec<std::sync::Arc<Tag>>>,
     tag: std::sync::Arc<Tag>,
     endianess: Endianess,
-    variables: std::rc::Rc<Vec<std::rc::Rc<dyn Variable>>>,
-    start: std::rc::Rc<Expression>,
-    length: Option<std::rc::Rc<Expression>>,
+    variables: std::sync::Arc<Vec<std::sync::Arc<dyn Variable>>>,
+    start: std::sync::Arc<Expression>,
+    length: Option<std::sync::Arc<Expression>>,
   ) -> Group {
     Group {
       aliases,
@@ -31,11 +31,11 @@ impl Group {
       variables: variables.clone(),
       start,
       length: length
-        .unwrap_or_else(|| std::rc::Rc::new(calculate_length_expression_rec(&variables[..]))),
+        .unwrap_or_else(|| std::sync::Arc::new(calculate_length_expression_rec(&variables[..]))),
     }
   }
 
-  pub fn get_variables(&self) -> std::rc::Rc<Vec<std::rc::Rc<dyn Variable>>> {
+  pub fn get_variables(&self) -> std::sync::Arc<Vec<std::sync::Arc<dyn Variable>>> {
     self.variables.clone()
   }
 }
@@ -45,7 +45,7 @@ impl Variable for Group {
     self.tag == *tag
   }
 
-  fn get_tags(&self) -> std::rc::Rc<Vec<std::sync::Arc<Tag>>> {
+  fn get_tags(&self) -> std::sync::Arc<Vec<std::sync::Arc<Tag>>> {
     self.aliases.clone()
   }
 
@@ -53,11 +53,11 @@ impl Variable for Group {
     self.endianess
   }
 
-  fn get_start(&self) -> std::rc::Rc<Expression> {
+  fn get_start(&self) -> std::sync::Arc<Expression> {
     self.start.clone()
   }
 
-  fn get_length(&self) -> std::rc::Rc<Expression> {
+  fn get_length(&self) -> std::sync::Arc<Expression> {
     self.length.clone()
   }
 

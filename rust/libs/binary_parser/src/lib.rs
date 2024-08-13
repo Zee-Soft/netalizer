@@ -16,7 +16,6 @@ pub use expression::Token;
 pub use expression::VariableType;
 pub use hooks::Hook;
 pub use parser::Parser;
-pub use schemas::GroupVariable;
 pub use schemas::NextSegment;
 pub use schemas::StaticSchema;
 pub use schemas::StaticSchemaBuilder;
@@ -32,7 +31,7 @@ pub use variables::StateEncoded;
 
 #[cfg(test)]
 mod tests {
-  use std::rc::Rc;
+  use std::sync::Arc;
 
   use self::tags::Tag;
 
@@ -49,12 +48,12 @@ mod tests {
     data_callback: impl Fn(u64) -> Option<(f64, Vec<u8>)>,
   ) {
     let mut parser = Parser::new();
-    let variables: Vec<Rc<dyn Variable>> = vec![Rc::new(RawVariable::new(
-      Rc::new(vec![]),
+    let variables: Vec<Arc<dyn Variable>> = vec![Arc::new(RawVariable::new(
+      Arc::new(vec![]),
       Tag::get_tag("test"),
       Endianess::BigEndian,
-      Rc::new(Expression::new(vec![Token::Constant(location as f64)])),
-      Rc::new(Expression::new(vec![Token::Constant(length as f64)])),
+      Arc::new(Expression::new(vec![Token::Constant(location as f64)])),
+      Arc::new(Expression::new(vec![Token::Constant(length as f64)])),
     ))];
 
     let schema_build = variables.into_iter().fold(
@@ -62,10 +61,10 @@ mod tests {
       |schema_build, variable| schema_build.add_variable(variable, true),
     );
 
-    let schema = Rc::new(schema_build.build());
-    let expression = Rc::new(Expression::new(vec![Token::Constant(1.0)]));
+    let schema = Arc::new(schema_build.build());
+    let expression = Arc::new(Expression::new(vec![Token::Constant(1.0)]));
     let tags = Tag::get_tag("parser.main");
-    let hook = Rc::new(Hook::new(schema, expression, tags));
+    let hook = Arc::new(Hook::new(schema, expression, tags));
     parser.add_hook(hook);
 
     let mut i = 0u64;
@@ -77,7 +76,7 @@ mod tests {
 
       let (result, data) = ret.unwrap();
 
-      let instance = match parser.parse_message(Rc::new(Buffer::new(data))) {
+      let instance = match parser.parse_message(Arc::new(Buffer::new(data))) {
         Some(x) => x,
         None => {
           assert!(should_fail);

@@ -4,13 +4,13 @@ use crate::traits::{Endianess, Variable};
 use crate::Expression;
 
 pub struct Numeric {
-  aliases: std::rc::Rc<Vec<std::sync::Arc<Tag>>>,
+  aliases: std::sync::Arc<Vec<std::sync::Arc<Tag>>>,
   tag: std::sync::Arc<Tag>,
 
   endianess: Endianess,
 
-  start: std::rc::Rc<Expression>,
-  length: std::rc::Rc<Expression>,
+  start: std::sync::Arc<Expression>,
+  length: std::sync::Arc<Expression>,
 
   offset: f64,
   multiplayer: f64,
@@ -19,10 +19,10 @@ pub struct Numeric {
 impl Numeric {
   pub fn new(
     tag: std::sync::Arc<Tag>,
-    aliases: std::rc::Rc<Vec<std::sync::Arc<Tag>>>,
+    aliases: std::sync::Arc<Vec<std::sync::Arc<Tag>>>,
     endianess: Endianess,
-    start: std::rc::Rc<Expression>,
-    length: std::rc::Rc<Expression>,
+    start: std::sync::Arc<Expression>,
+    length: std::sync::Arc<Expression>,
     offset: f64,
     multiplayer: f64,
   ) -> Numeric {
@@ -43,7 +43,7 @@ impl Variable for Numeric {
     self.tag == *tag
   }
 
-  fn get_tags(&self) -> std::rc::Rc<Vec<std::sync::Arc<Tag>>> {
+  fn get_tags(&self) -> std::sync::Arc<Vec<std::sync::Arc<Tag>>> {
     self.aliases.clone()
   }
 
@@ -51,11 +51,11 @@ impl Variable for Numeric {
     self.endianess
   }
 
-  fn get_start(&self) -> std::rc::Rc<Expression> {
+  fn get_start(&self) -> std::sync::Arc<Expression> {
     self.start.clone()
   }
 
-  fn get_length(&self) -> std::rc::Rc<Expression> {
+  fn get_length(&self) -> std::sync::Arc<Expression> {
     self.length.clone()
   }
 

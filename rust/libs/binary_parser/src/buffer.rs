@@ -1,12 +1,12 @@
-use std::mem;
+use std::{mem, sync::Arc};
 //use std::assert;
 
 pub struct Buffer {
-  data: Vec<u8>,
+  data: Arc<Vec<u8>>,
 }
 
 impl Buffer {
-  pub fn new(data: Vec<u8>) -> Buffer {
+  pub fn new(data: Arc<Vec<u8>>) -> Buffer {
     Buffer { data }
   }
 

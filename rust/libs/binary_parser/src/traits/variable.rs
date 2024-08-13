@@ -1,4 +1,3 @@
-use std::rc::Rc;
 use std::sync::Arc;
 
 use core::fmt::Debug;
@@ -13,12 +12,12 @@ pub enum Endianess {
   LittleEndian,
 }
 
-pub trait Variable {
+pub trait Variable: Send + Sync {
   fn is_using_tag(&self, tag: &Arc<Tag>) -> bool;
-  fn get_tags(&self) -> Rc<Vec<Arc<Tag>>>;
+  fn get_tags(&self) -> Arc<Vec<Arc<Tag>>>;
 
-  fn get_start(&self) -> Rc<Expression>;
-  fn get_length(&self) -> Rc<Expression>;
+  fn get_start(&self) -> Arc<Expression>;
+  fn get_length(&self) -> Arc<Expression>;
   fn get_endianess(&self) -> Endianess;
 
   fn get_value(&self, inst: &dyn VariableInstance) -> Option<Number>;
@@ -42,8 +41,8 @@ pub enum StringFormat {
   TrueFalse,
 }
 
-pub trait VariableInstance {
-  fn get_variable(&self) -> Rc<dyn Variable>;
+pub trait VariableInstance: Send + Sync {
+  fn get_variable(&self) -> Arc<dyn Variable>;
   fn get_start(&self) -> u64;
   fn get_end(&self) -> u64;
   fn get_length(&self) -> u64;
@@ -60,8 +59,8 @@ pub trait VariableInstance {
       VariableType::Length => Some(self.get_length() as Number),
     }
   }
-  fn get_child(&self, tag: &Arc<Tag>) -> Option<Rc<dyn VariableInstance>>;
-  fn get_children(&self) -> Vec<Rc<dyn VariableInstance>>;
+  fn get_child(&self, tag: &Arc<Tag>) -> Option<Arc<dyn VariableInstance>>;
+  fn get_children(&self) -> Vec<Arc<dyn VariableInstance>>;
 }
 
 impl Debug for dyn VariableInstance {

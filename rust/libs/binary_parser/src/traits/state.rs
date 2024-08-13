@@ -1,5 +1,5 @@
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::RwLock;
 
 use super::SchemaInstance;
 use super::VariableInstance;
@@ -10,30 +10,30 @@ use crate::hooks::Hooks;
 use crate::tags::Tag;
 use crate::Hook;
 
-pub trait State {
-  fn solve(&self, expression: &Rc<Expression>) -> Option<Number>;
-  fn get_buffer(&self) -> Rc<Buffer>;
+pub trait State: Sync + Send {
+  fn solve(&self, expression: &Arc<Expression>) -> Option<Number>;
+  fn get_buffer(&self) -> Arc<Buffer>;
   fn get_buffer_position(&self) -> u64;
-  fn get_hook(&self, tag: &std::sync::Arc<Tag>) -> Option<Rc<Hook>>;
-  fn get_hooks(&self) -> Rc<std::cell::RefCell<Hooks>>;
+  fn get_hook(&self, tag: &Arc<Tag>) -> Option<Arc<Hook>>;
+  fn get_hooks(&self) -> Arc<RwLock<Hooks>>;
   fn set_buffer_position(&mut self, increment: u64);
   fn increment_buffer_position(&mut self, increment: u64);
   fn decrement_buffer_position(&mut self, decrement: u64);
-  fn get_state_value(&self, tag: &std::sync::Arc<Tag>) -> Option<Number>;
-  fn set_state_value(&mut self, tag: &std::sync::Arc<Tag>, value: Number);
+  fn get_state_value(&self, tag: &Arc<Tag>) -> Option<Number>;
+  fn set_state_value(&mut self, tag: &Arc<Tag>, value: Number);
   fn get_value_range(&self, bit_start: u64, bit_end: u64, big_endian: bool) -> Option<u64>;
-  fn add_schema_instance(&mut self, inst: Rc<RefCell<dyn SchemaInstance>>);
-  fn get_variable_instance(&self, tag: &std::sync::Arc<Tag>) -> Option<Rc<dyn VariableInstance>>;
+  fn add_schema_instance(&mut self, inst: Arc<RwLock<dyn SchemaInstance>>);
+  fn get_variable_instance(&self, tag: &Arc<Tag>) -> Option<Arc<dyn VariableInstance>>;
   fn get_variable_instance_within_range(
     &self,
-    tag: &std::sync::Arc<Tag>,
+    tag: &Arc<Tag>,
     bit_start: u64,
     bit_end: u64,
-  ) -> Option<Rc<dyn VariableInstance>>;
-  fn get_variable_instances(&self) -> Vec<Rc<dyn VariableInstance>>;
+  ) -> Option<Arc<dyn VariableInstance>>;
+  fn get_variable_instances(&self) -> Vec<Arc<dyn VariableInstance>>;
   fn get_variable_instances_within_range(
     &self,
     bit_start: u64,
     bit_end: u64,
-  ) -> Vec<Rc<dyn VariableInstance>>;
+  ) -> Vec<Arc<dyn VariableInstance>>;
 }

@@ -6,11 +6,10 @@ pub use hook::Hook;
 use crate::tags::Tag;
 use crate::traits::State;
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::sync::Arc;
 
 pub struct Hooks {
-  hooks: HashMap<Arc<Tag>, Vec<Rc<Hook>>>,
+  hooks: HashMap<Arc<Tag>, Vec<Arc<Hook>>>,
 }
 
 impl Hooks {
@@ -20,7 +19,7 @@ impl Hooks {
     }
   }
 
-  pub fn add_hook(&mut self, hook: &Rc<Hook>) {
+  pub fn add_hook(&mut self, hook: &Arc<Hook>) {
     match self.hooks.get_mut(&hook.as_ref().get_location()) {
       Some(hooks) => hooks.push(hook.clone()),
       None => {
@@ -31,7 +30,7 @@ impl Hooks {
     };
   }
 
-  pub fn get_schema(&self, tag: &Arc<Tag>, state: &dyn State) -> Option<Rc<Hook>> {
+  pub fn get_schema(&self, tag: &Arc<Tag>, state: &dyn State) -> Option<Arc<Hook>> {
     self.hooks.get(tag).map(|hooks| {
       match hooks
         .iter()

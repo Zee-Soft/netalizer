@@ -25,7 +25,7 @@ decoding:
       length: 8
     - name: Payload
       tag: payload
-      length: parser.main:length - (8 + 64 + 8)
+      length: "parser.main:length - (8 + 64 + 8)"
       type: hook
       perameters:
         - ^.type

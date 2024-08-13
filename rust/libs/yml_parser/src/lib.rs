@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::sync::Arc;
 
 use binary_parser::{Hook, Tag, VariableSchema};
 use expression_parser::gen_expression;
@@ -31,8 +31,8 @@ pub fn gen_hook_from_yml_string(yml: &String) -> Result<Vec<Hook>> {
       .iter()
       .map(|x| -> Result<Hook> {
         Ok(Hook::new(
-          Rc::new(VariableSchema::new(segment.clone())?),
-          Rc::new(gen_expression(&x.expression, &states, "")),
+          Arc::new(VariableSchema::new(segment.clone())?),
+          Arc::new(gen_expression(&x.expression, &states, "")),
           Tag::get_tag(x.location.as_str()),
         ))
       })

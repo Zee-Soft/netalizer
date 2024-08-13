@@ -1,11 +1,12 @@
 use anyhow::{Context, Result};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::broadcast::Sender;
 
 pub async fn subscribe_to_ethernet_socket(
   device: pcap::Device,
   network_num: u8,
-  tx: Sender<Vec<u8>>,
+  tx: Sender<Arc<Vec<u8>>>,
 ) -> tokio::task::JoinHandle<Result<()>> {
   // Setup Capture
   tokio::spawn(async move {
@@ -26,7 +27,10 @@ pub async fn subscribe_to_ethernet_socket(
       vector.push(network_num);
       vector.extend_from_slice(&packet.data);
 
-      tx.send(vector)?;
+      println!("{:?}", vector);
+      let a = tx.send(Arc::new(vector));
+      println!("{:?}", a);
+      a?;
     }
 
     Ok(())

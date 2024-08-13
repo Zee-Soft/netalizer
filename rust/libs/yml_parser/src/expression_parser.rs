@@ -27,6 +27,21 @@ pub fn gen_expression(
   }
 }
 
+fn expression_from_str(
+  value: &str,
+  states: &HashMap<String, u64>,
+  variable_tag: &str,
+) -> Expression {
+  let re = Regex::new(r"(==|!=|>=|<=|\*\*|&&|\|\||>>|<<|min|max|,|\^|\||&|!|\(|\)|\+|\-|\*|\/|>|<|#[a-zA-Z_\d-]+|\d(\.\d)?|0x[0-9a-fA-F]+|0b[01]+|0o[0-7]+|(?:\^\.)*[a-zA-Z\.]+(?::[a-zA-Z]+)?)").unwrap();
+
+  let tokens = re
+    .find_iter(value)
+    .map(|mat| mat.as_str())
+    .collect::<Vec<&str>>();
+
+  Expression::new(rec_expression(&tokens[..], states, variable_tag).0)
+}
+
 fn rec_expression(
   vec: &[&str],
   states: &HashMap<String, u64>,
@@ -47,19 +62,6 @@ fn rec_expression(
     }
   }
   return (tokens, index);
-}
-
-fn expression_from_str(
-  value: &str,
-  states: &HashMap<String, u64>,
-  variable_tag: &str,
-) -> Expression {
-  let tokens = value
-    .split_whitespace()
-    .filter(|x| !x.is_empty())
-    .collect::<Vec<&str>>();
-
-  Expression::new(rec_expression(&tokens[..], states, variable_tag).0)
 }
 
 fn token_from_str(value: &str, states: &HashMap<String, u64>, variable_tag: &str) -> Token {

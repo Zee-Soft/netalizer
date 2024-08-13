@@ -1,4 +1,3 @@
-use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::tags::Tag;
@@ -7,26 +6,26 @@ use crate::traits::{Endianess, Variable};
 use crate::Expression;
 
 pub struct RawVariable {
-  tags: Rc<Vec<Arc<Tag>>>,
+  tags: Arc<Vec<Arc<Tag>>>,
 
   endianess: Endianess,
 
-  start: Rc<Expression>,
-  length: Rc<Expression>,
+  start: Arc<Expression>,
+  length: Arc<Expression>,
 }
 
 impl RawVariable {
   pub fn new(
-    aliases: Rc<Vec<Arc<Tag>>>,
+    aliases: Arc<Vec<Arc<Tag>>>,
     tag: Arc<Tag>,
     endianess: Endianess,
-    start: Rc<Expression>,
-    length: Rc<Expression>,
+    start: Arc<Expression>,
+    length: Arc<Expression>,
   ) -> RawVariable {
     let mut tags = (*aliases).clone();
     tags.push(tag.clone());
     RawVariable {
-      tags: Rc::new(tags),
+      tags: Arc::new(tags),
       endianess,
       start,
       length,
@@ -39,7 +38,7 @@ impl Variable for RawVariable {
     self.tags.contains(tag)
   }
 
-  fn get_tags(&self) -> Rc<Vec<Arc<Tag>>> {
+  fn get_tags(&self) -> Arc<Vec<Arc<Tag>>> {
     self.tags.clone()
   }
 
@@ -47,11 +46,11 @@ impl Variable for RawVariable {
     self.endianess
   }
 
-  fn get_start(&self) -> Rc<Expression> {
+  fn get_start(&self) -> Arc<Expression> {
     self.start.clone()
   }
 
-  fn get_length(&self) -> Rc<Expression> {
+  fn get_length(&self) -> Arc<Expression> {
     self.length.clone()
   }
 

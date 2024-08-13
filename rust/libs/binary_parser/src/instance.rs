@@ -1,3 +1,5 @@
+use std::sync::{Arc, RwLock};
+
 use crate::expression::Number;
 use crate::tags::Tag;
 
@@ -6,15 +8,15 @@ use crate::traits::{Endianess, StringFormat, Variable, VariableInstance};
 
 pub struct Instance {
   location: u64,
-  state: std::rc::Rc<std::cell::RefCell<dyn State>>,
-  variable: std::rc::Rc<dyn Variable>,
+  state: Arc<RwLock<dyn State>>,
+  variable: Arc<dyn Variable>,
 }
 
 impl Instance {
   pub fn new(
-    state: std::rc::Rc<std::cell::RefCell<dyn State>>,
+    state: Arc<RwLock<dyn State>>,
     location: u64,
-    variable: std::rc::Rc<dyn Variable>,
+    variable: Arc<dyn Variable>,
   ) -> Instance {
     Instance {
       state,
@@ -24,10 +26,10 @@ impl Instance {
   }
 }
 
-const CONST_VEV: Vec<std::rc::Rc<dyn VariableInstance>> = vec![];
+const CONST_VEV: Vec<Arc<dyn VariableInstance>> = vec![];
 
 impl VariableInstance for Instance {
-  fn get_variable(&self) -> std::rc::Rc<dyn Variable> {
+  fn get_variable(&self) -> Arc<dyn Variable> {
     self.variable.clone()
   }
 
@@ -42,18 +44,20 @@ impl VariableInstance for Instance {
   fn get_length(&self) -> u64 {
     self
       .state
-      .borrow()
+      .read()
+      .unwrap()
       .solve(&self.variable.get_length())
       .unwrap_or(0.0) as u64
   }
 
   fn get_raw_value(&self) -> Option<u64> {
-    self.state.borrow().get_value_range(
+    self.state.read().unwrap().get_value_range(
       self.location,
       self.location
         + self
           .state
-          .borrow()
+          .read()
+          .unwrap()
           .solve(&self.variable.as_ref().get_length())
           .unwrap_or(0.0) as u64,
       self.variable.as_ref().get_endianess() == Endianess::BigEndian,
@@ -68,11 +72,11 @@ impl VariableInstance for Instance {
     self.variable.get_value_as_string(self)
   }
 
-  fn get_child(&self, _tag: &std::sync::Arc<Tag>) -> Option<std::rc::Rc<dyn VariableInstance>> {
+  fn get_child(&self, _tag: &Arc<Tag>) -> Option<Arc<dyn VariableInstance>> {
     None
   }
 
-  fn get_children(&self) -> Vec<std::rc::Rc<dyn VariableInstance>> {
+  fn get_children(&self) -> Vec<Arc<dyn VariableInstance>> {
     CONST_VEV
   }
 }
