@@ -3,10 +3,14 @@ use crate::expression::Expression;
 use crate::expression::Number;
 use crate::hooks::Hooks;
 use crate::tags::Tag;
+use crate::traits::Schema;
 use crate::traits::SchemaInstance;
 use crate::traits::State;
 use crate::traits::VariableInstance;
+use crate::Endianess;
 use crate::Hook;
+use crate::RawVariable;
+use crate::StaticSchemaBuilder;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -21,14 +25,33 @@ pub struct ParseState {
 }
 
 impl ParseState {
-  pub fn new(buffer: Arc<Buffer>, hooks: Arc<RwLock<Hooks>>) -> ParseState {
-    ParseState {
+  pub fn new(buffer: Arc<Buffer>, hooks: Arc<RwLock<Hooks>>) -> Arc<RwLock<dyn State>> {
+    let buffer_len = buffer.get_buffer_bit_size() as f64;
+    let state = Arc::new(RwLock::new(ParseState {
       buffer,
       buffer_position: 0,
       hooks,
       instances: Vec::new(),
       state: HashMap::new(),
-    }
+    }));
+
+    let static_scheme = StaticSchemaBuilder::new()
+      .add_variable(
+        Arc::new(RawVariable::new(
+          Arc::new(vec![]),
+          Tag::get_tag("parser.main"),
+          Endianess::BigEndian,
+          Arc::new(Expression::Constant(0.0)),
+          Arc::new(Expression::Constant(buffer_len)),
+        )),
+        false,
+      )
+      .build();
+
+    static_scheme
+      .parse(&(state.clone() as Arc<RwLock<dyn State>>))
+      .unwrap();
+    state as Arc<RwLock<dyn State>>
   }
 }
 
@@ -81,15 +104,8 @@ impl State for ParseState {
       self
         .instances
         .iter()
-        .rfind(|inst| {
-          inst
-            .read()
-            .and_then(|x| Ok(x.has_child(tag)))
-            .unwrap_or(false)
-        })?
-        .read()
-        .ok()?
-        .get_variable_instance(tag)?,
+        .rev()
+        .find_map(|inst| inst.read().unwrap().get_variable_instance(tag))?,
     )
   }
 
@@ -116,23 +132,16 @@ impl State for ParseState {
     bit_start: u64,
     bit_end: u64,
   ) -> Option<Arc<dyn VariableInstance>> {
-    self
-      .instances
-      .iter()
-      .rfind(|inst| {
-        if let Ok(inst) = inst.read() {
-          if inst.has_child(tag) {
-            inst.get_start() >= bit_start && inst.get_end() <= bit_end
-          } else {
-            false
+    self.instances.iter().rev().find_map(|inst| {
+      if let Ok(inst) = inst.read() {
+        if let Some(inst) = inst.get_variable_instance(tag) {
+          if inst.get_start() >= bit_start && inst.get_end() <= bit_end {
+            return Some(inst);
           }
-        } else {
-          false
         }
-      })?
-      .read()
-      .ok()?
-      .get_variable_instance(tag)
+      }
+      None
+    })
   }
 
   fn get_variable_instances_within_range(

@@ -2,7 +2,7 @@ use std::sync::{Arc, RwLock};
 use std::vec;
 
 use crate::tags::Tag;
-use crate::traits::{State, StringFormat};
+use crate::traits::{SchemaInstance, State, StringFormat};
 use crate::{Variable, VariableInstance};
 
 #[derive(Clone)]
@@ -41,7 +41,7 @@ impl VariableInstance for GroupVariableInstance {
   }
 
   fn get_end(&self) -> u64 {
-    self.start_location + self.get_length()
+    self.start_location + VariableInstance::get_length(self)
   }
 
   fn get_length(&self) -> u64 {
@@ -66,8 +66,8 @@ impl VariableInstance for GroupVariableInstance {
   }
 
   fn get_child(&self, tag: &Arc<Tag>) -> Option<Arc<dyn VariableInstance>> {
-    let start = self.get_start();
-    let end = self.get_end();
+    let start = VariableInstance::get_start(self);
+    let end = VariableInstance::get_end(self);
 
     if start == end {
       None
@@ -81,8 +81,8 @@ impl VariableInstance for GroupVariableInstance {
   }
 
   fn get_children(&self) -> Vec<Arc<dyn VariableInstance>> {
-    let start = self.get_start();
-    let end = self.get_end();
+    let start = VariableInstance::get_start(self);
+    let end = VariableInstance::get_end(self);
 
     if start == end {
       vec![]
@@ -93,5 +93,31 @@ impl VariableInstance for GroupVariableInstance {
         .unwrap()
         .get_variable_instances_within_range(start, end)
     }
+  }
+}
+
+impl SchemaInstance for GroupVariableInstance {
+  fn get_start(&self) -> u64 {
+    VariableInstance::get_start(self)
+  }
+
+  fn get_end(&self) -> u64 {
+    VariableInstance::get_end(self)
+  }
+
+  fn get_length(&self) -> u64 {
+    VariableInstance::get_length(self)
+  }
+
+  fn get_variable_instance(&self, tag: &Arc<Tag>) -> Option<Arc<dyn VariableInstance>> {
+    VariableInstance::get_child(self, tag)
+  }
+
+  fn get_variable_instances(&self) -> Vec<Arc<dyn VariableInstance>> {
+    VariableInstance::get_children(self)
+  }
+
+  fn get_variables(&self) -> Arc<Vec<Arc<dyn Variable>>> {
+    Arc::new(vec![self.schema.clone()])
   }
 }

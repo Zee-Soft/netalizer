@@ -76,7 +76,7 @@ mod tests {
 
       let (result, data) = ret.unwrap();
 
-      let instance = match parser.parse_message(Arc::new(Buffer::new(data))) {
+      let instance = match parser.parse_message(Arc::new(Buffer::new(Arc::new(data)))) {
         Some(x) => x,
         None => {
           assert!(should_fail);

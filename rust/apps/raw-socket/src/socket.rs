@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use futures_util::SinkExt;
 use futures_util::{future, pin_mut, stream::TryStreamExt, StreamExt};
 use std::net::SocketAddr;
@@ -8,23 +8,17 @@ use tokio::task::JoinHandle;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::broadcast::{Receiver, Sender};
 
-pub async fn get_socket_handle(
-  listener: TcpListener,
-  ws_tx: Sender<Vec<u8>>,
-) -> tokio::task::JoinHandle<()> {
-  tokio::spawn(async move {
-    while let Ok((stream, addr)) = listener.accept().await {
-      println!("accepted {}", addr);
-      let rx = ws_tx.subscribe();
-      tokio::spawn(async move {
-        let val = handle_connection(rx, stream, addr).await;
-        if let Err(e) = val {
-          println!("Error: {:?}", e);
-        }
-      })
-      .await;
-    }
-  })
+pub async fn get_socket_handle(listener: TcpListener, ws_tx: Sender<Vec<u8>>) {
+  while let Ok((stream, addr)) = listener.accept().await {
+    println!("accepted {}", addr);
+    let rx = ws_tx.subscribe();
+    tokio::spawn(async move {
+      let val = handle_connection(rx, stream, addr).await;
+      if let Err(e) = val {
+        println!("Error: {:?}", e);
+      }
+    });
+  }
 }
 
 pub async fn handle_connection(

@@ -37,3 +37,11 @@ pub trait State: Sync + Send {
     bit_end: u64,
   ) -> Vec<Arc<dyn VariableInstance>>;
 }
+
+use core::fmt::Debug;
+
+impl Debug for dyn State {
+  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    write!(f, "State{{{:#?}}} ", self.get_variable_instances(),)
+  }
+}

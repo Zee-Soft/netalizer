@@ -28,22 +28,15 @@ impl Parser {
     self.hooks.write().unwrap().add_hook(&hook);
   }
 
-  pub fn parse_message(&mut self, buffer: Arc<Buffer>) -> Option<Vec<Arc<dyn VariableInstance>>> {
-    let init_state = ParseState::new(buffer, self.hooks.clone());
+  pub fn parse_message(&mut self, buffer: Arc<Buffer>) -> Option<Arc<RwLock<dyn State>>> {
+    let state = ParseState::new(buffer, self.hooks.clone());
+    let hook = state.read().unwrap().get_hook(&self.root_tag)?;
 
-    let hook = self
-      .hooks
-      .read()
-      .unwrap()
-      .get_schema(&self.root_tag, &init_state)?;
-
-    let state: Arc<RwLock<(dyn State)>> = Arc::new(RwLock::new(init_state));
     match hook.get_schema().parse(&state).ok() {
       None => return None,
       _ => (),
     };
 
-    let instances = state.read().unwrap().get_variable_instances();
-    Some(instances)
+    Some(state)
   }
 }

@@ -1,26 +1,26 @@
+#![cfg(feature = "can")]
+
 use anyhow::Result;
-use socketcan::tokio::{AsyncCanSocket, CanFdSocket};
+use socketcan::tokio::CanFdSocket;
 use socketcan::EmbeddedFrame;
-use socketcan::{CanAnyFrame, CanDataFrame, Id};
+use socketcan::{CanAnyFrame, Id};
 
 use futures::stream::StreamExt;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tokio::sync::broadcast::Sender;
+use tokio::sync::mpsc::Sender;
 
 pub async fn subscribe_to_can_socket(
   mut can_socket: CanFdSocket,
   network_num: u8,
   tx: Sender<Vec<u8>>,
-) -> tokio::task::JoinHandle<Result<()>> {
-  tokio::spawn(async move {
-    while let Some(Ok(frame)) = can_socket.next().await {
-      let time = SystemTime::now().duration_since(UNIX_EPOCH)?;
-      let vector = build_vector(&time, network_num, &frame)?;
-      tx.send(vector)?;
-    }
-    Ok(())
-  })
+) -> Result<()> {
+  while let Some(Ok(frame)) = can_socket.next().await {
+    let time = SystemTime::now().duration_since(UNIX_EPOCH)?;
+    let vector = build_vector(&time, network_num, &frame)?;
+    tx.send(vector)?;
+  }
+  Ok(())
 }
 
 fn build_vector(time: &Duration, network_num: u8, frame: &CanAnyFrame) -> Result<Vec<u8>> {

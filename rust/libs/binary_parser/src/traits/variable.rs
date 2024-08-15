@@ -69,7 +69,7 @@ impl Debug for dyn VariableInstance {
       f,
       "VariableInstance{{{:#?}}} {:#?} ",
       self.get_value_as_string(StringFormat::Default),
-      self.get_children()
+      self.get_variable()
     )
   }
 }

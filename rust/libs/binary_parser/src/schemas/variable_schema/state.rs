@@ -10,7 +10,6 @@ use crate::{
 use super::group_variable::GroupVariableInstance;
 
 pub struct VariableSchemaInstance {
-  group_instances: Vec<Arc<RwLock<GroupVariableInstance>>>,
   group_instances_stack: Vec<Arc<RwLock<GroupVariableInstance>>>,
   instances: Vec<Arc<RwLock<dyn SchemaInstance>>>,
   state: Arc<RwLock<dyn State>>,
@@ -26,9 +25,8 @@ impl VariableSchemaInstance {
       group_variable,
     )));
     let inst = Arc::new(RwLock::new(VariableSchemaInstance {
-      group_instances: vec![schema_group.clone()],
-      group_instances_stack: vec![schema_group],
-      instances: vec![],
+      group_instances_stack: vec![schema_group.clone()],
+      instances: vec![schema_group],
       state: state.clone(),
     }));
 
@@ -41,7 +39,7 @@ impl VariableSchemaInstance {
       &self.state,
       group_variable,
     )));
-    self.group_instances.push(inst.clone());
+    self.instances.push(inst.clone());
     self.group_instances_stack.push(inst.clone());
   }
 
@@ -61,28 +59,18 @@ impl VariableSchemaInstance {
     tag_type: &VariableType,
   ) -> Option<Number> {
     match next_segment.as_ref() {
-      NextSegment::Schema {
-        schema,
-        next_segment,
-      } => schema
+      NextSegment::Schema { schema, .. } => schema
         .get_instance(&self.state)
         .read()
         .unwrap()
         .get_variable_instance(expression_tag)
-        .and_then(|s| s.get_variable_value(tag_type))
-        .or_else(|| {
-          next_segment
-            .clone()
-            .and_then(|x| self.solve_next_segment(&x, expression_tag, tag_type))
-        }),
-      NextSegment::GroupStart {
-        group,
-        next_segment,
-      } => {
+        .and_then(|s| s.get_variable_value(tag_type)),
+      NextSegment::GroupStart { group, .. } => {
         if group.is_using_tag(expression_tag) {
           return GroupVariableInstance::new(&self.state, group).get_variable_value(tag_type);
+        } else {
+          None
         }
-        self.solve_next_segment(next_segment, expression_tag, tag_type)
       }
       _ => None,
     }
@@ -106,11 +94,19 @@ impl VariableSchemaInstance {
 
 impl SchemaInstance for VariableSchemaInstance {
   fn get_start(&self) -> u64 {
-    self.group_instances[0].read().unwrap().get_start()
+    self
+      .instances
+      .first()
+      .and_then(|f| Some(f.read().unwrap().get_start()))
+      .unwrap_or_default()
   }
 
   fn get_end(&self) -> u64 {
-    self.group_instances[0].read().unwrap().get_end()
+    self
+      .instances
+      .first()
+      .and_then(|f| Some(f.read().unwrap().get_end()))
+      .unwrap_or_default()
   }
 
   fn get_length(&self) -> u64 {
@@ -118,24 +114,11 @@ impl SchemaInstance for VariableSchemaInstance {
   }
 
   fn get_variable_instance(&self, tag: &std::sync::Arc<Tag>) -> Option<Arc<dyn VariableInstance>> {
-    Some(
-      self
-        .instances
-        .iter()
-        .rfind(|inst| inst.read().unwrap().has_child(tag))
-        .map_or_else(
-          || {
-            self
-              .group_instances
-              .iter()
-              .rfind(|i| i.read().unwrap().get_variable().is_using_tag(tag))
-              .map_or(None, |f| {
-                Some(Arc::new(f.read().unwrap().clone()) as Arc<dyn VariableInstance>)
-              })
-          },
-          |f| f.read().unwrap().get_variable_instance(tag),
-        )?,
-    )
+    self
+      .instances
+      .iter()
+      .rev()
+      .find_map(|inst| inst.read().unwrap().get_variable_instance(tag))
   }
 
   fn get_variable_instances(&self) -> Vec<Arc<dyn VariableInstance>> {
