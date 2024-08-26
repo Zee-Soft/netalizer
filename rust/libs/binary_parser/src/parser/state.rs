@@ -2,6 +2,8 @@ use crate::buffer::Buffer;
 use crate::expression::Expression;
 use crate::expression::Number;
 use crate::hooks::Hooks;
+use crate::raw_variable::RawVariable;
+use crate::schemas::StaticSchemaBuilder;
 use crate::tags::Tag;
 use crate::traits::Schema;
 use crate::traits::SchemaInstance;
@@ -9,8 +11,6 @@ use crate::traits::State;
 use crate::traits::VariableInstance;
 use crate::Endianess;
 use crate::Hook;
-use crate::RawVariable;
-use crate::StaticSchemaBuilder;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -96,7 +96,27 @@ impl State for ParseState {
   }
 
   fn add_schema_instance(&mut self, inst: Arc<RwLock<dyn SchemaInstance>>) {
-    self.instances.push(inst);
+    self.instances.push(inst.clone());
+  }
+
+  fn get_schema_instances(&self) -> Vec<Arc<RwLock<dyn SchemaInstance>>> {
+    self.instances.clone()
+  }
+
+  fn get_schema_instances_within_range(
+    &self,
+    bit_start: u64,
+    bit_end: u64,
+  ) -> Vec<Arc<RwLock<dyn SchemaInstance>>> {
+    self
+      .instances
+      .iter()
+      .filter(|inst| {
+        let inst = inst.read().unwrap();
+        inst.get_start() >= bit_start && inst.get_end() <= bit_end
+      })
+      .cloned()
+      .collect()
   }
 
   fn get_variable_instance(&self, tag: &std::sync::Arc<Tag>) -> Option<Arc<dyn VariableInstance>> {
@@ -116,7 +136,10 @@ impl State for ParseState {
       .flat_map(|inst| {
         inst
           .read()
-          .and_then(|x| Ok(x.get_variable_instances()))
+          .and_then(|x| {
+            let x = x.get_variable_instances();
+            Ok(x)
+          })
           .unwrap_or_default()
       })
       .collect()

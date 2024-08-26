@@ -32,7 +32,46 @@ fn expression_from_str(
   states: &HashMap<String, u64>,
   variable_tag: &str,
 ) -> Expression {
-  let re = Regex::new(r"(==|!=|>=|<=|\*\*|&&|\|\||>>|<<|min|max|,|\^|\||&|!|\(|\)|\+|\-|\*|\/|>|<|#[a-zA-Z_\d-]+|\d(\.\d)?|0x[0-9a-fA-F]+|0b[01]+|0o[0-7]+|(?:\^\.)*[a-zA-Z\.]+(?::[a-zA-Z]+)?)").unwrap();
+  let re = Regex::new(
+    format!(
+      "({})",
+      [
+        r"-?\d+(\.\d+)?",
+        r"==",
+        r"!=",
+        r">=",
+        r"<=",
+        r"\*\*",
+        r"&&",
+        r"\|\|",
+        r">>",
+        r"<<",
+        r"min",
+        r"max",
+        r",",
+        r"\^",
+        r"\|",
+        r"&",
+        r"!",
+        r"\(",
+        r"\)",
+        r"\+",
+        r"\-",
+        r"\*",
+        r"/",
+        r">",
+        r"<",
+        r"#[a-zA-Z_\d-]+",
+        r"0x[0-9a-fA-F]+",
+        r"0b[01]+",
+        r"0o[0-7]+",
+        r"(?:\^\.)*[a-zA-Z\.]+(?::[a-zA-Z]+)?",
+      ]
+      .join("|")
+    )
+    .as_str(),
+  )
+  .unwrap();
 
   let tokens = re
     .find_iter(value)
@@ -133,7 +172,7 @@ fn token_from_str(value: &str, states: &HashMap<String, u64>, variable_tag: &str
       function_type: FunctionType::Min,
     },
     _ => {
-      let number = Regex::new(r"^\d+(\.\d+)?").unwrap();
+      let number = Regex::new(r"^-?\d+(\.\d+)?").unwrap();
       if number.is_match(value) {
         return Token::Constant(value.parse::<f64>().unwrap());
       }

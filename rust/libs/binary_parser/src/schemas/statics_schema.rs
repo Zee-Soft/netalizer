@@ -19,7 +19,7 @@ use anyhow::Result;
 pub struct StaticSchemaBuilder {
   variables: Vec<Arc<dyn Variable>>,
   variables_included_in_length: Vec<Arc<dyn Variable>>,
-  variables_hash: std::collections::HashMap<std::sync::Arc<Tag>, Arc<dyn Variable>>,
+  variables_hash: std::collections::HashMap<Arc<Tag>, Arc<dyn Variable>>,
 }
 
 impl StaticSchemaBuilder {
@@ -28,27 +28,6 @@ impl StaticSchemaBuilder {
       variables: Vec::new(),
       variables_included_in_length: Vec::new(),
       variables_hash: std::collections::HashMap::new(),
-    }
-  }
-
-  pub fn from_next_segment_add_variable(
-    schema: &StaticSchema,
-    variable: Arc<dyn Variable>,
-  ) -> StaticSchema {
-    let mut variables_hash = schema.schema.variables_hash.clone();
-    variable.get_tags().iter().for_each(|tag| {
-      variables_hash.insert(tag.clone(), variable.clone());
-    });
-
-    let mut variables = schema.schema.variables.as_ref().clone();
-    variables.push(variable.clone());
-
-    StaticSchema {
-      schema: Arc::new(StaticSchemaState {
-        length_of_schema: schema.schema.length_of_schema.clone(),
-        variables: Arc::new(variables),
-        variables_hash,
-      }),
     }
   }
 
@@ -73,14 +52,49 @@ impl StaticSchemaBuilder {
   }
 
   pub fn build(self) -> StaticSchema {
+    let length = Self::calculate_length_expression_rec(&self.variables_included_in_length[..]);
     StaticSchema {
       schema: Arc::new(StaticSchemaState {
-        length_of_schema: Arc::new(calculate_length_expression_rec(
-          &self.variables_included_in_length[..],
-        )),
+        length_of_schema: Arc::new(length),
         variables: Arc::new(self.variables),
         variables_hash: self.variables_hash,
       }),
+    }
+  }
+
+  pub fn calculate_length_expression_rec(variables: &[Arc<dyn Variable>]) -> Expression {
+    if variables.len() == 0 {
+      return Expression::Constant(0.0);
+    } else if variables.len() == 1 {
+      let var = variables.first().unwrap();
+      return Expression::new(vec![
+        var.get_length().get_tokens(),
+        Token::Operator {
+          operator_type: OperatorType::Add,
+        },
+        var.get_start().get_tokens(),
+      ]);
+    } else if variables.len() == 2 {
+      return Expression::new(vec![
+        Token::Function {
+          function_type: FunctionType::Max,
+        },
+        Token::Tokens(vec![
+          Self::calculate_length_expression_rec(&variables[0..1]).get_tokens(),
+          Self::calculate_length_expression_rec(&variables[1..2]).get_tokens(),
+        ]),
+      ]);
+    } else {
+      let half = variables.len() / 2;
+      return Expression::new(vec![
+        Token::Function {
+          function_type: FunctionType::Max,
+        },
+        Token::Tokens(vec![
+          Self::calculate_length_expression_rec(&variables[..half]).get_tokens(),
+          Self::calculate_length_expression_rec(&variables[half..]).get_tokens(),
+        ]),
+      ]);
     }
   }
 }
@@ -89,52 +103,32 @@ impl StaticSchemaBuilder {
 struct StaticSchemaState {
   length_of_schema: Arc<Expression>,
   variables: Arc<Vec<Arc<dyn Variable>>>,
-  variables_hash: std::collections::HashMap<std::sync::Arc<Tag>, Arc<dyn Variable>>,
+  variables_hash: std::collections::HashMap<Arc<Tag>, Arc<dyn Variable>>,
 }
 
-#[derive(Debug)]
 pub struct StaticSchema {
   schema: Arc<StaticSchemaState>,
+}
+
+use std::fmt::Debug;
+
+impl Debug for StaticSchema {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    write!(
+      f,
+      "StaticSchema {{\n\tlength_of_schema: {:#?},\n\tvariables: {:#?}\n}}",
+      self.schema.length_of_schema, self.schema.variables
+    )
+  }
 }
 
 impl StaticSchema {
   pub fn get_variables(&self) -> Arc<Vec<Arc<dyn Variable>>> {
     self.schema.variables.clone()
   }
-}
 
-pub fn calculate_length_expression_rec(variables: &[Arc<dyn Variable>]) -> Expression {
-  if variables.len() == 0 {
-    return Expression::Constant(0.0);
-  } else if variables.len() == 1 {
-    return Expression::new(vec![
-      Token::Tokens(variables[0].get_length().get_tokens()),
-      Token::Operator {
-        operator_type: OperatorType::Add,
-      },
-      Token::Tokens(variables[0].get_start().get_tokens()),
-    ]);
-  } else if variables.len() == 2 {
-    return Expression::new(vec![
-      Token::Function {
-        function_type: FunctionType::Max,
-      },
-      Token::Tokens(vec![
-        Token::Tokens(calculate_length_expression_rec(&variables[0..1]).get_tokens()),
-        Token::Tokens(calculate_length_expression_rec(&variables[1..2]).get_tokens()),
-      ]),
-    ]);
-  } else {
-    let half = variables.len() / 2;
-    return Expression::new(vec![
-      Token::Function {
-        function_type: FunctionType::Max,
-      },
-      Token::Tokens(vec![
-        Token::Tokens(calculate_length_expression_rec(&variables[..half]).get_tokens()),
-        Token::Tokens(calculate_length_expression_rec(&variables[half..]).get_tokens()),
-      ]),
-    ]);
+  pub fn get_length_of_schema(&self) -> Arc<Expression> {
+    self.schema.length_of_schema.clone()
   }
 }
 
@@ -155,8 +149,8 @@ impl Schema for StaticSchema {
       .unwrap()
       .solve(&self.schema.length_of_schema)
       .unwrap_or(0.0) as u64;
-    state.write().unwrap().increment_buffer_position(length);
 
+    state.write().unwrap().increment_buffer_position(length);
     Ok(())
   }
 
@@ -209,7 +203,7 @@ impl SchemaInstance for StaticSchemaInstance {
       .unwrap_or(0.0) as u64
   }
 
-  fn get_variable_instance(&self, tag: &std::sync::Arc<Tag>) -> Option<Arc<dyn VariableInstance>> {
+  fn get_variable_instance(&self, tag: &Arc<Tag>) -> Option<Arc<dyn VariableInstance>> {
     self.schema.variables_hash.get(tag).and_then(|variable| {
       let start = self
         .state
@@ -231,6 +225,7 @@ impl SchemaInstance for StaticSchemaInstance {
       .variables
       .iter()
       .map(|variable| {
+        println!("Variable: {:#?}", variable);
         let start = self
           .state
           .read()
@@ -238,6 +233,8 @@ impl SchemaInstance for StaticSchemaInstance {
           .solve(&variable.get_start())
           .unwrap_or(0.0) as u64
           + self.location;
+
+        println!("Start: {:#?}", start);
         Arc::new(Instance::new(self.state.clone(), start, variable.clone()))
           as Arc<dyn VariableInstance>
       })

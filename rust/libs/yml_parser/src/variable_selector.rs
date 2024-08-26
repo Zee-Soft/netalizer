@@ -1,17 +1,20 @@
 use std::{collections::HashMap, sync::Arc};
 
-use crate::{expression_parser::gen_expression_option, serde_decoding::Variable};
-use binary_parser::{Endianess, RawVariable, Tag};
+use crate::serde_decoding::Variable;
+use crate::variables::RawEditableVariable;
+use crate::{expression_parser::gen_expression_option, traits::EditableVariable};
 
-pub fn get_full_path_tag_as_string(x: &String, tag_path: &String) -> String {
+use binary_parser::{Endianess, Tag};
+
+pub fn get_full_path_tag_as_string(x: &str, tag_path: &str) -> String {
   if tag_path.len() > 0 {
     format!("{}.{}", tag_path, x)
   } else {
-    x.clone()
+    x.to_string()
   }
 }
 
-pub fn get_full_path_tag(x: &String, tag_path: &String) -> Arc<Tag> {
+pub fn get_full_path_tag(x: &str, tag_path: &str) -> Arc<Tag> {
   Tag::get_tag(&get_full_path_tag_as_string(x, tag_path))
 }
 
@@ -48,9 +51,9 @@ pub fn get_variable(
   variable: &Variable,
   states: &HashMap<String, u64>,
   tag_path: &String,
-) -> Arc<dyn binary_parser::Variable> {
+) -> Arc<dyn EditableVariable> {
   let tag = get_full_path_tag_from_name_as_string(&variable.tag, &variable.name, tag_path);
-  Arc::new(RawVariable::new(
+  Arc::new(RawEditableVariable::new(
     Arc::new(
       variable
         .aliases

@@ -126,6 +126,7 @@ pub(super) fn shunting_yard_rec(tokens: Vec<Token>) -> Vec<Token> {
       } => operand_variable_list.push(token),
       Token::State { tag: _ } => operand_variable_list.push(token),
       Token::Tokens(tokens) => operand_variable_list.append(&mut shunting_yard_rec(tokens)),
+      Token::ShuntingYard(mut tokens) => operand_variable_list.append(&mut tokens),
     }
   }
 

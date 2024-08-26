@@ -3,17 +3,19 @@ use std::sync::Arc;
 use binary_parser::{Hook, Tag, VariableSchema};
 use expression_parser::gen_expression;
 use extend_processing::extend_processing;
-use gen_segments::gen_schema_from_protocol;
+use segment_gen::gen_schema_from_protocol;
 use serde_decoding::gen_protocol_from_yml;
 use state_extractor::extract_state_from_file;
 
 mod expression_parser;
 mod extend_processing;
-mod gen_segments;
 mod preprocessor;
+mod segment_gen;
 mod serde_decoding;
 mod state_extractor;
+mod traits;
 mod variable_selector;
+mod variables;
 
 use anyhow::{Context, Result};
 
@@ -30,11 +32,12 @@ pub fn gen_hook_from_yml_string(yml: &String) -> Result<Vec<Hook>> {
       .unwrap_or_default()
       .iter()
       .map(|x| -> Result<Hook> {
-        Ok(Hook::new(
+        let hook = Hook::new(
           Arc::new(VariableSchema::new(segment.clone())?),
           Arc::new(gen_expression(&x.expression, &states, "")),
           Tag::get_tag(x.location.as_str()),
-        ))
+        );
+        Ok(hook)
       })
       .collect::<Result<Vec<Hook>>>()?,
   )
@@ -109,8 +112,10 @@ mod tests {
         0, 0, 0, 27, 15, 111, 114, 100, 51, 56, 115, 51, 49, 45, 105, 110, 45, 102, 49, 52, 5, 49,
         101, 49, 48, 48, 3, 110, 101, 116, 0,
       ])));
+
+      println!("{:#?}", parser);
       let instances = parser.parse_message(buffer).unwrap();
-      println!("{:#?}", instances.read());
+      println!("{:?}", instances.read());
     }
     Ok(())
   }

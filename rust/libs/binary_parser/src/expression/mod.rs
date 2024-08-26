@@ -9,15 +9,27 @@ pub use token::OperatorType;
 pub use token::Token;
 pub use token::VariableType;
 
-#[derive(Debug)]
+#[derive(Clone)]
 pub enum Expression {
   Constant(Number),
   Variable(Vec<Token>),
 }
 
+use core::fmt::Debug;
+
+impl Debug for Expression {
+  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    match self {
+      Expression::Constant(x) => write!(f, "{}", x),
+      Expression::Variable(x) => write!(f, "{:?}", x),
+    }
+  }
+}
+
 impl Expression {
   pub fn new(tokens: Vec<Token>) -> Expression {
     let reverse_polish_value = shunting_yard::shunting_yard_rec(tokens);
+
     let constant =
       reverse_polish::reverse_polish_solver(&reverse_polish_value, |_, _| None, |_| None);
     if let Some(x) = constant {
@@ -40,24 +52,28 @@ impl Expression {
     }
   }
 
-  pub fn get_tokens(&self) -> Vec<Token> {
+  pub fn get_tokens(&self) -> Token {
     match self {
-      Expression::Constant(x) => vec![Token::Constant(*x)],
-      Expression::Variable(x) => x.clone(),
+      Expression::Constant(x) => Token::Constant(*x),
+      Expression::Variable(x) => Token::ShuntingYard(x.clone()),
     }
   }
 
-  pub fn concat(&mut self, operator_type: OperatorType, expression: &Expression) {
+  pub fn concat(self, operator_type: OperatorType, expression: &Self) -> Self {
     match self {
-      Expression::Variable(x) => match expression {
+      Expression::Variable(mut x) => match expression {
         Expression::Variable(y) => {
           x.push(Token::Operator { operator_type });
-          x.extend(y.clone())
+          x.extend(y.clone());
+          Expression::Variable(x)
         }
-        Expression::Constant(y) => x.extend([
-          Token::Operator { operator_type },
-          Token::Constant(y.clone()),
-        ]),
+        Expression::Constant(y) => {
+          x.extend([
+            Token::Operator { operator_type },
+            Token::Constant(y.clone()),
+          ]);
+          Expression::Variable(x)
+        }
       },
       Expression::Constant(x) => match expression {
         Expression::Variable(y) => {
@@ -66,10 +82,26 @@ impl Expression {
             Token::Operator { operator_type },
           ];
           data.extend(y.clone());
-          *self = Expression::Variable(data);
+          Expression::Variable(data)
         }
-        Expression::Constant(y) => *self = Expression::Constant(*x + y),
+        Expression::Constant(y) => Expression::Constant(x + y),
       },
     }
+  }
+
+  pub fn add(self, expression: &Expression) -> Self {
+    self.concat(OperatorType::Add, expression)
+  }
+
+  pub fn subtract(self, expression: &Expression) -> Self {
+    self.concat(OperatorType::Subtract, expression)
+  }
+
+  pub fn multiply(self, expression: &Expression) -> Self {
+    self.concat(OperatorType::Multiply, expression)
+  }
+
+  pub fn divide(self, expression: &Expression) -> Self {
+    self.concat(OperatorType::Divide, expression)
   }
 }

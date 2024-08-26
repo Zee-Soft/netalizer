@@ -106,6 +106,7 @@ mod tests {
   use super::reverse_polish_solver;
   use super::Token;
   use crate::tags::Tag;
+  use crate::FunctionType;
   #[test]
   fn one_const_token() {
     assert_eq!(
@@ -171,5 +172,35 @@ mod tests {
       ),
       Some(128.0)
     );
+  }
+
+  #[test]
+  fn adding_two_variable_token() {
+    let tokens = vec![
+      Token::Variable {
+        tag: Tag::get_tag("parser.main"),
+        var_type: VariableType::Length,
+      },
+      Token::Constant(8.0),
+      Token::Constant(1.0),
+      Token::Constant(26.0),
+      Token::Constant(0.0),
+      Token::Operator {
+        operator_type: OperatorType::Subtract,
+      },
+      Token::Constant(8.0),
+      Token::Function {
+        function_type: FunctionType::Max,
+      },
+      Token::Operator {
+        operator_type: OperatorType::Add,
+      },
+      Token::Constant(128.0),
+      Token::Function {
+        function_type: FunctionType::Max,
+      },
+    ];
+    let val = reverse_polish_solver(&tokens, |_, _| Some(1360.0), |_| Some(1.0));
+    assert_eq!(val, Some(128.0));
   }
 }

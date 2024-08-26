@@ -3,7 +3,7 @@ use std::vec;
 
 use crate::tags::Tag;
 use crate::traits::{SchemaInstance, State, StringFormat};
-use crate::{Variable, VariableInstance};
+use crate::{Variable, VariableInstance, VariableType};
 
 #[derive(Clone)]
 pub struct GroupVariableInstance {
@@ -64,60 +64,57 @@ impl VariableInstance for GroupVariableInstance {
   fn get_value_as_string(&self, _format: StringFormat) -> Option<String> {
     self.get_value().map(|v| v.to_string())
   }
+}
 
-  fn get_child(&self, tag: &Arc<Tag>) -> Option<Arc<dyn VariableInstance>> {
-    let start = VariableInstance::get_start(self);
-    let end = VariableInstance::get_end(self);
+pub struct GroupVariableSchema {
+  group: Arc<RwLock<GroupVariableInstance>>,
+  variables: Arc<Vec<Arc<dyn Variable>>>,
+}
 
-    if start == end {
-      None
-    } else {
-      self
-        .state
-        .read()
-        .unwrap()
-        .get_variable_instance_within_range(tag, start, end)
+impl GroupVariableSchema {
+  pub fn new(state: &Arc<RwLock<dyn State>>, schema: &Arc<dyn Variable>) -> GroupVariableSchema {
+    let group = Arc::new(RwLock::new(GroupVariableInstance::new(state, schema)));
+    GroupVariableSchema {
+      group: group.clone(),
+      variables: Arc::new(vec![schema.clone()]),
     }
   }
 
-  fn get_children(&self) -> Vec<Arc<dyn VariableInstance>> {
-    let start = VariableInstance::get_start(self);
-    let end = VariableInstance::get_end(self);
+  pub fn set_end_location(&mut self, end_location: u64) {
+    self.group.write().unwrap().set_end_location(end_location)
+  }
 
-    if start == end {
-      vec![]
-    } else {
-      self
-        .state
-        .read()
-        .unwrap()
-        .get_variable_instances_within_range(start, end)
-    }
+  pub fn get_variable_value(&self, tag_type: &VariableType) -> Option<f64> {
+    self.group.read().unwrap().get_variable_value(tag_type)
   }
 }
 
-impl SchemaInstance for GroupVariableInstance {
+impl SchemaInstance for GroupVariableSchema {
   fn get_start(&self) -> u64 {
-    VariableInstance::get_start(self)
+    self.group.read().unwrap().get_start()
   }
 
   fn get_end(&self) -> u64 {
-    VariableInstance::get_end(self)
+    self.group.read().unwrap().get_end()
   }
 
   fn get_length(&self) -> u64 {
-    VariableInstance::get_length(self)
+    self.group.read().unwrap().get_length()
   }
 
   fn get_variable_instance(&self, tag: &Arc<Tag>) -> Option<Arc<dyn VariableInstance>> {
-    VariableInstance::get_child(self, tag)
+    if self.group.read().unwrap().get_variable().is_using_tag(tag) {
+      Some(Arc::new(self.group.read().unwrap().clone()))
+    } else {
+      None
+    }
   }
 
   fn get_variable_instances(&self) -> Vec<Arc<dyn VariableInstance>> {
-    VariableInstance::get_children(self)
+    vec![Arc::new(self.group.read().unwrap().clone())]
   }
 
   fn get_variables(&self) -> Arc<Vec<Arc<dyn Variable>>> {
-    Arc::new(vec![self.schema.clone()])
+    self.variables.clone()
   }
 }

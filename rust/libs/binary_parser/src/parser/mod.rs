@@ -5,22 +5,25 @@ pub(crate) use state::ParseState;
 
 use super::buffer::Buffer;
 use super::hooks::{Hook, Hooks};
-use super::traits::VariableInstance;
 
 use crate::tags::Tag;
 use crate::traits::State;
 
+#[derive(Debug)]
 pub struct Parser {
   hooks: Arc<RwLock<Hooks>>,
-  root_tag: Arc<Tag>,
+}
+
+use lazy_static::lazy_static;
+
+lazy_static! {
+  static ref ROOT_TAG: Arc<Tag> = Tag::get_tag("parser.main");
 }
 
 impl Parser {
   pub fn new() -> Parser {
-    let root_tag = Tag::get_tag("parser.main");
     Parser {
       hooks: Arc::new(RwLock::new(Hooks::new())),
-      root_tag,
     }
   }
 
@@ -30,7 +33,7 @@ impl Parser {
 
   pub fn parse_message(&mut self, buffer: Arc<Buffer>) -> Option<Arc<RwLock<dyn State>>> {
     let state = ParseState::new(buffer, self.hooks.clone());
-    let hook = state.read().unwrap().get_hook(&self.root_tag)?;
+    let hook = state.read().unwrap().get_hook(&ROOT_TAG)?;
 
     match hook.get_schema().parse(&state).ok() {
       None => return None,

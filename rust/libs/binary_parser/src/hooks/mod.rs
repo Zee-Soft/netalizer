@@ -8,6 +8,7 @@ use crate::traits::State;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+#[derive(Debug)]
 pub struct Hooks {
   hooks: HashMap<Arc<Tag>, Vec<Arc<Hook>>>,
 }

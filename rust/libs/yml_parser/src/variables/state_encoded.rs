@@ -1,7 +1,4 @@
-use crate::tags::Tag;
-use crate::traits::VariableInstance;
-use crate::traits::{Endianess, Variable};
-use crate::Expression;
+use binary_parser::{Endianess, Expression, Tag, Variable, VariableInstance};
 
 pub struct StateEncoded {
   pub aliases: std::sync::Arc<Vec<std::sync::Arc<Tag>>>,

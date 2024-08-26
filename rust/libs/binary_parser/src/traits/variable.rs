@@ -28,7 +28,13 @@ pub trait Variable: Send + Sync {
 
 impl Debug for dyn Variable {
   fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    write!(f, "Variable{{{:#?}}}", self.get_tags())
+    write!(
+      f,
+      "Variable{{ Tag: {:?}, Len: {:?}, Start: {:?} }}",
+      self.get_tags(),
+      self.get_length(),
+      self.get_start()
+    )
   }
 }
 
@@ -59,17 +65,15 @@ pub trait VariableInstance: Send + Sync {
       VariableType::Length => Some(self.get_length() as Number),
     }
   }
-  fn get_child(&self, tag: &Arc<Tag>) -> Option<Arc<dyn VariableInstance>>;
-  fn get_children(&self) -> Vec<Arc<dyn VariableInstance>>;
 }
 
 impl Debug for dyn VariableInstance {
   fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
     write!(
       f,
-      "VariableInstance{{{:#?}}} {:#?} ",
-      self.get_value_as_string(StringFormat::Default),
-      self.get_variable()
+      "VariableInstance{{tags: {:#?}\nvalue: {:#?}}} ",
+      self.get_variable().get_tags(),
+      self.get_value()
     )
   }
 }

@@ -10,7 +10,7 @@ lazy_static! {
   static ref TAG_HASHMAP: RwLock<HashMap<String, Arc<Tag>>> = RwLock::new(HashMap::new());
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Tag {
   number: u64,
   depth: u32,
@@ -44,7 +44,7 @@ impl Tag {
       .unwrap_or_else(|| {
         let name = String::from(name);
         let tag = Tag {
-          number: hashmap.len() as u64,
+          number: (hashmap.len() + 1) as u64,
           depth: name.split('.').count() as u32 - 1,
           name: name.clone(),
         };
@@ -61,5 +61,13 @@ impl Tag {
 
   pub fn get_depth(&self) -> u32 {
     self.depth
+  }
+}
+
+use std::fmt::Debug;
+
+impl Debug for Tag {
+  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    write!(f, "{}", self.name)
   }
 }

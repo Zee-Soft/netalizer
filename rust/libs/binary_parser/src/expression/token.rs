@@ -50,7 +50,7 @@ pub enum VariableType {
   Length,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum Token {
   Constant(Number),
   Operator {
@@ -67,5 +67,21 @@ pub enum Token {
     tag: std::sync::Arc<Tag>,
   },
   Tokens(Vec<Token>),
+  ShuntingYard(Vec<Token>),
 }
 
+use core::fmt::Debug;
+
+impl Debug for Token {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    match self {
+      Token::Constant(x) => write!(f, "{}", x),
+      Token::Operator { operator_type } => write!(f, "{:?}", operator_type),
+      Token::Function { function_type } => write!(f, "{:?}", function_type),
+      Token::Variable { tag, var_type } => write!(f, "{:?}:{:?}", tag, var_type),
+      Token::State { tag } => write!(f, "S({:?})", tag),
+      Token::Tokens(x) => write!(f, "T({:?})", x),
+      Token::ShuntingYard(x) => write!(f, "SY({:?})", x),
+    }
+  }
+}

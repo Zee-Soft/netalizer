@@ -1,7 +1,6 @@
 use std::sync::{Arc, RwLock};
 
 use crate::expression::Number;
-use crate::tags::Tag;
 
 use crate::traits::State;
 use crate::traits::{Endianess, StringFormat, Variable, VariableInstance};
@@ -25,8 +24,6 @@ impl Instance {
     }
   }
 }
-
-const CONST_VEV: Vec<Arc<dyn VariableInstance>> = vec![];
 
 impl VariableInstance for Instance {
   fn get_variable(&self) -> Arc<dyn Variable> {
@@ -70,13 +67,5 @@ impl VariableInstance for Instance {
 
   fn get_value_as_string(&self, _format: StringFormat) -> Option<String> {
     self.variable.get_value_as_string(self)
-  }
-
-  fn get_child(&self, _tag: &Arc<Tag>) -> Option<Arc<dyn VariableInstance>> {
-    None
-  }
-
-  fn get_children(&self) -> Vec<Arc<dyn VariableInstance>> {
-    CONST_VEV
   }
 }

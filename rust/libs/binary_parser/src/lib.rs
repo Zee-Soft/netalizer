@@ -3,19 +3,21 @@ mod expression;
 mod hooks;
 mod instance;
 mod parser;
+mod raw_variable;
 mod schemas;
 mod tags;
 mod traits;
-mod variables;
 
 pub use buffer::Buffer;
 pub use expression::Expression;
 pub use expression::FunctionType;
+pub use expression::Number;
 pub use expression::OperatorType;
 pub use expression::Token;
 pub use expression::VariableType;
 pub use hooks::Hook;
 pub use parser::Parser;
+pub use schemas::LoopState;
 pub use schemas::NextSegment;
 pub use schemas::StaticSchema;
 pub use schemas::StaticSchemaBuilder;
@@ -24,21 +26,19 @@ pub use tags::Tag;
 pub use traits::Endianess;
 pub use traits::Variable;
 pub use traits::VariableInstance;
-pub use variables::Group;
-pub use variables::Numeric;
-pub use variables::RawVariable;
-pub use variables::StateEncoded;
 
 #[cfg(test)]
 mod tests {
   use std::sync::Arc;
+
+  use raw_variable::RawVariable;
+  use schemas::statics_schema::StaticSchemaBuilder;
 
   use self::tags::Tag;
 
   use super::parser::Parser;
   use super::traits::Variable;
   //use super::variables::Numeric;
-  use super::variables::RawVariable;
   use super::*;
 
   fn one_signal_test(
@@ -56,10 +56,11 @@ mod tests {
       Arc::new(Expression::new(vec![Token::Constant(length as f64)])),
     ))];
 
-    let schema_build = variables.into_iter().fold(
-      schemas::StaticSchemaBuilder::new(),
-      |schema_build, variable| schema_build.add_variable(variable, true),
-    );
+    let schema_build = variables
+      .into_iter()
+      .fold(StaticSchemaBuilder::new(), |schema_build, variable| {
+        schema_build.add_variable(variable, true)
+      });
 
     let schema = Arc::new(schema_build.build());
     let expression = Arc::new(Expression::new(vec![Token::Constant(1.0)]));
@@ -76,7 +77,7 @@ mod tests {
 
       let (result, data) = ret.unwrap();
 
-      let instance = match parser.parse_message(Arc::new(Buffer::new(Arc::new(data)))) {
+      let state = match parser.parse_message(Arc::new(Buffer::new(Arc::new(data)))) {
         Some(x) => x,
         None => {
           assert!(should_fail);
@@ -86,7 +87,7 @@ mod tests {
 
       assert!(!should_fail);
 
-      for inst in instance {
+      for inst in state.read().unwrap().get_variable_instances() {
         assert_eq!(inst.get_value(), Some(result));
       }
       i += 1;

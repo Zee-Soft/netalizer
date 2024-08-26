@@ -10,16 +10,10 @@ use crate::traits::VariableInstance;
 
 use anyhow::Result;
 
-pub trait Schema: Send + Sync {
+pub trait Schema: Send + Sync + Debug {
   fn parse(&self, state: &Arc<RwLock<dyn State>>) -> Result<()>;
 
   fn get_instance(&self, state: &Arc<RwLock<dyn State>>) -> Arc<RwLock<dyn SchemaInstance>>;
-}
-
-impl Debug for dyn Schema {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    write!(f, "Schema {{}}  ",)
-  }
 }
 
 pub trait SchemaInstance: Send + Sync {
@@ -36,4 +30,15 @@ pub trait SchemaInstance: Send + Sync {
   fn get_variable_instances(&self) -> Vec<Arc<dyn VariableInstance>>;
 
   fn get_variables(&self) -> Arc<Vec<Arc<dyn Variable>>>;
+}
+
+impl Debug for dyn SchemaInstance {
+  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    write!(
+      f,
+      "SchemaInstance {{{:#?} Length: {:#?}}}  ",
+      self.get_variable_instances(),
+      self.get_length()
+    )
+  }
 }

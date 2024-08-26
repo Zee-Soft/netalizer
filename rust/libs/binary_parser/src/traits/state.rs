@@ -22,7 +22,15 @@ pub trait State: Sync + Send {
   fn get_state_value(&self, tag: &Arc<Tag>) -> Option<Number>;
   fn set_state_value(&mut self, tag: &Arc<Tag>, value: Number);
   fn get_value_range(&self, bit_start: u64, bit_end: u64, big_endian: bool) -> Option<u64>;
+
   fn add_schema_instance(&mut self, inst: Arc<RwLock<dyn SchemaInstance>>);
+  fn get_schema_instances(&self) -> Vec<Arc<RwLock<dyn SchemaInstance>>>;
+  fn get_schema_instances_within_range(
+    &self,
+    bit_start: u64,
+    bit_end: u64,
+  ) -> Vec<Arc<RwLock<dyn SchemaInstance>>>;
+
   fn get_variable_instance(&self, tag: &Arc<Tag>) -> Option<Arc<dyn VariableInstance>>;
   fn get_variable_instance_within_range(
     &self,
@@ -42,6 +50,6 @@ use core::fmt::Debug;
 
 impl Debug for dyn State {
   fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    write!(f, "State{{{:#?}}} ", self.get_variable_instances(),)
+    write!(f, "State{{{:#?}}} ", self.get_schema_instances(),)
   }
 }

@@ -1,18 +1,31 @@
+mod segment_builder;
+
 use std::{collections::HashMap, sync::Arc};
 
 use crate::{
   expression_parser::{gen_expression, gen_expression_option},
-  serde_decoding::{Decoding, DecodingSchema, ExpressionValue, Field, ProtocolFile, Variable},
+  serde_decoding::{
+    Decoding, DecodingSchema, ExpressionValue, Field, Group, ProtocolFile, Variable,
+  },
   variable_selector::{get_full_path_tag, get_full_path_tag_from_name_as_string, get_variable},
+  variables::RawEditableVariable,
 };
-use binary_parser::{Endianess, Expression, NextSegment, RawVariable, StaticSchemaBuilder, Tag};
+use binary_parser::{Endianess, Expression, Tag};
+use binary_parser::{NextSegment, Number};
+use segment_builder::{
+  build_segment_to_next_segment, get_length_of_schema, BuildNextSegment, SchemaVar,
+};
 
 pub fn gen_schema_from_protocol(
   protocol: ProtocolFile,
   states: &HashMap<String, u64>,
 ) -> Option<Arc<NextSegment>> {
   if let Decoding::Inline(decoding) = protocol.decoding.unwrap_or(Decoding::Name("".to_string())) {
-    get_segment_recur_single(decoding, &None, states, &"".to_string())
+    if let Some(next_segment) = get_segment_recur_single(decoding, &None, states, &"".to_string()) {
+      Some(build_segment_to_next_segment(&next_segment))
+    } else {
+      None
+    }
   } else {
     None
   }
@@ -20,15 +33,15 @@ pub fn gen_schema_from_protocol(
 
 pub fn get_segment_recur_single(
   decoding: Arc<DecodingSchema>,
-  next_segment: &Option<Arc<NextSegment>>,
+  next_segment: &Option<Arc<BuildNextSegment>>,
   states: &HashMap<String, u64>,
   tag_path: &String,
-) -> Option<Arc<NextSegment>> {
+) -> Option<Arc<BuildNextSegment>> {
   match decoding.as_ref() {
     DecodingSchema::Field(field) => match field {
       Field::Group(group) => {
         // create a group end segment to be used as the end of the group
-        let end_group_rc = Arc::new(NextSegment::GroupEnd {
+        let end_group_rc = Arc::new(BuildNextSegment::GroupEnd {
           next_segment: next_segment.clone(),
         });
 
@@ -44,48 +57,39 @@ pub fn get_segment_recur_single(
 
         if Arc::ptr_eq(&group_field_segments, &end_group_rc.clone()) {
           // if the group has no fields then we can simply return the next segment
-          return next_segment.clone();
+          return Some(Arc::new(BuildNextSegment::Schema {
+            schema: vec![SchemaVar::new(
+              get_group_variable(group, &tag, tag_path, states, &0.0),
+              false,
+            )],
+            next_segment: next_segment.clone(),
+          }));
         }
-
-        let group_var = Arc::new(RawVariable::new(
-          Arc::new(group.aliases.as_ref().map_or(vec![], |x| {
-            x.iter().map(|x| get_full_path_tag(x, tag_path)).collect()
-          })),
-          Tag::get_tag(&tag),
-          Endianess::BigEndian,
-          Arc::new(gen_expression(
-            &group.start.as_ref().unwrap_or(&ExpressionValue::Integer(0)),
-            &states,
-            tag.as_str(),
-          )),
-          Arc::new(gen_expression(
-            &ExpressionValue::Integer(0),
-            &states,
-            tag.as_str(),
-          )),
-        ));
 
         // check if the children are dynamic size by simply seeing if we have multiple next segments
         // if we only have one segment then simply add the group variable to the schema and continue
         // we do this for performance reasons
-        if let NextSegment::Schema {
+        if let BuildNextSegment::Schema {
           schema,
           next_segment,
         } = group_field_segments.as_ref()
         {
-          if Arc::ptr_eq(
-            &next_segment.clone().unwrap_or(end_group_rc.clone()),
-            &end_group_rc.clone(),
-          ) {
-            return Some(Arc::new(NextSegment::Schema {
-              schema: StaticSchemaBuilder::from_next_segment_add_variable(schema, group_var),
+          let schema_length = get_length_of_schema(schema);
+          if let Expression::Constant(length) = schema_length {
+            let mut schema = schema.to_vec();
+            schema.push(SchemaVar::new(
+              get_group_variable(group, &tag, tag_path, states, &length),
+              false,
+            ));
+            return Some(Arc::new(BuildNextSegment::Schema {
+              schema: schema,
               next_segment: next_segment.clone(),
             }));
           }
         }
 
-        let start_group = Arc::new(NextSegment::GroupStart {
-          group: group_var,
+        let start_group = Arc::new(BuildNextSegment::GroupStart {
+          group: get_group_variable(group, &tag, tag_path, states, &0.0),
           next_segment: group_field_segments,
         });
         Some(start_group)
@@ -100,7 +104,7 @@ pub fn get_segment_recur_single(
               get_segment_recur_single(ex.decoding.clone(), next_segment, states, tag_path);
 
             match decoding {
-              Some(true_next_segment) => Some(Arc::new(NextSegment::If {
+              Some(true_next_segment) => Some(Arc::new(BuildNextSegment::If {
                 expression: Arc::new(gen_expression(&ex.expression, &states, tag_path)),
                 if_true_segment: true_next_segment,
                 if_false_segment: next_segment.clone(),
@@ -112,7 +116,7 @@ pub fn get_segment_recur_single(
       Field::Hook(hook) => {
         let tag = get_full_path_tag_from_name_as_string(&hook.tag, &hook.name, tag_path);
 
-        Some(Arc::new(NextSegment::Hook {
+        Some(Arc::new(BuildNextSegment::Hook {
           hook: hook.tag.as_ref().map_or_else(
             || {
               hook
@@ -122,7 +126,7 @@ pub fn get_segment_recur_single(
             },
             |x| get_full_path_tag(x, tag_path),
           ),
-          variable: Arc::new(RawVariable::new(
+          variable: Arc::new(RawEditableVariable::new(
             Arc::new(hook.aliases.as_ref().map_or(vec![], |x| {
               x.iter().map(|x| get_full_path_tag(x, tag_path)).collect()
             })),
@@ -135,7 +139,7 @@ pub fn get_segment_recur_single(
         }))
       }
       Field::Switch(switch) => {
-        let mut cases: std::collections::HashMap<i64, Option<Arc<NextSegment>>> =
+        let mut cases: std::collections::HashMap<i64, Option<Arc<BuildNextSegment>>> =
           std::collections::HashMap::new();
 
         switch.cases.iter().for_each(|(key, val)| {
@@ -144,7 +148,7 @@ pub fn get_segment_recur_single(
             get_segment_recur_single(val.clone(), next_segment, states, tag_path),
           );
         });
-        Some(Arc::new(NextSegment::Switch {
+        Some(Arc::new(BuildNextSegment::Switch {
           expression: Arc::new(gen_expression(&switch.expression, states, &tag_path)),
           cases: cases,
           default: next_segment.clone(),
@@ -152,15 +156,15 @@ pub fn get_segment_recur_single(
       }
     },
     DecodingSchema::Variable(variable) => {
-      let schema = StaticSchemaBuilder::new();
+      let schema = Vec::new();
       let (new_next_segment, schema) =
         gen_variable(variable, schema, &next_segment, states, tag_path);
 
       if let Some(n) = next_segment {
         if let Some(m) = new_next_segment {
           if Arc::ptr_eq(&m, &n) {
-            Some(Arc::new(NextSegment::Schema {
-              schema: schema.build(),
+            Some(Arc::new(BuildNextSegment::Schema {
+              schema: schema,
               next_segment: next_segment.clone(),
             }))
           } else {
@@ -178,22 +182,22 @@ pub fn get_segment_recur_single(
 
 pub fn get_segment_recur_multi(
   decodings: &Vec<Arc<DecodingSchema>>,
-  next_segment: &Option<Arc<NextSegment>>,
+  next_segment: &Option<Arc<BuildNextSegment>>,
   states: &HashMap<String, u64>,
   tag_path: &String,
-) -> Option<Arc<NextSegment>> {
+) -> Option<Arc<BuildNextSegment>> {
   let mut next_segment = next_segment.clone();
-  let mut schema = StaticSchemaBuilder::new();
+  let mut schema = Vec::new();
 
   for decoding in decodings.iter().rev() {
     next_segment = match decoding.as_ref() {
       DecodingSchema::Field(_) => {
-        if schema.get_number_of_variables() > 0 {
-          next_segment = Some(Arc::new(NextSegment::Schema {
-            schema: schema.build(),
+        if schema.len() > 0 {
+          next_segment = Some(Arc::new(BuildNextSegment::Schema {
+            schema: schema,
             next_segment,
           }));
-          schema = StaticSchemaBuilder::new();
+          schema = Vec::new();
         }
         get_segment_recur_single(decoding.clone(), &next_segment, states, tag_path)
       }
@@ -205,9 +209,9 @@ pub fn get_segment_recur_multi(
     }
   }
 
-  if schema.get_number_of_variables() > 0 {
-    Some(Arc::new(NextSegment::Schema {
-      schema: schema.build(),
+  if schema.len() > 0 {
+    Some(Arc::new(BuildNextSegment::Schema {
+      schema: schema,
       next_segment,
     }))
   } else {
@@ -215,13 +219,38 @@ pub fn get_segment_recur_multi(
   }
 }
 
+fn get_group_variable(
+  group: &Group,
+  tag: &str,
+  tag_path: &str,
+  states: &HashMap<String, u64>,
+  length: &Number,
+) -> Arc<RawEditableVariable> {
+  Arc::new(RawEditableVariable::new(
+    Arc::new(group.aliases.as_ref().map_or(vec![], |x| {
+      x.iter().map(|x| get_full_path_tag(x, tag_path)).collect()
+    })),
+    Tag::get_tag(&tag),
+    Endianess::BigEndian,
+    Arc::new(gen_expression(
+      &group.start.as_ref().unwrap_or(&ExpressionValue::Integer(0)),
+      &states,
+      tag,
+    )),
+    Arc::new(
+      gen_expression(&ExpressionValue::Integer(0), &states, tag)
+        .add(&Expression::Constant(length.clone())),
+    ),
+  ))
+}
+
 fn gen_variable(
   variable: &Variable,
-  schema: StaticSchemaBuilder,
-  next_segment: &Option<Arc<NextSegment>>,
+  schema: Vec<SchemaVar>,
+  next_segment: &Option<Arc<BuildNextSegment>>,
   states: &HashMap<String, u64>,
   tag_path: &String,
-) -> (Option<Arc<NextSegment>>, StaticSchemaBuilder) {
+) -> (Option<Arc<BuildNextSegment>>, Vec<SchemaVar>) {
   let mut next_segment = next_segment.clone();
   let mut schema = schema;
 
@@ -232,53 +261,63 @@ fn gen_variable(
   // if variable.length.
 
   let next_segment = if let Expression::Variable(_) = start.as_ref() {
-    if schema.get_number_of_variables() > 0 {
-      next_segment = Some(Arc::new(NextSegment::Schema {
-        schema: schema.build(),
+    if schema.len() > 0 {
+      next_segment = Some(Arc::new(BuildNextSegment::Schema {
+        schema: schema,
         next_segment,
       }));
-      schema = StaticSchemaBuilder::new();
+      schema = Vec::new();
     }
 
-    Some(Arc::new(NextSegment::Schema {
-      schema: StaticSchemaBuilder::new()
-        .add_variable(get_variable(variable, &states, tag_path), false)
-        .build(),
+    Some(Arc::new(BuildNextSegment::Schema {
+      schema: vec![SchemaVar::new(
+        get_variable(variable, &states, tag_path),
+        false,
+      )],
       next_segment: next_segment.clone(),
     }))
   } else if let Expression::Variable(_) = length.as_ref() {
-    if schema.get_number_of_variables() > 0 {
-      next_segment = Some(Arc::new(NextSegment::Schema {
-        schema: schema.build(),
+    if schema.len() > 0 {
+      next_segment = Some(Arc::new(BuildNextSegment::Schema {
+        schema: schema,
         next_segment,
       }));
-      schema =
-        StaticSchemaBuilder::new().add_variable(get_variable(variable, &states, tag_path), true);
+      schema = vec![SchemaVar::new(
+        get_variable(variable, &states, tag_path),
+        true,
+      )];
     } else {
-      schema = schema.add_variable(get_variable(variable, &states, tag_path), true);
+      schema.push(SchemaVar::new(
+        get_variable(variable, &states, tag_path),
+        true,
+      ));
     }
     next_segment
   } else if let Expression::Variable(_) = enabled.as_ref() {
-    if schema.get_number_of_variables() > 0 {
-      next_segment = Some(Arc::new(NextSegment::Schema {
-        schema: schema.build(),
+    if schema.len() > 0 {
+      next_segment = Some(Arc::new(BuildNextSegment::Schema {
+        schema: schema,
         next_segment,
       }));
-      schema = StaticSchemaBuilder::new();
+      schema = Vec::new();
     }
 
-    Some(Arc::new(NextSegment::If {
+    Some(Arc::new(BuildNextSegment::If {
       expression: enabled.clone(),
-      if_true_segment: Arc::new(NextSegment::Schema {
-        schema: StaticSchemaBuilder::new()
-          .add_variable(get_variable(variable, &states, tag_path), true)
-          .build(),
+      if_true_segment: Arc::new(BuildNextSegment::Schema {
+        schema: vec![SchemaVar::new(
+          get_variable(variable, &states, tag_path),
+          true,
+        )],
         next_segment: next_segment.clone(),
       }),
       if_false_segment: next_segment.clone(),
     }))
   } else {
-    schema = schema.add_variable(get_variable(variable, &states, tag_path), true);
+    schema.push(SchemaVar::new(
+      get_variable(variable, &states, tag_path),
+      true,
+    ));
     next_segment
   };
 

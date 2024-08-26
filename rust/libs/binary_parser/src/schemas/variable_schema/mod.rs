@@ -15,7 +15,7 @@ use crate::Variable;
 
 use anyhow::{Error, Result};
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct LoopState {
   key: std::sync::Arc<Tag>,
   initial: Arc<Expression>,
@@ -61,25 +61,14 @@ pub enum NextSegment {
 #[derive(Debug)]
 pub struct VariableSchema {
   starting_group: Arc<NextSegment>,
-  schema_group_variable: Arc<dyn Variable>,
 }
 
 impl VariableSchema {
   pub fn new(starting_group: Arc<NextSegment>) -> Result<VariableSchema> {
-    if let NextSegment::GroupStart { group, .. } = starting_group.clone().as_ref() {
-      Ok(VariableSchema {
-        starting_group,
-        schema_group_variable: group.clone(),
-      })
-    } else if let NextSegment::Schema { schema, .. } = starting_group.clone().as_ref() {
-      Ok(VariableSchema {
-        starting_group,
-        schema_group_variable: schema
-          .get_variables()
-          .last()
-          .ok_or(Error::msg("No variables"))?
-          .clone(),
-      })
+    if let NextSegment::GroupStart { .. } = starting_group.clone().as_ref() {
+      Ok(VariableSchema { starting_group })
+    } else if let NextSegment::Schema { .. } = starting_group.clone().as_ref() {
+      Ok(VariableSchema { starting_group })
     } else {
       Err(Error::msg("VariableSchema must start with a group"))
     }
@@ -208,7 +197,7 @@ fn process_schema(
 
 impl Schema for VariableSchema {
   fn parse(&self, state: &Arc<RwLock<dyn State>>) -> Result<()> {
-    let state = VariableSchemaInstance::new(state, &self.schema_group_variable);
+    let state = VariableSchemaInstance::new(state);
     process_schema(&self.starting_group, &state)
   }
 
@@ -216,6 +205,6 @@ impl Schema for VariableSchema {
     &self,
     state: &Arc<RwLock<dyn State>>,
   ) -> Arc<RwLock<dyn crate::traits::SchemaInstance>> {
-    VariableSchemaInstance::new(state, &self.schema_group_variable)
+    VariableSchemaInstance::new(state)
   }
 }
