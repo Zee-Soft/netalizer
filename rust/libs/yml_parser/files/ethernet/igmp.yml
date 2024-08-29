@@ -56,7 +56,9 @@ variables:
         tag: nos
         length: 16
       - name: SourceAddrss
-        loop: ^.nos
+        recursion:
+          type: count
+          expression: ^.nos
         extend: IPV4Address
   ReportMessage:
     fields:
@@ -70,7 +72,9 @@ variables:
         tag: nogr
         length: 16
       - name: Group Record
-        loop: ^.nogr
+        recursion:
+          type: count
+          expression: ^.nogr
         extend: GroupRecord
   GroupRecord:
     fields:
@@ -86,7 +90,9 @@ variables:
         length: 32
       - name: Source Address
         extend: IPV4Address
-        loop: ^.nos
+        recursion:
+          type: count
+          expression: ^.nos
       - name: Auxiliary Data
         length: ^.adl * 32
   Request:

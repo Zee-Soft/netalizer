@@ -31,7 +31,9 @@ decoding:
       tag: entries_len
       length: 32
     - extend: Entries
-      loop: ^.entries_len / 16
+      recursion:
+        type: for
+        expression: ^.entries_len / 16
     - name: Length of Options Array
       tag: options_len
       length: 32

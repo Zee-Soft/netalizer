@@ -37,7 +37,7 @@ where
 
   for token in tokens {
     match token {
-      Token::Operator { operator_type } => {
+      Token::Operator(operator_type) => {
         let rhs = stack.pop();
         let lhs = stack.pop();
         match operator_type {
@@ -72,7 +72,7 @@ where
           OperatorType::Comma => {}
         }
       }
-      Token::Function { function_type } => match function_type {
+      Token::Function(function_type) => match function_type {
         FunctionType::Max => {
           let val1 = stack.pop();
           let val2 = stack.pop();
@@ -127,12 +127,8 @@ mod tests {
           Token::Constant(4.0),
           Token::Constant(4.0),
           Token::Constant(4.0),
-          Token::Operator {
-            operator_type: OperatorType::Multiply
-          },
-          Token::Operator {
-            operator_type: OperatorType::Subtract
-          },
+          Token::Operator(OperatorType::Multiply),
+          Token::Operator(OperatorType::Subtract),
         ],
         |_, _| Some(1.0),
         |_| Some(1.0)
@@ -163,9 +159,7 @@ mod tests {
         &vec![
           Token::Constant(64.0),
           Token::Constant(64.0),
-          Token::Operator {
-            operator_type: OperatorType::Add
-          }
+          Token::Operator(OperatorType::Add),
         ],
         |_, _| Some(1.0),
         |_| Some(1.0)
@@ -185,20 +179,12 @@ mod tests {
       Token::Constant(1.0),
       Token::Constant(26.0),
       Token::Constant(0.0),
-      Token::Operator {
-        operator_type: OperatorType::Subtract,
-      },
+      Token::Operator(OperatorType::Subtract),
       Token::Constant(8.0),
-      Token::Function {
-        function_type: FunctionType::Max,
-      },
-      Token::Operator {
-        operator_type: OperatorType::Add,
-      },
+      Token::Function(FunctionType::Max),
+      Token::Operator(OperatorType::Add),
       Token::Constant(128.0),
-      Token::Function {
-        function_type: FunctionType::Max,
-      },
+      Token::Function(FunctionType::Max),
     ];
     let val = reverse_polish_solver(&tokens, |_, _| Some(1360.0), |_| Some(1.0));
     assert_eq!(val, Some(128.0));

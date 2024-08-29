@@ -13,7 +13,9 @@ variables:
       - name: Protocol Version
         length: 8
       - name: Messages
-        while: .attributetype != 0
+        recursion:
+          type: while
+          expression: .attributetype != 0
         extend: MRPDU_Messagess
       - name: End Mark
         length: 16
@@ -32,7 +34,9 @@ variables:
       - name: Vector Attribute
         tag: vectorattribute
         extend: MRPDU_VectorAttribute
-        while: .vectorheader != 0
+        recursion:
+          type: while
+          expression: .vectorheader != 0
       - name: End Mark
         length: 16
   MRPDU_VectorAttribute:
@@ -45,14 +49,20 @@ variables:
         extend: ${{MRPDU_FirstValue_Field}}
       - name: threepack
         enable: ^.vectorheader.numofvalues != 0
-        loop: ( ( ^.vectorheader.numofvalues + 2 ) / 3 ) - 1
+        recursion:
+          type: count
+          expression: ( ( ^.vectorheader.numofvalues + 2 ) / 3 ) - 1
+
         extend: MRPDU_ThreePack
       - name: threepack_confitional
         enable: ^.vectorheader.numofvalues != 0
         extend: MRPDU_ThreePack_Conditional
       - name: fourpack
         enable: ${{MRPDU_FourPack_Enabled}}
-        loop: ^.vectorheader.numofvalues
+        recursion:
+          type: count
+          expression: ^.vectorheader.numofvalues
+
         extend: MRPDU_FourPack
       - tag: padding
         enable: ${{MRPDU_FourPack_Enabled}} && ^.vectorheader.numofvalues % 4 != 0

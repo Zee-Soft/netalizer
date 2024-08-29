@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use binary_parser::{Expression, LoopState, NextSegment, Number, StaticSchemaBuilder, Tag};
 
@@ -31,43 +31,44 @@ pub fn get_length_of_schema(vars: &SchemaVarList) -> Expression {
   })
 }
 
+#[derive(Clone)]
 pub enum BuildNextSegment {
   If {
     expression: Arc<Expression>,
-    if_true_segment: Arc<BuildNextSegment>,
-    if_false_segment: Option<Arc<BuildNextSegment>>,
+    if_true_segment: Arc<RwLock<BuildNextSegment>>,
+    if_false_segment: Option<Arc<RwLock<BuildNextSegment>>>,
   },
   Switch {
     expression: Arc<Expression>,
-    cases: std::collections::HashMap<i64, Option<Arc<BuildNextSegment>>>,
-    default: Option<Arc<BuildNextSegment>>,
+    cases: std::collections::HashMap<i64, Option<Arc<RwLock<BuildNextSegment>>>>,
+    default: Option<Arc<RwLock<BuildNextSegment>>>,
   },
   Loop {
     condition: Arc<Expression>,
-    if_continue_segment: Arc<BuildNextSegment>,
-    if_break_segment: Option<Arc<BuildNextSegment>>,
+    if_continue_segment: Arc<RwLock<BuildNextSegment>>,
+    if_break_segment: Option<Arc<RwLock<BuildNextSegment>>>,
     loop_states: Vec<LoopState>,
   },
   Hook {
     hook: std::sync::Arc<Tag>,
     variable: Arc<dyn EditableVariable>,
-    next_segment: Option<Arc<BuildNextSegment>>,
+    next_segment: Option<Arc<RwLock<BuildNextSegment>>>,
   },
   Schema {
     schema: Vec<SchemaVar>,
-    next_segment: Option<Arc<BuildNextSegment>>,
+    next_segment: Option<Arc<RwLock<BuildNextSegment>>>,
   },
   GroupStart {
     group: Arc<dyn EditableVariable>,
-    next_segment: Arc<BuildNextSegment>,
+    next_segment: Arc<RwLock<BuildNextSegment>>,
   },
   GroupEnd {
-    next_segment: Option<Arc<BuildNextSegment>>,
+    next_segment: Option<Arc<RwLock<BuildNextSegment>>>,
   },
 }
 
-pub fn build_segment_to_next_segment(schema: &Arc<BuildNextSegment>) -> Arc<NextSegment> {
-  Arc::new(match schema.as_ref() {
+pub fn build_segment_to_next_segment(schema: &Arc<RwLock<BuildNextSegment>>) -> Arc<NextSegment> {
+  Arc::new(match &*schema.read().unwrap() {
     BuildNextSegment::If {
       expression,
       if_true_segment,
@@ -118,7 +119,7 @@ pub fn build_segment_to_next_segment(schema: &Arc<BuildNextSegment>) -> Arc<Next
       loop_states,
     } => NextSegment::Loop {
       condition: condition.clone(),
-      if_continue_segment: build_segment_to_next_segment(if_continue_segment),
+      if_continue_segment: build_segment_to_next_segment(&if_continue_segment),
       if_break_segment: if_break_segment
         .as_ref()
         .map(|f| build_segment_to_next_segment(&f.clone())),

@@ -105,72 +105,28 @@ fn rec_expression(
 
 fn token_from_str(value: &str, states: &HashMap<String, u64>, variable_tag: &str) -> Token {
   match value {
-    "+" => Token::Operator {
-      operator_type: OperatorType::Add,
-    },
-    "-" => Token::Operator {
-      operator_type: OperatorType::Subtract,
-    },
-    "*" => Token::Operator {
-      operator_type: OperatorType::Multiply,
-    },
-    "/" => Token::Operator {
-      operator_type: OperatorType::Divide,
-    },
-    "**" => Token::Operator {
-      operator_type: OperatorType::Power,
-    },
-    "==" => Token::Operator {
-      operator_type: OperatorType::Equal,
-    },
-    "!=" => Token::Operator {
-      operator_type: OperatorType::NotEqual,
-    },
-    ">" => Token::Operator {
-      operator_type: OperatorType::GreaterThen,
-    },
-    ">=" => Token::Operator {
-      operator_type: OperatorType::GreaterThenEqualTo,
-    },
-    "<" => Token::Operator {
-      operator_type: OperatorType::LessThen,
-    },
-    "<=" => Token::Operator {
-      operator_type: OperatorType::LessThenEqualTo,
-    },
-    "&&" => Token::Operator {
-      operator_type: OperatorType::And,
-    },
-    "!" => Token::Operator {
-      operator_type: OperatorType::Not,
-    },
-    "||" => Token::Operator {
-      operator_type: OperatorType::Or,
-    },
-    "&" => Token::Operator {
-      operator_type: OperatorType::BitwiseAnd,
-    },
-    "|" => Token::Operator {
-      operator_type: OperatorType::BitwiseOr,
-    },
-    "^" => Token::Operator {
-      operator_type: OperatorType::BitwiseXor,
-    },
-    "<<" => Token::Operator {
-      operator_type: OperatorType::BitShiftLeft,
-    },
-    ">>" => Token::Operator {
-      operator_type: OperatorType::BitShiftRight,
-    },
-    "," => Token::Operator {
-      operator_type: OperatorType::Comma,
-    },
-    "max" => Token::Function {
-      function_type: FunctionType::Max,
-    },
-    "min" => Token::Function {
-      function_type: FunctionType::Min,
-    },
+    "+" => Token::Operator(OperatorType::Add),
+    "-" => Token::Operator(OperatorType::Subtract),
+    "*" => Token::Operator(OperatorType::Multiply),
+    "/" => Token::Operator(OperatorType::Divide),
+    "**" => Token::Operator(OperatorType::Power),
+    "==" => Token::Operator(OperatorType::Equal),
+    "!=" => Token::Operator(OperatorType::NotEqual),
+    ">" => Token::Operator(OperatorType::GreaterThen),
+    ">=" => Token::Operator(OperatorType::GreaterThenEqualTo),
+    "<" => Token::Operator(OperatorType::LessThen),
+    "<=" => Token::Operator(OperatorType::LessThenEqualTo),
+    "&&" => Token::Operator(OperatorType::And),
+    "!" => Token::Operator(OperatorType::Not),
+    "||" => Token::Operator(OperatorType::Or),
+    "&" => Token::Operator(OperatorType::BitwiseAnd),
+    "|" => Token::Operator(OperatorType::BitwiseOr),
+    "^" => Token::Operator(OperatorType::BitwiseXor),
+    "<<" => Token::Operator(OperatorType::BitShiftLeft),
+    ">>" => Token::Operator(OperatorType::BitShiftRight),
+    "," => Token::Operator(OperatorType::Comma),
+    "max" => Token::Function(FunctionType::Max),
+    "min" => Token::Function(FunctionType::Min),
     _ => {
       let number = Regex::new(r"^-?\d+(\.\d+)?").unwrap();
       if number.is_match(value) {

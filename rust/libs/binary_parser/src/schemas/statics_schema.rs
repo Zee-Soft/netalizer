@@ -69,16 +69,12 @@ impl StaticSchemaBuilder {
       let var = variables.first().unwrap();
       return Expression::new(vec![
         var.get_length().get_tokens(),
-        Token::Operator {
-          operator_type: OperatorType::Add,
-        },
+        Token::Operator(OperatorType::Add),
         var.get_start().get_tokens(),
       ]);
     } else if variables.len() == 2 {
       return Expression::new(vec![
-        Token::Function {
-          function_type: FunctionType::Max,
-        },
+        Token::Function(FunctionType::Max),
         Token::Tokens(vec![
           Self::calculate_length_expression_rec(&variables[0..1]).get_tokens(),
           Self::calculate_length_expression_rec(&variables[1..2]).get_tokens(),
@@ -87,9 +83,7 @@ impl StaticSchemaBuilder {
     } else {
       let half = variables.len() / 2;
       return Expression::new(vec![
-        Token::Function {
-          function_type: FunctionType::Max,
-        },
+        Token::Function(FunctionType::Max),
         Token::Tokens(vec![
           Self::calculate_length_expression_rec(&variables[..half]).get_tokens(),
           Self::calculate_length_expression_rec(&variables[half..]).get_tokens(),

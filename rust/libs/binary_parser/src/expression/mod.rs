@@ -60,37 +60,20 @@ impl Expression {
   }
 
   pub fn concat(self, operator_type: OperatorType, expression: &Self) -> Self {
-    match self {
-      Expression::Variable(mut x) => match expression {
-        Expression::Variable(y) => {
-          x.push(Token::Operator { operator_type });
-          x.extend(y.clone());
-          Expression::Variable(x)
-        }
-        Expression::Constant(y) => {
-          x.extend([
-            Token::Operator { operator_type },
-            Token::Constant(y.clone()),
-          ]);
-          Expression::Variable(x)
-        }
-      },
-      Expression::Constant(x) => match expression {
-        Expression::Variable(y) => {
-          let mut data = vec![
-            Token::Constant(x.clone()),
-            Token::Operator { operator_type },
-          ];
-          data.extend(y.clone());
-          Expression::Variable(data)
-        }
-        Expression::Constant(y) => Expression::Constant(x + y),
-      },
-    }
+    let ex = vec![
+      self.get_tokens(),
+      Token::Operator(operator_type),
+      expression.get_tokens(),
+    ];
+    Expression::new(ex)
   }
 
   pub fn add(self, expression: &Expression) -> Self {
     self.concat(OperatorType::Add, expression)
+  }
+
+  pub fn or(self, expression: &Expression) -> Self {
+    self.concat(OperatorType::Or, expression)
   }
 
   pub fn subtract(self, expression: &Expression) -> Self {

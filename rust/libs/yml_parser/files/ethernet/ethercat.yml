@@ -161,7 +161,9 @@ variables:
         length: 16
       - name: Network Variable
         extend: NetworkVar
-        loop: ^.cntnv
+        recursion:
+          type: count
+          expression: ^.cntnv
   NetworkVar:
     fields:
       - name: Index

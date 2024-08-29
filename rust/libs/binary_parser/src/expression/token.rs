@@ -53,12 +53,8 @@ pub enum VariableType {
 #[derive(Clone, PartialEq)]
 pub enum Token {
   Constant(Number),
-  Operator {
-    operator_type: OperatorType,
-  },
-  Function {
-    function_type: FunctionType,
-  },
+  Operator(OperatorType),
+  Function(FunctionType),
   Variable {
     tag: std::sync::Arc<Tag>,
     var_type: VariableType,
@@ -76,8 +72,8 @@ impl Debug for Token {
   fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     match self {
       Token::Constant(x) => write!(f, "{}", x),
-      Token::Operator { operator_type } => write!(f, "{:?}", operator_type),
-      Token::Function { function_type } => write!(f, "{:?}", function_type),
+      Token::Operator(operator_type) => write!(f, "{:?}", operator_type),
+      Token::Function(function_type) => write!(f, "{:?}", function_type),
       Token::Variable { tag, var_type } => write!(f, "{:?}:{:?}", tag, var_type),
       Token::State { tag } => write!(f, "S({:?})", tag),
       Token::Tokens(x) => write!(f, "T({:?})", x),

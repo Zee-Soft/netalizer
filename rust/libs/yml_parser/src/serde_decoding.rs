@@ -60,10 +60,29 @@ pub enum ExpressionValue {
   Float(f64),
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LoopState {
+  pub key: Arc<String>,
+  pub initial: Arc<ExpressionValue>,
+  pub increment: Arc<ExpressionValue>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
 pub enum Loop {
-  DoWhile(ExpressionValue),
-  ForLoop(ExpressionValue),
+  While {
+    expression: ExpressionValue,
+  },
+  DoWhile {
+    expression: ExpressionValue,
+  },
+  For {
+    states: Vec<LoopState>,
+    expression: ExpressionValue,
+  },
+  Count {
+    expression: ExpressionValue,
+  },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

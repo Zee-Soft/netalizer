@@ -5,7 +5,7 @@ use super::Token;
 // https://en.wikipedia.org/wiki/Order_of_operations#Programming_languages
 fn get_operator_precedence(token: &Token) -> u32 {
   match token {
-    Token::Operator { operator_type } => match operator_type {
+    Token::Operator(operator_type) => match operator_type {
       OperatorType::Not => 2,
       OperatorType::Power => 2,
 
@@ -93,7 +93,7 @@ pub(super) fn shunting_yard_rec(tokens: Vec<Token>) -> Vec<Token> {
 
   for token in tokens {
     match token.clone() {
-      Token::Operator { operator_type } => {
+      Token::Operator(operator_type) => {
         'operatorLoop: loop {
           if let Some(prev_token) = operator_list.last() {
             let token_precedence = get_operator_precedence(&token);
@@ -152,13 +152,9 @@ mod tests {
   fn multiple_then_subtract_token() {
     let val = shunting_yard_rec(vec![
       Token::Constant(4.0),
-      Token::Operator {
-        operator_type: OperatorType::Subtract,
-      },
+      Token::Operator(OperatorType::Subtract),
       Token::Constant(4.0),
-      Token::Operator {
-        operator_type: OperatorType::Multiply,
-      },
+      Token::Operator(OperatorType::Multiply),
       Token::Constant(4.0),
     ]);
 
@@ -171,13 +167,9 @@ mod tests {
   fn multiple_then_and_token() {
     let val = shunting_yard_rec(vec![
       Token::Constant(4.0),
-      Token::Operator {
-        operator_type: OperatorType::And,
-      },
+      Token::Operator(OperatorType::And),
       Token::Constant(4.0),
-      Token::Operator {
-        operator_type: OperatorType::Multiply,
-      },
+      Token::Operator(OperatorType::Multiply),
       Token::Constant(4.0),
     ]);
 
@@ -189,9 +181,7 @@ mod tests {
   #[test]
   fn function_token() {
     let val = shunting_yard_rec(vec![
-      Token::Function {
-        function_type: FunctionType::Min,
-      },
+      Token::Function(FunctionType::Min),
       Token::Tokens(vec![Token::Constant(4.0), Token::Constant(2.0)]),
     ]);
 
@@ -204,9 +194,7 @@ mod tests {
   fn min_token() {
     let val = shunting_yard_rec(vec![
       Token::Constant(4.0),
-      Token::Function {
-        function_type: FunctionType::Min,
-      },
+      Token::Function(FunctionType::Min),
       Token::Constant(2.0),
     ]);
 

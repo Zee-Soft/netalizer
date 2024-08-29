@@ -17,9 +17,9 @@ use anyhow::{Error, Result};
 
 #[derive(Debug, Clone)]
 pub struct LoopState {
-  key: std::sync::Arc<Tag>,
-  initial: Arc<Expression>,
-  increment: Arc<Expression>,
+  pub key: Arc<Tag>,
+  pub initial: Arc<Expression>,
+  pub increment: Arc<Expression>,
 }
 
 #[derive(Debug)]
@@ -41,7 +41,7 @@ pub enum NextSegment {
     loop_states: Vec<LoopState>,
   },
   Hook {
-    hook: std::sync::Arc<Tag>,
+    hook: Arc<Tag>,
     variable: Arc<dyn Variable>,
     next_segment: Option<Arc<NextSegment>>,
   },
