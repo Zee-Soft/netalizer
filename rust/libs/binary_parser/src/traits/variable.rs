@@ -28,9 +28,14 @@ pub trait Variable: Send + Sync {
 
 impl Debug for dyn Variable {
   fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    // f.debug_struct("Variable")
+    // .field("Tags", &self.get_tags())
+    // .field("Start", &self.get_start())
+    // .field("Length", &self.get_length())
+    // .finish_non_exhaustive()
     write!(
       f,
-      "Variable{{ Tag: {:?}, Len: {:?}, Start: {:?} }}",
+      "Variable{{ Tag: {:?}, Len: {:?}, Start: {:?}, .. }}",
       self.get_tags(),
       self.get_length(),
       self.get_start()
@@ -69,11 +74,15 @@ pub trait VariableInstance: Send + Sync {
 
 impl Debug for dyn VariableInstance {
   fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    write!(
-      f,
-      "VariableInstance{{tags: {:#?}\nvalue: {:#?}}} ",
-      self.get_variable().get_tags(),
-      self.get_value()
-    )
+    let mut binding = f.debug_struct("VariableInstance");
+    let mut format = binding.field("Variable", &self.get_variable());
+
+    if let Some(value) = self.get_value() {
+      format.field("Value", &value);
+    } else {
+      format.field("Value", &(None as Option<Number>));
+    }
+
+    format.finish()
   }
 }

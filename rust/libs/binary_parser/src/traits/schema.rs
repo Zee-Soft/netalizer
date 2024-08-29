@@ -34,11 +34,9 @@ pub trait SchemaInstance: Send + Sync {
 
 impl Debug for dyn SchemaInstance {
   fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    write!(
-      f,
-      "SchemaInstance {{{:#?} Length: {:#?}}}  ",
-      self.get_variable_instances(),
-      self.get_length()
-    )
+    f.debug_struct("SchemaInstance")
+      .field("Instances", &self.get_variable_instances())
+      .field("Length", &self.get_length())
+      .finish()
   }
 }
