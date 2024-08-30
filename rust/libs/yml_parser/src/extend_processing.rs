@@ -1,26 +1,47 @@
-use std::collections::{HashMap, HashSet};
+use std::{
+  collections::{HashMap, HashSet},
+  sync::Arc,
+};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Error, Result};
+use protocol_to_hook::DecodingSchema;
 use serde_yaml::Value;
 
-use crate::serde_decoding::{Decoding, ProtocolFile};
+pub fn extend_processing(
+  mut schema: crate::serde_decoding::Protocol,
+) -> Result<protocol_to_hook::Protocol> {
+  let hooks: Vec<protocol_to_hook::HookLister> = if let Some(hooks) = schema.hooks.as_ref() {
+    hooks
+      .iter()
+      .map(|x| -> Result<protocol_to_hook::HookLister> {
+        Ok(protocol_to_hook::HookLister {
+          expression: x.expression.clone(),
+          location: x.location.clone(),
+          decoding: Arc::new(proccess_decoding(&x.decoding, &schema.decodings)?),
+        })
+      })
+      .collect::<Result<Vec<protocol_to_hook::HookLister>>>()?
+  } else {
+    Vec::new()
+  };
 
-pub fn extend_processing(mut schema: ProtocolFile) -> Result<ProtocolFile> {
-  let decoding = schema
-    .decoding
-    .as_ref()
-    .context("Decoding not found in yml")?;
+  Ok(protocol_to_hook::Protocol { hooks })
+}
 
-  let variables = schema.variables.clone().unwrap_or_default();
+fn proccess_decoding(
+  decoding: &crate::serde_decoding::Decoding,
+  decodings: &Option<HashMap<String, Arc<DecodingSchema>>>,
+) -> Result<protocol_to_hook::DecodingSchema> {
+  let decodings = decodings.clone().unwrap_or_default();
 
-  schema.decoding = Some(Decoding::Inline(
+  Ok(
     serde_yaml::from_value(match decoding {
-      Decoding::Inline(decoding_schema) => {
+      crate::serde_decoding::Decoding::Inline(decoding_schema) => {
         let decoding_yml =
           serde_yaml::to_value(decoding_schema).context("could not decode schema")?;
         extract_state_from_decoding(
           decoding_yml,
-          &mut variables
+          &mut decodings
             .iter()
             .map(|(k, v)| {
               Ok((
@@ -34,9 +55,9 @@ pub fn extend_processing(mut schema: ProtocolFile) -> Result<ProtocolFile> {
           &mut HashSet::new(),
         )?
       }
-      Decoding::Name(name) => extract_state_from_decoding(
+      crate::serde_decoding::Decoding::Name(ref name) => extract_state_from_decoding(
         serde_yaml::to_value(
-          variables
+          decodings
             .get(name)
             .context(format!("variable {} not found in Variable list", name))?
             .clone(),
@@ -45,7 +66,7 @@ pub fn extend_processing(mut schema: ProtocolFile) -> Result<ProtocolFile> {
           "could not extract serde value from variable {}",
           name
         ))?,
-        &mut variables
+        &mut decodings
           .iter()
           .map(|(k, v)| {
             Ok((
@@ -60,11 +81,7 @@ pub fn extend_processing(mut schema: ProtocolFile) -> Result<ProtocolFile> {
       )?,
     })
     .context("could not extract serde value from final decoding")?,
-  ));
-
-  schema.variables = None;
-
-  Ok(schema)
+  )
 }
 
 fn extract_state_from_decoding(
@@ -137,7 +154,7 @@ fn extract_state_from_decoding(
 mod tests {
   use std::{env, fs};
 
-  use crate::{extend_processing::extend_processing, serde_decoding::gen_protocol_from_yml};
+  use crate::{extend_processing::extend_processing, file_open::gen_protocol_from_yml};
 
   #[test]
   fn it_works() -> Result<(), Box<dyn std::error::Error>> {

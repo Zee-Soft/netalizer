@@ -219,7 +219,6 @@ impl SchemaInstance for StaticSchemaInstance {
       .variables
       .iter()
       .map(|variable| {
-        println!("Variable: {:#?}", variable);
         let start = self
           .state
           .read()
@@ -228,7 +227,6 @@ impl SchemaInstance for StaticSchemaInstance {
           .unwrap_or(0.0) as u64
           + self.location;
 
-        println!("Start: {:#?}", start);
         Arc::new(Instance::new(self.state.clone(), start, variable.clone()))
           as Arc<dyn VariableInstance>
       })

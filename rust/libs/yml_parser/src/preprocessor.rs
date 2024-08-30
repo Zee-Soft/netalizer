@@ -1,15 +1,15 @@
+use crate::serde_decoding::Protocol;
 use anyhow::Context;
 use anyhow::Result;
 use regex::Regex;
 use serde_yaml::Value;
 
-use crate::serde_decoding::{
-  gen_protocol_from_yml, gen_protocol_parameters_from_yml, ProtocolFile,
-};
-
 use std::{env, fs, path::Path};
 
-pub fn preprocessor(yml: ProtocolFile) -> Result<ProtocolFile> {
+use crate::file_open::gen_protocol_from_yml;
+use crate::file_open::gen_protocol_parameters_from_yml;
+
+pub fn preprocessor(yml: Protocol) -> Result<Protocol> {
   preprocessor_internal(yml, &get_file)
 }
 
@@ -31,9 +31,9 @@ fn get_file(file_path: &str) -> Result<String> {
 }
 
 fn preprocessor_internal(
-  mut yml: ProtocolFile,
+  mut yml: Protocol,
   get_file: &dyn Fn(&str) -> Result<String>,
-) -> Result<ProtocolFile> {
+) -> Result<Protocol> {
   if yml.template.is_some() {
     if let Some(templates) = yml.template.as_ref() {
       for template in templates.iter() {
@@ -56,7 +56,7 @@ fn preprocessor_internal(
             match param_value {
               Value::String(v) => {
                 let anchor = format!("${{{{{template_name}}}}}", template_name = parameter);
-                file_content = file_content.replace(&anchor, v);
+                file_content = file_content.replace(&anchor, v.as_str());
               }
               Value::Bool(v) => {
                 let anchor = format!("${{{{{template_name}}}}}", template_name = parameter);
@@ -145,14 +145,14 @@ fn preprocessor_internal(
 
         let protocol = gen_protocol_from_yml(&file_content)
           .context("could not parser file after preprocessing")?;
-        yml.variables = match yml.variables {
+        yml.decodings = match yml.decodings {
           Some(mut variables) => {
-            if let Some(protocol_variables) = protocol.variables {
+            if let Some(protocol_variables) = protocol.decodings {
               variables.extend(protocol_variables);
             }
             Some(variables)
           }
-          None => protocol.variables,
+          None => protocol.decodings,
         };
       }
     };
@@ -164,7 +164,7 @@ fn preprocessor_internal(
 mod tests {
   use std::{env, fs};
 
-  use crate::serde_decoding::gen_protocol_from_yml;
+  use crate::file_open::gen_protocol_from_yml;
 
   use super::preprocessor;
 

@@ -4,78 +4,82 @@ hooks:
       ( udp.port >= 30490 && udp.port <= 30491 ) || ( udp.port >= 30501 &&
       udp.port <= 30504 )
     location: udp.payload
+    decoding: Decoding
   - expression: >-
       ( tcp.port >= 30490 && tcp.port <= 30491 ) || ( tcp.port >= 30501 &&
       tcp.port <= 30504 )
     location: tcp.payload
-decoding:
-  name: SOME/IP
-  tag: someip
-  fields:
-    - name: Message ID
-      extend: MessageID
-    - name: Length
-      length: 32
-      format: decimal
-    - name: Request ID
-      extend: RequestID
-    - name: Protocol Version
-      format: decimal
-      length: 8
-    - name: Interface Version
-      format: decimal
-      length: 8
-    - name: Message Type
-      short_name: Type
-      length: 8
-      summary: true
-      states:
-        - name: REQUEST
-          value: 0
-        - name: REQUEST_NO_RETURN
-          value: 1
-        - name: NOTIFICATION
-          value: 2
-        - name: REQUEST_ACK
-          value: 64
-        - name: REQUEST_NO_RETURN_ACK
-          value: 65
-        - name: NOTIFICATION_ACK
-          value: 66
-        - name: RESPONSE
-          value: 128
-        - name: ERROR
-          value: 129
-        - name: RESPONSE_ACK
-          value: 192
-        - name: ERROR_ACK
-          value: 193
-    - name: Return Code
-      length: 8
-      states:
-        - name: E_OK
-          value: 0
-        - name: E_NOT_OK
-          value: 1
-        - name: E_UNKNOWN_SERVICE
-          value: 2
-        - name: E_UNKNOWN_METHOD
-          value: 3
-        - name: E_NOT_READY
-          value: 4
-        - name: E_NOT_REACHABLE
-          value: 5
-        - name: E_TIMEOUT
-          value: 6
-        - name: E_WRONG_PROTOCOL_VERSION
-          value: 7
-        - name: E_WRONG_INTERFACE_VERSION
-          value: 8
-        - name: E_MALFORMED_MESSAGE
-          value: 9
-    - name: Payload
-      length: ^.length * 8 - 8
-variables:
+    decoding: Decoding
+
+decodings:
+  Decoding:
+    name: SOME/IP
+    tag: someip
+    fields:
+      - name: Message ID
+        extend: MessageID
+      - name: Length
+        length: 32
+        format: decimal
+      - name: Request ID
+        extend: RequestID
+      - name: Protocol Version
+        format: decimal
+        length: 8
+      - name: Interface Version
+        format: decimal
+        length: 8
+      - name: Message Type
+        short_name: Type
+        length: 8
+        summary: true
+        states:
+          - name: REQUEST
+            value: 0
+          - name: REQUEST_NO_RETURN
+            value: 1
+          - name: NOTIFICATION
+            value: 2
+          - name: REQUEST_ACK
+            value: 64
+          - name: REQUEST_NO_RETURN_ACK
+            value: 65
+          - name: NOTIFICATION_ACK
+            value: 66
+          - name: RESPONSE
+            value: 128
+          - name: ERROR
+            value: 129
+          - name: RESPONSE_ACK
+            value: 192
+          - name: ERROR_ACK
+            value: 193
+      - name: Return Code
+        length: 8
+        states:
+          - name: E_OK
+            value: 0
+          - name: E_NOT_OK
+            value: 1
+          - name: E_UNKNOWN_SERVICE
+            value: 2
+          - name: E_UNKNOWN_METHOD
+            value: 3
+          - name: E_NOT_READY
+            value: 4
+          - name: E_NOT_REACHABLE
+            value: 5
+          - name: E_TIMEOUT
+            value: 6
+          - name: E_WRONG_PROTOCOL_VERSION
+            value: 7
+          - name: E_WRONG_INTERFACE_VERSION
+            value: 8
+          - name: E_MALFORMED_MESSAGE
+            value: 9
+      - name: Payload
+        length: ^.length * 8 - 8
+
   MessageID:
     name: Message ID
     tag: id

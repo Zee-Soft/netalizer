@@ -7,9 +7,7 @@ use std::{
 
 use crate::{
   expression_parser::{gen_expression, gen_expression_option},
-  serde_decoding::{
-    Decoding, DecodingSchema, ExpressionValue, Field, Group, Loop, ProtocolFile, Variable,
-  },
+  serde_decoding::{DecodingSchema, ExpressionValue, Field, Group, Loop, Variable},
   variable_selector::{get_full_path_tag, get_full_path_tag_from_name_as_string, get_variable},
   variables::RawEditableVariable,
 };
@@ -21,15 +19,13 @@ use segment_builder::{
 };
 
 pub fn gen_schema_from_protocol(
-  protocol: ProtocolFile,
+  decoding: &Arc<DecodingSchema>,
   states: &HashMap<String, u64>,
 ) -> Option<Arc<NextSegment>> {
-  if let Decoding::Inline(decoding) = protocol.decoding.unwrap_or(Decoding::Name("".to_string())) {
-    if let Some(next_segment) = get_segment_recur_single(decoding, &None, states, &"".to_string()) {
-      Some(build_segment_to_next_segment(&next_segment))
-    } else {
-      None
-    }
+  if let Some(next_segment) =
+    get_segment_recur_single(decoding.clone(), &None, states, &"".to_string())
+  {
+    Some(build_segment_to_next_segment(&next_segment))
   } else {
     None
   }
@@ -423,30 +419,4 @@ fn gen_variable(
   };
 
   (next_segment, schema)
-}
-
-#[cfg(test)]
-mod tests {
-  use crate::serde_decoding::gen_protocol_from_yml;
-  use std::{fs, path::Path};
-
-  #[test]
-  fn it_works() -> Result<(), Box<dyn std::error::Error>> {
-    let paths = fs::read_dir(Path::new("files")).unwrap();
-
-    for path in paths {
-      let path = path.unwrap().path().clone();
-      if path.is_dir() {
-        continue;
-      }
-      println!("reading file: {:#?}", path);
-      let yml = fs::read_to_string(path.to_str().unwrap())?;
-
-      let protocol = gen_protocol_from_yml(&yml)?;
-
-      println!("DISPLAY THE PROTOCOL {:#?}", protocol);
-    }
-
-    Ok(())
-  }
 }

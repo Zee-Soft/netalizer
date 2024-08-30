@@ -16,3 +16,6 @@ anyhow = "1.0.86"
 
 [dependencies.binary_parser]
 path = "../binary_parser"
+
+[dependencies.protocol_to_hook]
+path = "../protocol_to_hook"

@@ -31,16 +31,15 @@ template:
 hooks:
   - expression: eth.type == 0x22EA
     location: eth.protocol
+    decoding:
+      name: Multiple Stream Registration Protocol
+      tag: mrp_msrp
+      type: group
+      fields:
+        - name: MRP
+          extend: MRPDU
 
-decoding:
-  name: Multiple Stream Registration Protocol
-  tag: mrp_msrp
-  type: group
-  fields:
-    - name: MRP
-      extend: MRPDU
-
-variables:
+decodings:
   MRPDU_FirstValue_Field:
     type: switch
     switch: ^.^.attributetype

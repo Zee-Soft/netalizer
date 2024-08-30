@@ -6,7 +6,7 @@ parameters:
   - MRPDU_FourPack_States
   - MRPDU_FirstValue_Field
   - MRPDU_AttributeListType_Enabled
-variables:
+decodings:
   MRPDU:
     type: group
     fields:

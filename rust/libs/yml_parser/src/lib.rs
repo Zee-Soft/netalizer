@@ -1,53 +1,18 @@
-use std::sync::Arc;
-
-use binary_parser::{Hook, Tag, VariableSchema};
-use expression_parser::gen_expression;
 use extend_processing::extend_processing;
-use segment_gen::gen_schema_from_protocol;
-use serde_decoding::gen_protocol_from_yml;
-use state_extractor::extract_state_from_file;
+use file_open::gen_protocol_from_yml;
+use protocol_to_hook::Protocol;
 
-mod expression_parser;
 mod extend_processing;
+mod file_open;
 mod preprocessor;
-mod segment_gen;
 mod serde_decoding;
-mod state_extractor;
-mod traits;
-mod variable_selector;
-mod variables;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 
-pub fn gen_hook_from_yml_string(yml: &String) -> Result<Vec<Hook>> {
+pub fn gen_hook_from_yml_string(yml: &String) -> Result<Protocol> {
   let protocol_file = gen_protocol_from_yml(yml)?;
   let preprocessed_file = preprocessor::preprocessor(protocol_file)?;
-  let protocol_file = extend_processing(preprocessed_file)?;
-  let states = extract_state_from_file(&protocol_file);
-  let hooks = protocol_file.hooks.clone();
-  let segment = gen_schema_from_protocol(protocol_file, &states).context("No segment found")?;
-  Ok(
-    hooks
-      .as_deref()
-      .unwrap_or_default()
-      .iter()
-      .map(|x| -> Result<Hook> {
-        let hook = Hook::new(
-          Arc::new(VariableSchema::new(segment.clone())?),
-          Arc::new(gen_expression(&x.expression, &states, "")),
-          Tag::get_tag(x.location.as_str()),
-        );
-        Ok(hook)
-      })
-      .collect::<Result<Vec<Hook>>>()?,
-  )
-}
-
-pub fn gen_hook_from_yml_string_without_preprocessing(yml: &String) -> Result<VariableSchema> {
-  let protocol_file = gen_protocol_from_yml(yml)?;
-  let states = extract_state_from_file(&protocol_file);
-  let segment = gen_schema_from_protocol(protocol_file, &states);
-  VariableSchema::new(segment.context("No segment found")?)
+  extend_processing(preprocessed_file)
 }
 
 #[cfg(test)]
@@ -78,6 +43,7 @@ mod tests {
   use binary_parser::{Buffer, Parser};
 
   use anyhow::{Context, Result};
+  use protocol_to_hook::gen_hook_from_protocol;
 
   #[test]
   fn test_parser() -> Result<()> {
@@ -92,7 +58,7 @@ mod tests {
 
     let yml = fs::read_to_string(path).context("Failed to read frame.yml")?;
 
-    let hooks = gen_hook_from_yml_string(&yml);
+    let hooks = gen_hook_from_protocol(gen_hook_from_yml_string(&yml)?);
     if let Ok(hooks) = hooks {
       let mut parser = hooks
         .into_iter()

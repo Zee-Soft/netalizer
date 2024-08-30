@@ -2,25 +2,29 @@ version: 1.0.0
 hooks:
   - expression: eth.type == 0x88F7
     location: eth.payload
+    decoding: Decoding
   - expression: udp.srcport == 319
     location: udp.payload
+    decoding: Decoding
   - expression: udp.srcport == 320
     location: udp.payload
-decoding:
-  tag: ptp
-  fields:
-    - tag: version
-      length: 4
-      start: 12
-    - type: else_if
-      start: -16
-      fields:
-        - long_name: Precision Time Protocol V2 (IEEE1588)
-          name: PTPv2
-          tag: v2
-          enable: ptp.version == 2
-          extend: PTPv2
-variables:
+    decoding: Decoding
+
+decodings:
+  Decoding:
+    tag: ptp
+    fields:
+      - tag: version
+        length: 4
+        start: 12
+      - type: else_if
+        start: -16
+        fields:
+          - long_name: Precision Time Protocol V2 (IEEE1588)
+            name: PTPv2
+            tag: v2
+            enable: ptp.version == 2
+            extend: PTPv2
   PTPv2:
     fields:
       - tag: header

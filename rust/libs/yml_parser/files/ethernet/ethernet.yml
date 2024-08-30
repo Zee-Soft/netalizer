@@ -2,32 +2,34 @@ version: 1.0.0
 hooks:
   - expression: frame.type == 2
     location: frame.payload
-decoding:
-  name: Ethernet
-  tag: eth
-  type: group
-  fields:
-    - long_name: Destination MAC Address
-      name: Destination
-      extend: MACAddress2
-      summary: true
-    - long_name: Source MAC Address
-      name: source
-      extend: MACAddress
-      summary: true
-    - name: Ether Type
-      tag: rawtype
-      extend: EtherType
-    - name: Payload
-      tag: rawpayload
-      aliases:
-        - eth.payload
-      length: frame.payload:length - ( 48 + 48 + 16 + 32 )
-      type: hook
-    - name: Checksum
-      length: 32
+    decoding: Decoding
 
-variables:
+decodings:
+  Decoding:
+    name: Ethernet
+    tag: eth
+    type: group
+    fields:
+      - long_name: Destination MAC Address
+        name: Destination
+        extend: MACAddress2
+        summary: true
+      - long_name: Source MAC Address
+        name: source
+        extend: MACAddress
+        summary: true
+      - name: Ether Type
+        tag: rawtype
+        extend: EtherType
+      - name: Payload
+        tag: rawpayload
+        aliases:
+          - eth.payload
+        length: frame.payload:length - ( 48 + 48 + 16 + 32 )
+        type: hook
+      - name: Checksum
+        length: 32
+
   EtherType:
     name: Ether Type
     tag: rawtype

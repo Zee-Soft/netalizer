@@ -2,31 +2,31 @@ version: 1.0.0
 hooks:
   - expression: eth.type == 0x8100
     location: eth.payload
-decoding:
-  tag: vlan
-  long_name: 802.1Q Virtual LAN
-  short_name: VLAN
-  type: group
-  fields:
-    - name: Priority
-      short_name: PCP
-      length: 3
-      format: decimal
-      summary: true
-    - name: Drop Eligible Indicator
-      short_name: DEI
-      length: 1
-      summary: true
-    - name: VLAN ID
-      short_name: VID
-      length: 12
-      summary: true
-      format: decimal
-    - name: Type
-      tag: rawtype
-      extend: EtherType
-    - name: Payload
-      aliases:
-        - eth.payload
-      length: "( frame.length * 8 ) - ( eth.type:end + 32 )"
-      type: hook
+    decoding:
+      tag: vlan
+      long_name: 802.1Q Virtual LAN
+      short_name: VLAN
+      type: group
+      fields:
+        - name: Priority
+          short_name: PCP
+          length: 3
+          format: decimal
+          summary: true
+        - name: Drop Eligible Indicator
+          short_name: DEI
+          length: 1
+          summary: true
+        - name: VLAN ID
+          short_name: VID
+          length: 12
+          summary: true
+          format: decimal
+        - name: Type
+          tag: rawtype
+          extend: EtherType
+        - name: Payload
+          aliases:
+            - eth.payload
+          length: "( frame.length * 8 ) - ( eth.type:end + 32 )"
+          type: hook

@@ -71,12 +71,10 @@ impl Variable for RawVariable {
   }
 
   fn get_start(&self) -> Arc<Expression> {
-    println!("RawVariable::get_start: {:?}", self.start);
     self.start.clone()
   }
 
   fn get_length(&self) -> Arc<Expression> {
-    println!("RawVariable::get_length: {:?}", self.length);
     self.length.clone()
   }
 

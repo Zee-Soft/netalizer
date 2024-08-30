@@ -16,11 +16,10 @@ template:
 hooks:
   - expression: eth.type == 0x88F5
     location: eth.payload
-
-decoding:
-  name: Multiple VLAN Registration Protocol
-  tag: mrp-mvrp
-  type: group
-  fields:
-    - name: MVRP-MRP
-      extend: MRPDU
+    decoding:
+      name: Multiple VLAN Registration Protocol
+      tag: mrp-mvrp
+      type: group
+      fields:
+        - name: MVRP-MRP
+          extend: MRPDU

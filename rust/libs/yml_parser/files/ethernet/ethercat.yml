@@ -5,37 +5,40 @@ defaults:
 hooks:
   - expression: eth.type == 0x88A4
     location: eth.payload
+    decoding: Decoding
   - expression: udp.port == 0x88A4
     location: udp.payload
-decoding:
-  name: EtherCAT
-  fields:
-    - name: Length
-      length: 11
-    - name: reserved
-      length: 1
-    - name: Type
-      length: 4
-    - name: EtherCat PDU
-      tag: pdu
-      extend: PDU
-      enable: ^.type == 1
-      do_while: .next
-    - name: Network Variables
-      extend: PublisherHeader
-      enable: ^.type == 4
-    - name: mailbox
-      extend: Mailbox
-      enable: ^.type == 5
-  fileds:
-    states:
-      - name: EtherCat DLPDUs
-        value: 1
+    decoding: Decoding
+
+decodings:
+  Decoding:
+    name: EtherCAT
+    fields:
+      - name: Length
+        length: 11
+      - name: reserved
+        length: 1
+      - name: Type
+        length: 4
+        states:
+          - name: EtherCat DLPDUs
+            value: 1
+          - name: Network Variables
+            value: 4
+          - name: Mailbox
+            value: 5
+      - name: EtherCat PDU
+        tag: pdu
+        extend: PDU
+        enable: ^.type == 1
+        do_while: .next
       - name: Network Variables
-        value: 4
-      - name: Mailbox
-        value: 5
-variables:
+        extend: PublisherHeader
+        enable: ^.type == 4
+      - name: mailbox
+        extend: Mailbox
+        enable: ^.type == 5
+
   PDU:
     fields:
       - long_name: Command
