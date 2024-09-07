@@ -17,7 +17,7 @@ pub fn extend_processing(
         Ok(protocol_to_hook::HookLister {
           expression: x.expression.clone(),
           location: x.location.clone(),
-          decoding: Arc::new(proccess_decoding(&x.decoding, &schema.decodings)?),
+          decoding: Arc::new(process_decoding(&x.decoding, &schema.decodings)?),
         })
       })
       .collect::<Result<Vec<protocol_to_hook::HookLister>>>()?
@@ -28,7 +28,7 @@ pub fn extend_processing(
   Ok(protocol_to_hook::Protocol { hooks })
 }
 
-fn proccess_decoding(
+fn process_decoding(
   decoding: &crate::serde_decoding::Decoding,
   decodings: &Option<HashMap<String, Arc<DecodingSchema>>>,
 ) -> Result<protocol_to_hook::DecodingSchema> {

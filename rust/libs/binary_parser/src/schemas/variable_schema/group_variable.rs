@@ -3,7 +3,7 @@ use std::vec;
 
 use crate::tags::Tag;
 use crate::traits::{SchemaInstance, State, StringFormat};
-use crate::{Variable, VariableInstance, VariableType};
+use crate::{Number, Variable, VariableInstance, VariableType};
 
 #[derive(Clone)]
 pub struct GroupVariableInstance {
@@ -51,10 +51,17 @@ impl VariableInstance for GroupVariableInstance {
     )
   }
 
-  fn get_raw_value(&self) -> Option<u64> {
-    self
-      .end_location
-      .map_or_else(|| None, |v| Some(v - self.start_location))
+  fn get_raw_value(&self) -> Option<Number> {
+    self.end_location.map_or_else(
+      || None,
+      |v| {
+        self
+          .state
+          .read()
+          .unwrap()
+          .get_value_range(self.start_location, v, true)
+      },
+    )
   }
 
   fn get_value(&self) -> Option<f64> {

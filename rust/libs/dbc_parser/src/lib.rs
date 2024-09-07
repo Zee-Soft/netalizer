@@ -1,17 +1,18 @@
-use anyhow::{Context, Error, Result};
+use std::sync::Arc;
+
+use anyhow::{ Error, Result};
 use can_dbc::DBC;
-use protocol_to_hook::Protocol;
-use thiserror::Error;
+use protocol_to_hook::{DecodingSchema, Endianess, Field, ExpressionValue, Group, HookLister, Protocol, State, Variable};
 
-use log::{info, warn};
+use log::info;
 
-pub fn read_db(dbc_string: &str) -> Result<Protocol> {
+pub fn gen_hook_from_dbc_string(dbc_string: &str) -> Result<Protocol> {
   let dbc = DBC::try_from(dbc_string).map_err(|x| {
     println!("{:#?}", x);
     Error::msg("Decode Error")
   })?;
 
-  for message in dbc.messages() {
+  let messages = dbc.messages().iter().map(|message|  {
     let id = message.message_id();
     let name = message.message_name();
     let length = message.message_size();
@@ -22,7 +23,7 @@ pub fn read_db(dbc_string: &str) -> Result<Protocol> {
       name, id, length, node
     );
 
-    for signal in message.signals() {
+    let signals = message.signals().iter().map(|signal| {
       let name = signal.name();
       let length = signal.signal_size();
       let start_bit = signal.start_bit();
@@ -31,27 +32,78 @@ pub fn read_db(dbc_string: &str) -> Result<Protocol> {
       let max = signal.max();
       let min = signal.min();
       let value_type = signal.value_type();
+      let states = dbc.value_descriptions_for_signal(id.clone(), name);
 
       let factor = signal.factor();
       let offset = signal.offset();
 
       info!("Signal: {} (Length: {}, Start Bit: {}, Byte Order: {:?}, Unit: {:?}, Max: {}, Min: {}, Value Type: {:?}, Factor: {}, Offset: {})", name, length, start_bit, byte_order, unit, max, min, value_type, factor, offset);
-    }
-  }
 
-  Ok(Protocol::default())
+      Arc::new(DecodingSchema::Variable(Variable {
+        name: Some(name.to_string()),
+        short_name: None,
+        long_name: None,
+        tag: Some(name.to_lowercase()),
+        aliases: None,
+        extend: None,
+        format: None,
+        length: Some(ExpressionValue::Integer(length.clone())),
+        value: None,
+        states: states.map(|s| s.iter().map(|val| State {
+          name: val.b().clone(),
+          description: None,
+          tag: None,
+          start: None,
+          end: None,
+          value: Some(val.a().clone() as u64),
+        }).collect()),
+        start: Some(ExpressionValue::Integer(start_bit.clone() )),
+        enable: None,
+        summary: None,
+        endian: Some(match byte_order {
+          can_dbc::ByteOrder::LittleEndian => Endianess::Little,
+          can_dbc::ByteOrder::BigEndian => Endianess::Big,
+        }),
+      }))
+    }).collect::<Vec<Arc<DecodingSchema>>>();
+
+    HookLister {
+        expression: ExpressionValue::String(format!("can_frame.arb_id == {}", id.raw())),
+        location: "can_frame.data".to_string(),
+        decoding: Arc::new(DecodingSchema::Field(Field::Group(Group {
+          aliases: None,
+          enable: None,
+          extend: None,
+          fields: signals,
+          long_name: None,
+          name: Some(name.to_string()),
+          recursion: None,
+          short_name: None,
+          start: Some(ExpressionValue::Integer(length.clone())),
+          tag: Some(name.to_lowercase()),      
+        }))),
+    }
+  }).collect::<Vec<HookLister>>();
+
+  Ok(Protocol {
+    hooks: messages,
+  })
 }
 
 #[cfg(test)]
 mod tests {
-  use log::LevelFilter;
+  use binary_parser::Parser;
+use log::LevelFilter;
+use protocol_to_hook::gen_hook_from_protocol;
 
   use super::*;
 
+  use anyhow::{Context, Result};
+
   #[test]
-  fn test_read_db() {
+  fn test_read_db() -> Result<()> {
     env_logger::builder().filter_level(LevelFilter::Info).init();
-    let _ = read_db(
+    let protocol = read_db(
       r#"
 VERSION ""
 
@@ -190,6 +242,21 @@ VAL_ 970 Lkas_Alert 15 "no_alert" 3 "high_intensity" 2 "mid_intensity" 1 "low_in
 VAL_ 972 LaActAvail_D_Actl 3 "available" 2 "tbd" 1 "not_available" 0 "fault" ;
 VAL_ 984 Lines_Hud 15 "none" 11 "grey_yellow" 8 "green_red" 7 "yellow_grey" 6 "grey_grey" 4 "red_green" 3 "green_green" ;
 "#,
-    );
+    )?;
+
+    let hooks = gen_hook_from_protocol(protocol)?;
+    let mut parser = hooks
+        .into_iter()
+        .map(Arc::new)
+        .fold(Parser::new(), |mut parser, hook| {
+          parser.add_hook(hook);
+          parser
+        });
+
+    println!("{:#?}", parser);
+
+    Ok(())
+
   }
+
 }

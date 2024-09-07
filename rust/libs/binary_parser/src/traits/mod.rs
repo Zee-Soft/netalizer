@@ -4,6 +4,8 @@ mod variable;
 
 pub use schema::Schema;
 pub use schema::SchemaInstance;
+pub use state::PreprocessedState;
+pub use state::ProcessedState;
 pub use state::State;
 pub use variable::Endianess;
 pub use variable::StringFormat;

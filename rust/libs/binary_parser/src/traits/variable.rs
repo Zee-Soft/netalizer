@@ -58,7 +58,7 @@ pub trait VariableInstance: Send + Sync {
   fn get_end(&self) -> u64;
   fn get_length(&self) -> u64;
 
-  fn get_raw_value(&self) -> Option<u64>;
+  fn get_raw_value(&self) -> Option<Number>;
   fn get_value(&self) -> Option<Number>;
   fn get_value_as_string(&self, format: StringFormat) -> Option<String>;
 

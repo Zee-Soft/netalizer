@@ -58,6 +58,12 @@ impl Variable for StateEncoded {
 
   fn get_value_as_string(&self, inst: &dyn VariableInstance) -> Option<String> {
     let val = inst.get_raw_value()?;
-    Some(self.states.get(&val).unwrap_or(&val.to_string()).clone())
+    Some(
+      self
+        .states
+        .get(&(val as u64))
+        .unwrap_or(&val.to_string())
+        .clone(),
+    )
   }
 }

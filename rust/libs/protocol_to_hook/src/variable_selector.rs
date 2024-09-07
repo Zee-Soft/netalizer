@@ -33,16 +33,15 @@ pub fn get_tag_string(tag: &Option<String>, name: &Option<String>) -> String {
 pub fn get_full_path_tag_from_name_as_string(
   tag: &Option<String>,
   name: &Option<String>,
-  tag_path: &String,
+  tag_path: &str,
 ) -> String {
   get_full_path_tag_as_string(&get_tag_string(tag, name), tag_path)
 }
 
-#[allow(dead_code)]
 pub fn get_full_path_tag_from_name(
   tag: &Option<String>,
   name: &Option<String>,
-  tag_path: &String,
+  tag_path: &str,
 ) -> Arc<Tag> {
   get_full_path_tag(&get_tag_string(tag, name), tag_path)
 }
@@ -61,11 +60,13 @@ pub fn get_variable(
         .map_or(vec![], |x| x.iter().map(|x| Tag::get_tag(x)).collect()),
     ),
     Tag::get_tag(tag.as_str()),
-    if variable.endian.as_ref().map_or(true, |x| x == "big") {
-      Endianess::BigEndian
-    } else {
-      Endianess::LittleEndian
-    },
+    variable
+      .endian
+      .as_ref()
+      .map_or(Endianess::BigEndian, |x| match x {
+        super::serde_decoding::Endianess::Big => Endianess::BigEndian,
+        super::serde_decoding::Endianess::Little => Endianess::LittleEndian,
+      }),
     Arc::new(gen_expression_option(&variable.start, states, tag.as_str())),
     Arc::new(gen_expression_option(
       &variable.length,

@@ -8,7 +8,10 @@ use std::{
 use crate::{
   expression_parser::{gen_expression, gen_expression_option},
   serde_decoding::{DecodingSchema, ExpressionValue, Field, Group, Loop, Variable},
-  variable_selector::{get_full_path_tag, get_full_path_tag_from_name_as_string, get_variable},
+  variable_selector::{
+    get_full_path_tag, get_full_path_tag_from_name, get_full_path_tag_from_name_as_string,
+    get_variable,
+  },
   variables::RawEditableVariable,
 };
 use binary_parser::{
@@ -153,15 +156,7 @@ pub fn get_segment_recur_single(
         let tag = get_full_path_tag_from_name_as_string(&hook.tag, &hook.name, tag_path);
 
         Some(Arc::new(RwLock::new(BuildNextSegment::Hook {
-          hook: hook.tag.as_ref().map_or_else(
-            || {
-              hook
-                .name
-                .as_ref()
-                .map_or(Tag::get_tag(""), |x| get_full_path_tag(x, tag_path))
-            },
-            |x| get_full_path_tag(x, tag_path),
-          ),
+          hook: get_full_path_tag_from_name(&hook.tag, &hook.name, tag_path),
           variable: Arc::new(RawEditableVariable::new(
             Arc::new(hook.aliases.as_ref().map_or(vec![], |x| {
               x.iter().map(|x| get_full_path_tag(x, tag_path)).collect()

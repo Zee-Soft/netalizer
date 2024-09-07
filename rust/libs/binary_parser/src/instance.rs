@@ -47,7 +47,7 @@ impl VariableInstance for Instance {
       .unwrap_or(0.0) as u64
   }
 
-  fn get_raw_value(&self) -> Option<u64> {
+  fn get_raw_value(&self) -> Option<Number> {
     self.state.read().unwrap().get_value_range(
       self.location,
       self.location

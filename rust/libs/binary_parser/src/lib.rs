@@ -1,3 +1,6 @@
+#![feature(trait_upcasting)]
+#![allow(incomplete_features)]
+
 mod buffer;
 mod expression;
 mod hooks;
@@ -16,6 +19,7 @@ pub use expression::OperatorType;
 pub use expression::Token;
 pub use expression::VariableType;
 pub use hooks::Hook;
+pub use hooks::Hooks;
 pub use parser::Parser;
 pub use schemas::LoopState;
 pub use schemas::NextSegment;
@@ -24,6 +28,9 @@ pub use schemas::StaticSchemaBuilder;
 pub use schemas::VariableSchema;
 pub use tags::Tag;
 pub use traits::Endianess;
+pub use traits::PreprocessedState;
+pub use traits::ProcessedState;
+pub use traits::State;
 pub use traits::Variable;
 pub use traits::VariableInstance;
 
@@ -77,7 +84,7 @@ mod tests {
 
       let (result, data) = ret.unwrap();
 
-      let state = match parser.parse_message(Arc::new(Buffer::new(Arc::new(data)))) {
+      let state = match parser.parse_buffer(Arc::new(Buffer::new(Arc::new(data)))) {
         Some(x) => x,
         None => {
           assert!(should_fail);

@@ -154,7 +154,7 @@ fn token_from_str(value: &str, states: &HashMap<String, u64>, variable_tag: &str
 
       let mut split = value.split(':');
       let mut first = split.next().unwrap();
-      let second = split.next().unwrap();
+      let second = split.next().unwrap_or("value");
 
       let mut pop_count = 0;
       loop {

@@ -5,6 +5,8 @@ use crate::hooks::Hooks;
 use crate::raw_variable::RawVariable;
 use crate::schemas::StaticSchemaBuilder;
 use crate::tags::Tag;
+use crate::traits::PreprocessedState;
+use crate::traits::ProcessedState;
 use crate::traits::Schema;
 use crate::traits::SchemaInstance;
 use crate::traits::State;
@@ -55,6 +57,24 @@ impl ParseState {
   }
 }
 
+impl PreprocessedState for ParseState {
+  fn add_schema_instance(&mut self, inst: Arc<RwLock<dyn SchemaInstance>>) {
+    self.instances.push(inst.clone());
+  }
+
+  fn get_schema_instances(&self) -> Vec<Arc<RwLock<dyn SchemaInstance>>> {
+    self.instances.clone()
+  }
+
+  fn get_state_value(&self, tag: &std::sync::Arc<Tag>) -> Option<Number> {
+    self.state.get(tag).copied()
+  }
+
+  fn set_state_value(&mut self, tag: &std::sync::Arc<Tag>, value: Number) {
+    self.state.insert(tag.clone(), value);
+  }
+}
+
 impl State for ParseState {
   fn solve(&self, expression: &Arc<Expression>) -> Option<Number> {
     expression.solve(
@@ -65,10 +85,6 @@ impl State for ParseState {
       },
       |expression_tag| self.get_state_value(expression_tag),
     )
-  }
-
-  fn get_buffer(&self) -> Arc<Buffer> {
-    self.buffer.clone()
   }
 
   fn get_buffer_position(&self) -> u64 {
@@ -95,14 +111,6 @@ impl State for ParseState {
     self.buffer_position -= decrement;
   }
 
-  fn add_schema_instance(&mut self, inst: Arc<RwLock<dyn SchemaInstance>>) {
-    self.instances.push(inst.clone());
-  }
-
-  fn get_schema_instances(&self) -> Vec<Arc<RwLock<dyn SchemaInstance>>> {
-    self.instances.clone()
-  }
-
   fn get_schema_instances_within_range(
     &self,
     bit_start: u64,
@@ -117,6 +125,16 @@ impl State for ParseState {
       })
       .cloned()
       .collect()
+  }
+
+  fn clean_state(&mut self) {
+    self.state.clear()
+  }
+}
+
+impl ProcessedState for ParseState {
+  fn get_buffer(&self) -> Arc<Buffer> {
+    self.buffer.clone()
   }
 
   fn get_variable_instance(&self, tag: &std::sync::Arc<Tag>) -> Option<Arc<dyn VariableInstance>> {
@@ -145,7 +163,7 @@ impl State for ParseState {
       .collect()
   }
 
-  fn get_value_range(&self, bit_start: u64, bit_end: u64, big_endian: bool) -> Option<u64> {
+  fn get_value_range(&self, bit_start: u64, bit_end: u64, big_endian: bool) -> Option<Number> {
     self.buffer.get_value_range(bit_start, bit_end, big_endian)
   }
 
@@ -191,13 +209,5 @@ impl State for ParseState {
           .unwrap_or_default()
       })
       .collect()
-  }
-
-  fn get_state_value(&self, tag: &std::sync::Arc<Tag>) -> Option<Number> {
-    self.state.get(tag).copied()
-  }
-
-  fn set_state_value(&mut self, tag: &std::sync::Arc<Tag>, value: Number) {
-    self.state.insert(tag.clone(), value);
   }
 }

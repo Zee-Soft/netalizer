@@ -3,7 +3,10 @@ use std::sync::Arc;
 use binary_parser::{Hook, Tag, VariableSchema};
 use expression_parser::gen_expression;
 use segment_gen::gen_schema_from_protocol;
-pub use serde_decoding::{DecodingSchema, ExpressionValue, HookLister, Protocol};
+pub use serde_decoding::{
+  DecodingSchema, Endianess, ExpressionValue, Field, Group, HookLister, Loop, LoopState, Protocol,
+  State, Variable,
+};
 use state_extractor::extract_state_from_file;
 
 mod expression_parser;

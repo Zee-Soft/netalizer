@@ -7,7 +7,7 @@ use super::buffer::Buffer;
 use super::hooks::{Hook, Hooks};
 
 use crate::tags::Tag;
-use crate::traits::State;
+use crate::traits::{ProcessedState, State};
 
 #[derive(Debug)]
 pub struct Parser {
@@ -31,15 +31,37 @@ impl Parser {
     self.hooks.write().unwrap().add_hook(&hook);
   }
 
-  pub fn parse_message(&mut self, buffer: Arc<Buffer>) -> Option<Arc<RwLock<dyn State>>> {
-    let state = ParseState::new(buffer, self.hooks.clone());
-    let hook = state.read().unwrap().get_hook(&ROOT_TAG)?;
+  pub fn get_hook(&self) -> Arc<RwLock<Hooks>> {
+    self.hooks.clone()
+  }
+
+  pub fn create_message(&mut self, buffer: Arc<Buffer>) -> Arc<RwLock<dyn State>> {
+    ParseState::new(buffer, self.hooks.clone())
+  }
+
+  pub fn parse_message(
+    &mut self,
+    state: Arc<RwLock<dyn State>>,
+    hook_tag: &Arc<Tag>,
+  ) -> Option<Arc<RwLock<dyn ProcessedState>>> {
+    let hook = state.read().unwrap().get_hook(&hook_tag)?;
 
     match hook.get_schema().parse(&state).ok() {
       None => return None,
       _ => (),
     };
 
-    Some(state)
+    state.write().unwrap().clean_state();
+
+    Some(Parser::cast_state(state.clone()))
+  }
+
+  fn cast_state(parent: Arc<RwLock<dyn State>>) -> Arc<RwLock<dyn ProcessedState>> {
+    parent.clone()
+  }
+
+  pub fn parse_buffer(&mut self, buffer: Arc<Buffer>) -> Option<Arc<RwLock<dyn ProcessedState>>> {
+    let state = ParseState::new(buffer, self.hooks.clone());
+    self.parse_message(state, &ROOT_TAG)
   }
 }

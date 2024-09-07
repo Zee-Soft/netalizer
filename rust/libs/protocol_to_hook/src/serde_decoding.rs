@@ -77,6 +77,13 @@ pub struct Group {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Endianess {
+  Little,
+  Big,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Variable {
   pub name: Option<String>,
   pub short_name: Option<String>,
@@ -91,7 +98,7 @@ pub struct Variable {
   pub start: Option<ExpressionValue>,
   pub enable: Option<ExpressionValue>,
   pub summary: Option<bool>,
-  pub endian: Option<String>,
+  pub endian: Option<Endianess>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

@@ -3,7 +3,7 @@ use std::sync::{Arc, RwLock};
 use crate::{
   expression::Number,
   hooks::Hooks,
-  traits::{Schema, SchemaInstance, State},
+  traits::{PreprocessedState, ProcessedState, Schema, SchemaInstance, State},
   Buffer, Expression, Hook, NextSegment, Tag, Variable, VariableInstance, VariableType,
 };
 
@@ -129,13 +129,27 @@ impl SchemaInstance for VariableSchemaInstance {
   }
 }
 
+impl PreprocessedState for VariableSchemaInstance {
+  fn get_state_value(&self, tag: &std::sync::Arc<Tag>) -> Option<Number> {
+    self.state.read().unwrap().get_state_value(tag)
+  }
+
+  fn set_state_value(&mut self, tag: &std::sync::Arc<Tag>, value: Number) {
+    self.state.write().unwrap().set_state_value(tag, value)
+  }
+
+  fn add_schema_instance(&mut self, inst: Arc<RwLock<dyn SchemaInstance>>) {
+    self.instances.push(inst)
+  }
+
+  fn get_schema_instances(&self) -> Vec<Arc<RwLock<dyn SchemaInstance>>> {
+    self.instances.clone()
+  }
+}
+
 impl State for VariableSchemaInstance {
   fn solve(&self, expression: &Arc<Expression>) -> Option<Number> {
     self.state.read().unwrap().solve(expression)
-  }
-
-  fn get_buffer(&self) -> Arc<Buffer> {
-    self.state.read().unwrap().get_buffer()
   }
 
   fn get_buffer_position(&self) -> u64 {
@@ -170,30 +184,6 @@ impl State for VariableSchemaInstance {
       .decrement_buffer_position(decrement)
   }
 
-  fn get_state_value(&self, tag: &std::sync::Arc<Tag>) -> Option<Number> {
-    self.state.read().unwrap().get_state_value(tag)
-  }
-
-  fn set_state_value(&mut self, tag: &std::sync::Arc<Tag>, value: Number) {
-    self.state.write().unwrap().set_state_value(tag, value)
-  }
-
-  fn get_value_range(&self, bit_start: u64, bit_end: u64, big_endian: bool) -> Option<u64> {
-    self
-      .state
-      .read()
-      .unwrap()
-      .get_value_range(bit_start, bit_end, big_endian)
-  }
-
-  fn add_schema_instance(&mut self, inst: Arc<RwLock<dyn SchemaInstance>>) {
-    self.instances.push(inst)
-  }
-
-  fn get_schema_instances(&self) -> Vec<Arc<RwLock<dyn SchemaInstance>>> {
-    self.instances.clone()
-  }
-
   fn get_schema_instances_within_range(
     &self,
     bit_start: u64,
@@ -208,6 +198,24 @@ impl State for VariableSchemaInstance {
       })
       .cloned()
       .collect()
+  }
+
+  fn clean_state(&mut self) {
+    self.state.write().unwrap().clean_state()
+  }
+}
+
+impl ProcessedState for VariableSchemaInstance {
+  fn get_buffer(&self) -> Arc<Buffer> {
+    self.state.read().unwrap().get_buffer()
+  }
+
+  fn get_value_range(&self, bit_start: u64, bit_end: u64, big_endian: bool) -> Option<Number> {
+    self
+      .state
+      .read()
+      .unwrap()
+      .get_value_range(bit_start, bit_end, big_endian)
   }
 
   fn get_variable_instance(&self, tag: &std::sync::Arc<Tag>) -> Option<Arc<dyn VariableInstance>> {

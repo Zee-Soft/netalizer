@@ -1,4 +1,6 @@
 use std::{mem, sync::Arc};
+
+use crate::Number;
 //use std::assert;
 
 pub struct Buffer {
@@ -10,7 +12,7 @@ impl Buffer {
     Buffer { data }
   }
 
-  pub fn get_value_range(&self, bit_start: u64, bit_end: u64, _big_endian: bool) -> Option<u64> {
+  pub fn get_value_range(&self, bit_start: u64, bit_end: u64, _big_endian: bool) -> Option<Number> {
     let mut start_byte: usize = (bit_start / 8) as usize;
     let mut end_byte: usize =
       (bit_end / 8) as usize + (if bit_end % 8 != 0 { 1 } else { 0 }) as usize;
@@ -34,7 +36,7 @@ impl Buffer {
         value >>= 7 - ((bit_end % 8) - 1);
       }
       value &= (1 << (bit_end - bit_start)) - 1;
-      return Some(value);
+      return Some(value as Number);
     } else {
       let mut val = (self.data[start_byte] & ((1 << (bit_start % 8)) as u8 - 1)) as u64;
 
@@ -48,7 +50,7 @@ impl Buffer {
       if bit_end % 8 != 0 {
         val >>= 7 - ((bit_end % 8) - 1);
       }
-      return Some(val);
+      return Some(val as Number);
     }
   }
 

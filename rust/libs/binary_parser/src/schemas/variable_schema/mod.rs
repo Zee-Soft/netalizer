@@ -4,6 +4,7 @@ mod state;
 use std::sync::Arc;
 use std::sync::RwLock;
 
+use crate::traits::PreprocessedState;
 use state::VariableSchemaInstance;
 
 use super::StaticSchema;

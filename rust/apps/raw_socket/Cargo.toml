@@ -18,7 +18,7 @@ tokio = { version = "1.39.2", features = ["full", "net"] }
 futures = { version = "0.3.30", features = ["async-await"] }
 futures-channel = "0.3.30"
 futures-util = "0.3.30"
-tungstenite = "0.23.0"
+tungstenite = "0.24.0"
 tokio-tungstenite = "*"
 pcap = { version = "2.0.0" }
 anyhow = { version = "1" }
