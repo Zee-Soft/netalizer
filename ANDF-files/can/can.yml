@@ -1,9 +1,9 @@
 version: 1.0.0
 hooks:
   - expression: "1" # always true
-    location: parser.main
+    location: frame.payload
     decoding:
-      name: Frame
+      name: CAN_Frame
       type: group
       fields:
         - name: ArbId
