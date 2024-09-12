@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use crate::expression::Expression;
 use crate::tags::Tag;
-use crate::traits::Schema;
+use crate::traits::{Schema, SchemaInitializer};
 
 #[derive(Debug)]
 pub struct Hook {
@@ -12,9 +12,13 @@ pub struct Hook {
 }
 
 impl Hook {
-  pub fn new(schema: Arc<dyn Schema>, expression: Arc<Expression>, location: Arc<Tag>) -> Hook {
+  pub fn new(
+    schema: Arc<dyn SchemaInitializer>,
+    expression: Arc<Expression>,
+    location: Arc<Tag>,
+  ) -> Hook {
     Hook {
-      schema,
+      schema: schema.init(),
       expression,
       location,
     }

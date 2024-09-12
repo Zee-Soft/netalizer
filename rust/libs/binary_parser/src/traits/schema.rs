@@ -7,11 +7,16 @@ use super::State;
 use crate::tags::Tag;
 use crate::traits::Variable;
 use crate::traits::VariableInstance;
+use crate::Hooks;
 
 use anyhow::Result;
 
-pub trait Schema: Send + Sync + Debug {
-  fn parse(&self, state: &Arc<RwLock<dyn State>>) -> Result<()>;
+pub trait SchemaInitializer: Send {
+  fn init(&self) -> Arc<dyn Schema>;
+}
+
+pub trait Schema: Send + Debug {
+  fn parse(&self, state: &Arc<RwLock<dyn State>>, hooks: &Arc<RwLock<Hooks>>) -> Result<()>;
 
   fn get_instance(&self, state: &Arc<RwLock<dyn State>>) -> Arc<RwLock<dyn SchemaInstance>>;
 }

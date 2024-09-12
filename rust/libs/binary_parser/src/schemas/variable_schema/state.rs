@@ -156,14 +156,6 @@ impl State for VariableSchemaInstance {
     self.state.read().unwrap().get_buffer_position()
   }
 
-  fn get_hook(&self, tag: &std::sync::Arc<Tag>) -> Option<Arc<Hook>> {
-    self.state.read().unwrap().get_hook(tag)
-  }
-
-  fn get_hooks(&self) -> Arc<RwLock<Hooks>> {
-    self.state.read().unwrap().get_hooks()
-  }
-
   fn set_buffer_position(&mut self, increment: u64) {
     self.state.write().unwrap().set_buffer_position(increment)
   }

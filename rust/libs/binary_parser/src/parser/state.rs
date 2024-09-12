@@ -8,6 +8,7 @@ use crate::tags::Tag;
 use crate::traits::PreprocessedState;
 use crate::traits::ProcessedState;
 use crate::traits::Schema;
+use crate::traits::SchemaInitializer;
 use crate::traits::SchemaInstance;
 use crate::traits::State;
 use crate::traits::VariableInstance;
@@ -32,7 +33,7 @@ impl ParseState {
     let state = Arc::new(RwLock::new(ParseState {
       buffer,
       buffer_position: 0,
-      hooks,
+      hooks: hooks.clone(),
       instances: Vec::new(),
       state: HashMap::new(),
     }));
@@ -48,10 +49,11 @@ impl ParseState {
         )),
         false,
       )
-      .build();
+      .build()
+      .init();
 
     static_scheme
-      .parse(&(state.clone() as Arc<RwLock<dyn State>>))
+      .parse(&(state.clone() as Arc<RwLock<dyn State>>), &hooks.clone())
       .unwrap();
     state as Arc<RwLock<dyn State>>
   }

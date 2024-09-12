@@ -1,8 +1,9 @@
 use std::sync::{Arc, RwLock};
 
-use binary_parser::{Expression, LoopState, NextSegment, Number, StaticSchemaBuilder, Tag};
-
 use crate::traits::EditableVariable;
+use binary_parser::{
+  Expression, LoopState, NextSegment, Number, SchemaInitializer, StaticSchemaBuilder, Tag,
+};
 
 #[derive(Clone)]
 pub struct SchemaVar {
@@ -165,7 +166,8 @@ pub fn build_segment_to_next_segment(schema: &Arc<RwLock<BuildNextSegment>>) -> 
           )
         })
         .0
-        .build(),
+        .build()
+        .init(),
       next_segment: next_segment
         .as_ref()
         .map(|f| build_segment_to_next_segment(&f.clone())),

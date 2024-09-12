@@ -5,6 +5,7 @@ use crate::tags::Tag;
 
 use crate::instance::Instance;
 use crate::traits::Schema;
+use crate::traits::SchemaInitializer;
 use crate::traits::SchemaInstance;
 use crate::traits::State;
 use crate::traits::Variable;
@@ -51,9 +52,9 @@ impl StaticSchemaBuilder {
     self.variables.len()
   }
 
-  pub fn build(self) -> StaticSchema {
+  pub fn build(self) -> StaticSchemeInitializer {
     let length = Self::calculate_length_expression_rec(&self.variables_included_in_length[..]);
-    StaticSchema {
+    StaticSchemeInitializer {
       schema: Arc::new(StaticSchemaState {
         length_of_schema: Arc::new(length),
         variables: Arc::new(self.variables),
@@ -90,6 +91,18 @@ impl StaticSchemaBuilder {
         ]),
       ]);
     }
+  }
+}
+
+pub struct StaticSchemeInitializer {
+  schema: Arc<StaticSchemaState>,
+}
+
+impl SchemaInitializer for StaticSchemeInitializer {
+  fn init(&self) -> Arc<dyn Schema> {
+    Arc::new(StaticSchema {
+      schema: self.schema.clone(),
+    })
   }
 }
 

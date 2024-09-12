@@ -44,9 +44,13 @@ impl Parser {
     state: Arc<RwLock<dyn State>>,
     hook_tag: &Arc<Tag>,
   ) -> Option<Arc<RwLock<dyn ProcessedState>>> {
-    let hook = state.read().unwrap().get_hook(&hook_tag)?;
+    let hook = self
+      .hooks
+      .read()
+      .unwrap()
+      .get_schema(&hook_tag, &*state.read().unwrap())?;
 
-    match hook.get_schema().parse(&state).ok() {
+    match hook.get_schema().parse(&state, &self.hooks).ok() {
       None => return None,
       _ => (),
     };

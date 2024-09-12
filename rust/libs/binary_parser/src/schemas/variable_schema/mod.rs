@@ -1,10 +1,14 @@
 mod group_variable;
 mod state;
 
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::RwLock;
 
+use crate::hooks;
 use crate::traits::PreprocessedState;
+use crate::traits::SchemaInitializer;
+use crate::Hooks;
 use state::VariableSchemaInstance;
 
 use super::StaticSchema;
@@ -19,26 +23,26 @@ use anyhow::{Error, Result};
 #[derive(Debug, Clone)]
 pub struct LoopState {
   pub key: Arc<Tag>,
-  pub initial: Arc<Expression>,
-  pub increment: Arc<Expression>,
+  pub initial: Rc<Expression>,
+  pub increment: Rc<Expression>,
 }
 
 #[derive(Debug)]
 pub enum NextSegment {
   If {
-    expression: Arc<Expression>,
-    if_true_segment: Arc<NextSegment>,
-    if_false_segment: Option<Arc<NextSegment>>,
+    expression: Rc<Expression>,
+    if_true_segment: Rc<NextSegment>,
+    if_false_segment: Option<Rc<NextSegment>>,
   },
   Switch {
-    expression: Arc<Expression>,
-    cases: std::collections::HashMap<i64, Option<Arc<NextSegment>>>,
-    default: Option<Arc<NextSegment>>,
+    expression: Rc<Expression>,
+    cases: std::collections::HashMap<i64, Option<Rc<NextSegment>>>,
+    default: Option<Rc<NextSegment>>,
   },
   Loop {
-    condition: Arc<Expression>,
-    if_continue_segment: Arc<NextSegment>,
-    if_break_segment: Option<Arc<NextSegment>>,
+    condition: Rc<Expression>,
+    if_continue_segment: Rc<NextSegment>,
+    if_break_segment: Option<Rc<NextSegment>>,
     loop_states: Vec<LoopState>,
   },
   Hook {
@@ -47,7 +51,7 @@ pub enum NextSegment {
     next_segment: Option<Arc<NextSegment>>,
   },
   Schema {
-    schema: StaticSchema,
+    schema: Arc<dyn Schema>,
     next_segment: Option<Arc<NextSegment>>,
   },
   GroupStart {
@@ -59,26 +63,39 @@ pub enum NextSegment {
   },
 }
 
-#[derive(Debug)]
-pub struct VariableSchema {
-  starting_group: Arc<NextSegment>,
+pub struct VariableSchemaInitializer {
+  starting_group: Rc<NextSegment>,
 }
 
-impl VariableSchema {
-  pub fn new(starting_group: Arc<NextSegment>) -> Result<VariableSchema> {
+impl VariableSchemaInitializer {
+  pub fn new(starting_group: Arc<NextSegment>) -> Result<VariableSchemaInitializer> {
     if let NextSegment::GroupStart { .. } = starting_group.clone().as_ref() {
-      Ok(VariableSchema { starting_group })
+      Ok(VariableSchemaInitializer { starting_group })
     } else if let NextSegment::Schema { .. } = starting_group.clone().as_ref() {
-      Ok(VariableSchema { starting_group })
+      Ok(VariableSchemaInitializer { starting_group })
     } else {
       Err(Error::msg("VariableSchema must start with a group"))
     }
   }
 }
 
+impl SchemaInitializer for VariableSchemaInitializer {
+  fn init(&self) -> Rc<dyn Schema> {
+    Rc::new(VariableSchema {
+      starting_group: self.starting_group.clone(),
+    })
+  }
+}
+
+#[derive(Debug)]
+pub struct VariableSchema {
+  starting_group: Rc<NextSegment>,
+}
+
 fn process_schema(
   segment: &Arc<NextSegment>,
   state: &Arc<RwLock<VariableSchemaInstance>>,
+  hooks: &Arc<RwLock<crate::Hooks>>,
 ) -> Result<()> {
   let next = match segment.as_ref() {
     NextSegment::If {
@@ -149,10 +166,14 @@ fn process_schema(
     } => {
       let current_location = state.read().unwrap().get_buffer_position();
 
-      state.read().unwrap().get_hook(&hook).and_then(|hook| {
-        let state: Arc<RwLock<dyn State>> = state.clone();
-        Some(hook.get_schema().parse(&state).ok()?)
-      });
+      hooks
+        .read()
+        .unwrap()
+        .get_schema(hook, &*state.read().unwrap())
+        .and_then(|hook| {
+          let state: Arc<RwLock<dyn State>> = state.clone();
+          Some(hook.get_schema().parse(&state, hooks).ok()?)
+        });
 
       state
         .read()
@@ -174,7 +195,7 @@ fn process_schema(
       schema,
     } => {
       let state: Arc<RwLock<dyn State>> = state.clone();
-      schema.parse(&state)?;
+      schema.parse(&state, hooks)?;
       Ok(group.clone())
     }
     NextSegment::GroupStart {
@@ -191,15 +212,15 @@ fn process_schema(
   }?;
 
   match next {
-    Some(x) => return process_schema(&x, state),
+    Some(x) => return process_schema(&x, state, hooks),
     None => return Ok(()),
   }
 }
 
 impl Schema for VariableSchema {
-  fn parse(&self, state: &Arc<RwLock<dyn State>>) -> Result<()> {
+  fn parse(&self, state: &Arc<RwLock<dyn State>>, hooks: &Arc<RwLock<Hooks>>) -> Result<()> {
     let state = VariableSchemaInstance::new(state);
-    process_schema(&self.starting_group, &state)
+    process_schema(&self.starting_group, &state, hooks)
   }
 
   fn get_instance(

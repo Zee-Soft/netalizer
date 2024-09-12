@@ -103,7 +103,7 @@ use protocol_to_hook::gen_hook_from_protocol;
   #[test]
   fn test_read_db() -> Result<()> {
     env_logger::builder().filter_level(LevelFilter::Info).init();
-    let protocol = read_db(
+    let protocol = gen_hook_from_dbc_string(
       r#"
 VERSION ""
 

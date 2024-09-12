@@ -3,6 +3,7 @@ mod state;
 mod variable;
 
 pub use schema::Schema;
+pub use schema::SchemaInitializer;
 pub use schema::SchemaInstance;
 pub use state::PreprocessedState;
 pub use state::ProcessedState;
