@@ -25,6 +25,7 @@ pub fn gen_schema_from_protocol(
   decoding: &Arc<DecodingSchema>,
   states: &HashMap<String, u64>,
 ) -> Option<Arc<NextSegment>> {
+  println!("decoding {:#?}", decoding);
   if let Some(next_segment) =
     get_segment_recur_single(decoding.clone(), &None, states, &"".to_string())
   {

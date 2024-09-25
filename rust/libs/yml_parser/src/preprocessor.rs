@@ -4,20 +4,22 @@ use anyhow::Result;
 use regex::Regex;
 use serde_yaml::Value;
 
+use std::collections::HashSet;
 use std::{env, fs, path::Path};
 
 use crate::file_open::gen_protocol_from_yml;
 use crate::file_open::gen_protocol_parameters_from_yml;
 
 pub fn preprocessor(yml: Protocol) -> Result<Protocol> {
-  preprocessor_internal(yml, &get_file)
+  let mut file_names: HashSet<String> = HashSet::new();
+  preprocessor_internal(yml, &mut file_names)
 }
 
 fn get_file(file_path: &str) -> Result<String> {
   let decoding_file_location = env::var("NETALIZER_FILE_ARCHIVE_LOCATION").unwrap_or(String::from(
     env::current_dir()
       .unwrap_or_default()
-      .join("files")
+      .join("ANDF-files")
       .to_str()
       .unwrap_or(""),
   ));
@@ -27,16 +29,21 @@ fn get_file(file_path: &str) -> Result<String> {
     .replace("/", std::path::MAIN_SEPARATOR_STR)
     .replace("{{NETALIZER_ARCHIVE}}", &decoding_file_location);
   let path = Path::new(&file_location);
-  Ok(fs::read_to_string(&path).context(format!("could not open file {}", file_path))?)
+  Ok(fs::read_to_string(&path).context(format!("could not open file {}", file_location))?)
 }
 
 fn preprocessor_internal(
   mut yml: Protocol,
-  get_file: &dyn Fn(&str) -> Result<String>,
+  processed_files: &mut HashSet<String>,
 ) -> Result<Protocol> {
   if yml.template.is_some() {
     if let Some(templates) = yml.template.as_ref() {
       for template in templates.iter() {
+        if processed_files.contains(&template.file) {
+          return Err(anyhow::anyhow!("Recursion detected in template processing"));
+        }
+        processed_files.insert(template.file.clone());
+
         let mut file_content = get_file(template.file.as_str())?;
 
         let file_parameters = gen_protocol_parameters_from_yml(&file_content).context(format!(
@@ -143,8 +150,14 @@ fn preprocessor_internal(
           }
         }
 
-        let protocol = gen_protocol_from_yml(&file_content)
-          .context("could not parser file after preprocessing")?;
+        let protocol = preprocessor_internal(
+          gen_protocol_from_yml(&file_content).context(format!(
+            "could not generate protocol for file {} after preprocessing",
+            template.file
+          ))?,
+          processed_files,
+        )
+        .context(format!("could not pre process  file {}", template.file))?;
         yml.decodings = match yml.decodings {
           Some(mut variables) => {
             if let Some(protocol_variables) = protocol.decodings {
@@ -167,6 +180,7 @@ mod tests {
   use crate::file_open::gen_protocol_from_yml;
 
   use super::preprocessor;
+  use std::collections::HashSet;
 
   #[test]
   fn it_works() -> Result<(), Box<dyn std::error::Error>> {

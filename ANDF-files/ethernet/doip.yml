@@ -12,6 +12,7 @@ decodings:
     long_name: Diagnostic over IP
     short_name: DoIP
     tag: doip
+    type: group
     fields:
       - name: Protocol Version
         length: 8
@@ -127,6 +128,7 @@ decodings:
         name: DoIP entity status response
         extend: EntityStatusResponse
   Announcement:
+    type: group
     fields:
       - name: VIN
         length: 136
@@ -164,6 +166,7 @@ decodings:
             start: 17
             end: 255
   RoutingActivationRequest:
+    type: group
     fields:
       - name: Source Address
         tag: sa
@@ -189,6 +192,7 @@ decodings:
         enable: ^.^.^.length > 7
         length: 32
   RoutingActivationResponse:
+    type: group
     fields:
       - name: Logical address of external test equipment
         length: 16
@@ -241,6 +245,7 @@ decodings:
         enable: ^.^.^.length > 9
         length: 32
   DiagnosticMessage:
+    type: group
     fields:
       - name: Source Address
         tag: sa
@@ -251,6 +256,7 @@ decodings:
       - name: User Data
         length: ( ^.^.^.length - 4 ) * 8
   DiagnosticMessagePositiveACK:
+    type: group
     fields:
       - name: Source Address
         tag: sa
@@ -273,6 +279,7 @@ decodings:
         enable: ^.^.^.length > 5
         length: ( ^.^.^.length - 5 ) * 8
   DiagnosticMessagePositiveNACK:
+    type: group
     fields:
       - name: Source Address
         tag: sa
@@ -307,14 +314,17 @@ decodings:
         enable: ^.^.^.length > 5
         length: ( ^.^.^.length - 5 ) * 8
   AliveCheckResponse:
+    type: group
     fields:
       - name: Source Address
         length: 16
   DiagnosticInformationReesponse:
+    type: group
     fields:
       - name: Diagnostic power mode
         length: 8
   EntityStatusResponse:
+    type: group
     fields:
       - name: Node type
         length: 8

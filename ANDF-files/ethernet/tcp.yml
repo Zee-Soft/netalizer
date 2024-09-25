@@ -6,6 +6,7 @@ hooks:
       long_name: Transmission Control Protocol
       short_name: TCP
       tag: tcp
+      type: group
       fields:
         - name: Source port
           short_name: Source port
@@ -58,10 +59,11 @@ hooks:
           tag: payload
           length: "ip.payload:length - ( ^.offset * 4 * 8 )"
           type: hook
-variables:
+decodings:
   Flags:
     mask_type: all
     length: 12
+    type: group
     fields:
       - long_name: Reserved
         short_name: Reserved

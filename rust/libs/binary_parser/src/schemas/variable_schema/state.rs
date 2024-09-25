@@ -2,9 +2,8 @@ use std::sync::{Arc, RwLock};
 
 use crate::{
   expression::Number,
-  hooks::Hooks,
-  traits::{PreprocessedState, ProcessedState, Schema, SchemaInstance, State},
-  Buffer, Expression, Hook, NextSegment, Tag, Variable, VariableInstance, VariableType,
+  traits::{PreprocessedState, ProcessedState, SchemaInstance, State},
+  Buffer, Expression, NextSegment, Tag, Variable, VariableInstance, VariableType,
 };
 
 use super::group_variable::GroupVariableSchema;
@@ -154,14 +153,6 @@ impl State for VariableSchemaInstance {
 
   fn get_buffer_position(&self) -> u64 {
     self.state.read().unwrap().get_buffer_position()
-  }
-
-  fn get_hook(&self, tag: &std::sync::Arc<Tag>) -> Option<Arc<Hook>> {
-    self.state.read().unwrap().get_hook(tag)
-  }
-
-  fn get_hooks(&self) -> Arc<RwLock<Hooks>> {
-    self.state.read().unwrap().get_hooks()
   }
 
   fn set_buffer_position(&mut self, increment: u64) {

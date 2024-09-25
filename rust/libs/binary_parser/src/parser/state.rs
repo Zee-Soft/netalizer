@@ -12,7 +12,6 @@ use crate::traits::SchemaInstance;
 use crate::traits::State;
 use crate::traits::VariableInstance;
 use crate::Endianess;
-use crate::Hook;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -21,7 +20,6 @@ use std::sync::RwLock;
 pub struct ParseState {
   buffer: Arc<Buffer>,
   buffer_position: u64,
-  hooks: Arc<RwLock<Hooks>>,
   instances: Vec<Arc<RwLock<dyn SchemaInstance>>>,
   state: HashMap<std::sync::Arc<Tag>, Number>,
 }
@@ -32,7 +30,6 @@ impl ParseState {
     let state = Arc::new(RwLock::new(ParseState {
       buffer,
       buffer_position: 0,
-      hooks,
       instances: Vec::new(),
       state: HashMap::new(),
     }));
@@ -51,7 +48,7 @@ impl ParseState {
       .build();
 
     static_scheme
-      .parse(&(state.clone() as Arc<RwLock<dyn State>>))
+      .parse(&(state.clone() as Arc<RwLock<dyn State>>), &hooks.clone())
       .unwrap();
     state as Arc<RwLock<dyn State>>
   }
@@ -89,14 +86,6 @@ impl State for ParseState {
 
   fn get_buffer_position(&self) -> u64 {
     self.buffer_position
-  }
-
-  fn get_hook(&self, tag: &std::sync::Arc<Tag>) -> Option<Arc<Hook>> {
-    self.hooks.read().ok()?.get_schema(tag, self)
-  }
-
-  fn get_hooks(&self) -> Arc<RwLock<Hooks>> {
-    self.hooks.clone()
   }
 
   fn set_buffer_position(&mut self, increment: u64) {

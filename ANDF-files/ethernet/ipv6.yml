@@ -8,6 +8,7 @@ decodings:
   Decoding:
     long_name: Internet Protocol Version 6
     name: IPv6
+    type: group
     fields:
       - name: Version
         length: 4
@@ -490,6 +491,7 @@ decodings:
   TrafficClass:
     summary: true
     mask_type: all
+    type: group
     fields:
       - name: DSCP
         long_name: Differentiated Services Codepoint
@@ -556,6 +558,7 @@ decodings:
           - name: Congestion Experienced
             value: 3
   IPV6Address:
+    type: group
     fields:
       - name: ipv6 address
         length: 128

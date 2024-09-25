@@ -40,7 +40,7 @@ mod tests {
 
   use std::sync::Arc;
 
-  use binary_parser::{Buffer, Parser};
+  use binary_parser::Parser;
 
   use anyhow::{Context, Result};
   use protocol_to_hook::gen_hook_from_protocol;
@@ -51,9 +51,8 @@ mod tests {
       .context("Failed to get current directory")?
       .join("..")
       .join("..")
-      .join("libs")
-      .join("yml_parser")
-      .join("files")
+      .join("..")
+      .join("ANDF-files")
       .join("frame.yml");
 
     let yml = fs::read_to_string(path).context("Failed to read frame.yml")?;

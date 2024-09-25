@@ -1,6 +1,6 @@
 version: 1.0.0
 template:
-  - file: file://{{NETALIZER_ARCIVE}}/ethernet/mrp.yml
+  - file: file://{{NETALIZER_ARCHIVE}}/ethernet/mrp.yml
     parameters:
       MRPDU_AttributeListType_Enabled: false
       MRPDU_FourPack_Enabled: "false"

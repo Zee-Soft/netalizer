@@ -11,6 +11,7 @@ use crate::traits::Variable;
 use crate::traits::VariableInstance;
 use crate::Expression;
 use crate::FunctionType;
+use crate::Hooks;
 use crate::OperatorType;
 use crate::Token;
 
@@ -127,7 +128,7 @@ impl StaticSchema {
 }
 
 impl Schema for StaticSchema {
-  fn parse(&self, state: &Arc<RwLock<dyn State>>) -> Result<()> {
+  fn parse(&self, state: &Arc<RwLock<dyn State>>, _hooks: &Arc<RwLock<Hooks>>) -> Result<()> {
     let current_location = state.read().unwrap().get_buffer_position();
     state
       .write()

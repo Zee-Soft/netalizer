@@ -1,8 +1,7 @@
 use std::sync::{Arc, RwLock};
 
-use binary_parser::{Expression, LoopState, NextSegment, Number, StaticSchemaBuilder, Tag};
-
 use crate::traits::EditableVariable;
+use binary_parser::{Expression, LoopState, NextSegment, Number, StaticSchemaBuilder, Tag};
 
 #[derive(Clone)]
 pub struct SchemaVar {
@@ -141,31 +140,33 @@ pub fn build_segment_to_next_segment(schema: &Arc<RwLock<BuildNextSegment>>) -> 
       schema,
       next_segment,
     } => NextSegment::Schema {
-      schema: schema
-        .iter()
-        .rev()
-        .fold((StaticSchemaBuilder::new(), 0), |b, f| {
-          (
-            b.0.add_variable(
-              f.variable
-                .clone()
-                .as_arc_variable(Expression::Constant(b.1 as Number)),
-              f.change_buffer_position,
-            ),
-            b.1
-              + if f.change_buffer_position == true {
-                if let Expression::Constant(x) = f.variable.get_length().as_ref() {
-                  x.clone() as u64
+      schema: Arc::new(
+        schema
+          .iter()
+          .rev()
+          .fold((StaticSchemaBuilder::new(), 0), |b, f| {
+            (
+              b.0.add_variable(
+                f.variable
+                  .clone()
+                  .as_arc_variable(Expression::Constant(b.1 as Number)),
+                f.change_buffer_position,
+              ),
+              b.1
+                + if f.change_buffer_position == true {
+                  if let Expression::Constant(x) = f.variable.get_length().as_ref() {
+                    x.clone() as u64
+                  } else {
+                    0
+                  }
                 } else {
                   0
-                }
-              } else {
-                0
-              },
-          )
-        })
-        .0
-        .build(),
+                },
+            )
+          })
+          .0
+          .build(),
+      ),
       next_segment: next_segment
         .as_ref()
         .map(|f| build_segment_to_next_segment(&f.clone())),

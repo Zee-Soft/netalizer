@@ -75,7 +75,7 @@ pub trait VariableInstance: Send + Sync {
 impl Debug for dyn VariableInstance {
   fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
     let mut binding = f.debug_struct("VariableInstance");
-    let mut format = binding.field("Variable", &self.get_variable());
+    let format = binding.field("Variable", &self.get_variable());
 
     if let Some(value) = self.get_value() {
       format.field("Value", &value);

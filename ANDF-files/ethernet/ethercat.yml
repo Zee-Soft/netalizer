@@ -12,6 +12,7 @@ hooks:
 
 decodings:
   Decoding:
+    type: group
     name: EtherCAT
     fields:
       - name: Length
@@ -40,6 +41,7 @@ decodings:
         enable: ^.type == 5
 
   PDU:
+    type: group
     fields:
       - long_name: Command
         name: CMD
@@ -150,6 +152,7 @@ decodings:
         name: WKC
         length: 16
   PublisherHeader:
+    type: group
     fields:
       - long_name: Publisher ID
         name: PubID
@@ -168,6 +171,7 @@ decodings:
           type: count
           expression: ^.cntnv
   NetworkVar:
+    type: group
     fields:
       - name: Index
         tag: index
@@ -184,6 +188,7 @@ decodings:
       - name: Data
         length: ^.len * 8
   Mailbox:
+    type: group
     fields:
       - name: Length
         length: 16

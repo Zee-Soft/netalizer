@@ -1,2 +1,2 @@
-[target.arm-unknown-linux-gnueabihf]
-rustflags = ["-C", "linker-flavor=ld.lld"]
+# [target.arm-unknown-linux-gnueabihf]
+# rustflags = ["-C", "linker-flavor=ld.lld"]

@@ -5,6 +5,7 @@ hooks:
     decoding:
       long_name: Internet Control Message Protocol
       name: ICMP
+      type: group
       fields:
         - name: Type
           length: 8

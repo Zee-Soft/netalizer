@@ -13,6 +13,7 @@ hooks:
 
 decodings:
   Decoding:
+    type: group
     name: SOME/IP
     tag: someip
     fields:
@@ -86,6 +87,7 @@ decodings:
     length: 32
     format: hex
     summary: true
+    type: group
     fields:
       - name: Service ID
         length: 16
@@ -101,6 +103,7 @@ decodings:
     length: 32
     format: hex
     summary: true
+    type: group
     fields:
       - name: Client ID
         length: 16

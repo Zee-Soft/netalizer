@@ -42,8 +42,10 @@ pub async fn subscribe_to_ethernet_socket(
     vector.push(network_num);
     vector.extend_from_slice(&data);
 
-    println!("{:?}", vector);
-    println!("send {:#?}", tx.send(Arc::new(vector)).await);
+    // println!("{:?}", vector);
+
+    tx.send(Arc::new(vector)).await;
+    // println!("send {:#?}",);
   }
 
   Ok(())

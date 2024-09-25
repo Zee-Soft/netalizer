@@ -13,6 +13,7 @@ hooks:
 decodings:
   Decoding:
     tag: ptp
+    type: group
     fields:
       - tag: version
         length: 4
@@ -26,12 +27,14 @@ decodings:
             enable: ptp.version == 2
             extend: PTPv2
   PTPv2:
+    type: group
     fields:
       - tag: header
         extend: PTPv2Header
       - extend: Payload
   PTPv2Header:
     length: 272
+    type: group
     fields:
       - name: Transport specific
         extend: TransportSpecific
@@ -112,6 +115,7 @@ decodings:
     mask_type: all
     length: 4
     summary: true
+    type: group
     fields:
       - name: reserved
         length: 3
@@ -120,6 +124,7 @@ decodings:
   PTPv2Flags:
     mask_type: all
     summary: true
+    type: group
     length: 16
     fields:
       - name: reserved
@@ -176,6 +181,7 @@ decodings:
       - extend: Management
         enable: "ptp.v2.messagetype == #Message_Type_Management"
   Announce:
+    type: group
     fields:
       - name: Origin Timestamp
         extend: Timestamp
@@ -196,42 +202,50 @@ decodings:
       - name: Time Source
         length: 8
   Sync:
+    type: group
     fields:
       - name: Origin Timestamp
         extend: Timestamp
   Delay_Req:
+    type: group
     fields:
       - name: Origin Timestamp
         extend: Timestamp
   Follow_Up:
+    type: group
     fields:
       - name: Precise Origin Timestamp
         extend: Timestamp
   Delay_Resp:
+    type: group
     fields:
       - name: Recieve Timestamp
         extend: Timestamp
       - name: Requestion Port Identity
         extend: PortIdentity
   PDelay_Req:
+    type: group
     fields:
       - name: Origin Timestamp
         extend: Timestamp
       - name: reserved
         length: 80
   PDelay_Resp:
+    type: group
     fields:
       - name: Request Recept Timestamp
         extend: Timestamp
       - name: Request Receipt Timestamp
         extend: PortIdentity
   PDelay_Resp_Follow_Up:
+    type: group
     fields:
       - name: Response Origin Timestamp
         extend: Timestamp
       - name: Response Port identity
         extend: PortIdentity
   Signaling:
+    type: group
     fields:
       - name: Target Port Identity
         extend: PortIdentity
@@ -239,6 +253,7 @@ decodings:
         extend: TLV
         length: "( ptp.v2.messagelength * 8 ) - 272" # 272 is the length of the header
   Management:
+    type: group
     fields:
       - name: Target Prot Identity
         extend: PortIdentity
@@ -271,6 +286,7 @@ decodings:
       - name: Management TLV
         extend: ManagementTLV
   TLV:
+    type: group
     fields:
       - name: TLV Type
         tag: type
@@ -340,11 +356,13 @@ decodings:
       - enable: "^.type == #TLV_Type_MANAGEMENT_ERROR_STATUS"
         extend: ManagementErrorStatusTLV
   ManagementTLV:
+    type: group
     fields:
       - extend: ManagementId
       - name: data
         length: ( ^.^.length - 2 ) * 8
   ManagementId:
+    type: group
     fields:
       - name: Management ID
         length: 16
@@ -464,6 +482,7 @@ decodings:
           - name: Reserved
             value: 65535
   ManagementErrorStatusTLV:
+    type: group
     fields:
       - name: Managemernt Error Id
         length: 16
@@ -504,6 +523,7 @@ decodings:
       - name: pad
         length: "( ( ^.^.length - 8 ) - ^.text:lenght ) * 8 "
   OrganizationExtensionTLV:
+    type: group
     fields:
       - name: Organization Id
         length: 24
@@ -512,11 +532,13 @@ decodings:
       - name: Data
         length: ( ^.^.length - 6 ) * 8
   PathTraceTLV:
+    type: group
     fields:
       - name: Path Sequence
         extend: ClockIdentity
         length: ^.^.length / 8
   AlternateTimeOffsetTLV:
+    type: group
     fields:
       - name: Key Field
         length: 8
@@ -531,6 +553,7 @@ decodings:
       - name: Display Name
         extend: PTPv2Text
   AuthenticationTLV:
+    type: group
     fields:
       - name: Lifetime ld
         length: 16
@@ -568,6 +591,7 @@ decodings:
         enabled: "^.algorithmid == #Algorithm_Id_hmacsha1"
         length: 4
   AuthenticationChallengeTLV:
+    type: group
     fields:
       - name: challengeType
         length: 8
@@ -578,6 +602,7 @@ decodings:
       - name: Response nonce
         length: 32
   SecurityAssociationUpdateTLV:
+    type: group
     fields:
       - name: address Type
         length: 8
@@ -600,16 +625,19 @@ decodings:
       - name: Next Lifetime Id
         length: 16
   CumFreqScaleFactorOffset:
+    type: group
     fields:
       - name: Cumulative Frequecy Scale Daactor offset
         length: 32
   TimeInterval:
+    type: group
     fields:
       - name: Time Interval
         length: 64
         type: int
         unit: ns
   Timestamp:
+    type: group
     length: 80
     fields:
       - name: Seconds
@@ -621,15 +649,18 @@ decodings:
         summary: true
         unit: ns
   ClockIdentity:
+    type: group
     fields:
       - name: Clock Identity
         length: 64
   PortIdentity:
+    type: group
     fields:
       - extend: ClockIdentity
       - name: Port Number
         length: 16
   PortAddress:
+    type: group
     fields:
       - name: networkProtocol
         length: 16
@@ -639,6 +670,7 @@ decodings:
       - name: Address Field
         length: ^.addresslength
   ClockQuality:
+    type: group
     fields:
       - name: Clock Class
         length: 8
@@ -647,6 +679,7 @@ decodings:
       - name: Offset Scaled Log Variance
         length: 16
   PTPv2Text:
+    type: group
     fields:
       - name: Length
         tag: length
@@ -654,6 +687,7 @@ decodings:
       - name: Value
         length: ^.length
   FaultRecord:
+    type: group
     fields:
       - name: Fault Record Length
         length: 16

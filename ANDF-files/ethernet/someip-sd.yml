@@ -8,8 +8,10 @@ hooks:
     decoding:
       name: SOME/IP-SD
       tag: someipsd
+      type: group
       fields:
         - name: Flags
+          type: group
           fields:
             - name: Reboot
               short_name: Reboot
@@ -51,6 +53,7 @@ decodings:
         name: Type2Entry
         enable: .type == 6 || .type == 7
   Type1Entry:
+    type: group
     fields:
       - name: Type
         short_name: Type
@@ -84,6 +87,7 @@ decodings:
       - name: Minor Version
         length: 32
   Type2Entry:
+    type: group
     fields:
       - name: Type
         short_name: Type
@@ -144,6 +148,7 @@ decodings:
         tag: ipv6
         enable: .type == 0x06 || .type == 0x16 || .type == 0x26
   ConfigurationOption:
+    type: group
     fields:
       - name: Length
         length: 16
@@ -161,6 +166,7 @@ decodings:
         length: .length - 24
         format: hex
   IPv4Option:
+    type: group
     fields:
       - name: Length
         length: 16
@@ -195,6 +201,7 @@ decodings:
         length: 16
         summary: true
   IPv6Option:
+    type: group
     fields:
       - name: Length
         length: 16

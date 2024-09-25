@@ -1,4 +1,6 @@
 version: 1.0.0
+template:
+  - file: file://{{NETALIZER_ARCHIVE}}/ethernet/vlan.yml
 hooks:
   - expression: eth.type == 0x88A8
     location: eth.payload

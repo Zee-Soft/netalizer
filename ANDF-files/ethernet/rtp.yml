@@ -6,6 +6,7 @@ hooks:
       name: Real-Time Transport Protocol
       short_name: RTP
       tag: rtp
+      type: group
       fields:
         - name: Version
           short_name: Version

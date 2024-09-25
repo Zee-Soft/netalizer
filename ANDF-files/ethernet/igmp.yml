@@ -9,6 +9,7 @@ decodings:
     short_name: IGMP
     tag: igmp
     long_name: Internet Group Management Protocol
+    type: group
     fields:
       - name: Type
         length: 8
@@ -39,6 +40,7 @@ decodings:
             extend: Request
 
   MessageQuery:
+    type: group
     fields:
       - name: max Resp Code
         length: 8
@@ -63,6 +65,7 @@ decodings:
           expression: ^.nos
         extend: IPV4Address
   ReportMessage:
+    type: group
     fields:
       - name: reserved
         length: 8
@@ -79,6 +82,7 @@ decodings:
           expression: ^.nogr
         extend: GroupRecord
   GroupRecord:
+    type: group
     fields:
       - name: Record Type
         length: 8
@@ -98,6 +102,7 @@ decodings:
       - name: Auxiliary Data
         length: ^.adl * 32
   Request:
+    type: group
     fields:
       - name: max Resp Code
         length: 8

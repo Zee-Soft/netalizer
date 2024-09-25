@@ -3,12 +3,12 @@ use std::{
   sync::Arc,
 };
 
-use anyhow::{Context, Error, Result};
+use anyhow::{Context, Result};
 use protocol_to_hook::DecodingSchema;
 use serde_yaml::Value;
 
 pub fn extend_processing(
-  mut schema: crate::serde_decoding::Protocol,
+  schema: crate::serde_decoding::Protocol,
 ) -> Result<protocol_to_hook::Protocol> {
   let hooks: Vec<protocol_to_hook::HookLister> = if let Some(hooks) = schema.hooks.as_ref() {
     hooks

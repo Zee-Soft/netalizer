@@ -6,17 +6,12 @@ use super::VariableInstance;
 use crate::buffer::Buffer;
 use crate::expression::Expression;
 use crate::expression::Number;
-use crate::hooks::Hooks;
 use crate::tags::Tag;
-use crate::Hook;
 
-pub trait State: Sync + Send + ProcessedState + PreprocessedState {
+pub trait State: Send + Sync + ProcessedState + PreprocessedState {
   fn solve(&self, expression: &Arc<Expression>) -> Option<Number>;
 
   fn get_buffer_position(&self) -> u64;
-
-  fn get_hook(&self, tag: &Arc<Tag>) -> Option<Arc<Hook>>;
-  fn get_hooks(&self) -> Arc<RwLock<Hooks>>;
 
   fn set_buffer_position(&mut self, increment: u64);
   fn increment_buffer_position(&mut self, increment: u64);
@@ -39,7 +34,7 @@ pub trait PreprocessedState {
   fn get_schema_instances(&self) -> Vec<Arc<RwLock<dyn SchemaInstance>>>;
 }
 
-pub trait ProcessedState: Sync + Send {
+pub trait ProcessedState: Send + Sync {
   fn get_buffer(&self) -> Arc<Buffer>;
   fn get_value_range(&self, bit_start: u64, bit_end: u64, big_endian: bool) -> Option<Number>;
 

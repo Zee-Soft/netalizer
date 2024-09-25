@@ -6,6 +6,7 @@ hooks:
       name: Real-Time Transport Control Protocol
       short_name: RTCP
       tag: rtcp
+      type: group
       fields:
         - name: Version
           short_name: Version

@@ -1,4 +1,8 @@
 version: 1.0.0
+template:
+  - file: file://{{NETALIZER_ARCHIVE}}/ethernet/ethernet.yml
+  - file: file://{{NETALIZER_ARCHIVE}}/ethernet/ipv4.yml
+  - file: file://{{NETALIZER_ARCHIVE}}/ethernet/ipv6.yml
 hooks:
   - expression: eth.type = 0x0806
     location: eth.payload

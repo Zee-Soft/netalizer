@@ -12,7 +12,7 @@ decodings:
     fields:
       - long_name: Destination MAC Address
         name: Destination
-        extend: MACAddress2
+        extend: MACAddress
         summary: true
       - long_name: Source MAC Address
         name: source
