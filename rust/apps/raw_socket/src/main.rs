@@ -34,12 +34,19 @@ async fn main() -> Result<()> {
   set.spawn(async move { Ok(get_socket_handle(listener, tx_from_parser.clone()).await) });
 
   set.spawn(async move { process_message::process_message(rx_from_socket).await });
-  // let devices = pcap::Device::list().context("device lookup failed")?;
-  // println!("Using device {:#?}", devices);
 
-  let ethernet0_socket = pcap::Device::lookup()
-    .context("device lookup failed")?
+  let devices = pcap::Device::list().context("device lookup failed")?;
+  // dbg!(devices);
+
+  let ethernet0_socket = devices
+    .into_iter()
+    .find(|d| d.name == "en0")
     .context("no device available")?;
+
+  //  pcap::Device::lookup()
+  //   .context("device lookup failed")?
+  //   .context("no device available")?;
+
   set.spawn(async move {
     subscribe_to_ethernet_socket(ethernet0_socket, 0, tx_from_socket.clone()).await
   });

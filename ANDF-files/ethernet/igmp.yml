@@ -15,25 +15,25 @@ decodings:
         length: 8
       - name: payload
         type: switch
-        switch: ^.Type
-        fields:
-          - case: "0x11"
+        expression: ^.Type
+        cases:
+          "0x11":
             name: Message Query
             extend: MessageQuery
-          - case: "0x22"
+          "0x22":
             name: Report Query
             extend: ReportMessage
-          - case: "0x16"
+          "0x16":
             aliases:
               - igmp.type.request
             name: Request Query 16
             extend: Request
-          - case: "0x17"
+          "0x17":
             aliases:
               - igmp.type.request
             name: Request Query 17
             extend: Request
-          - case: "0x12"
+          "0x12":
             aliases:
               - igmp.type.request
             name: Request Query 12

@@ -85,11 +85,11 @@ fn process_decoding(
 }
 
 fn extract_state_from_decoding(
-  mut decoding: Value,
+  mut decoding_value: Value,
   decodings: &mut HashMap<String, Value>,
   state: &mut HashSet<String>,
 ) -> Result<Value> {
-  if let Some(decoding) = decoding.as_mapping_mut() {
+  if let Some(decoding) = decoding_value.as_mapping_mut() {
     let extend: Option<&Value> = decoding.get("extend");
 
     if let Some(extend) = extend {
@@ -147,7 +147,7 @@ fn extract_state_from_decoding(
     }
   }
 
-  Ok(decoding)
+  Ok(decoding_value)
 }
 
 #[cfg(test)]

@@ -159,18 +159,14 @@ fn process_schema(
           Some(hook.get_schema().parse(&state, hooks).ok()?)
         });
 
-      state
-        .read()
-        .unwrap()
-        .solve(&variable.get_length())
-        .and_then(|length| {
-          Some(
-            state
-              .write()
-              .unwrap()
-              .set_buffer_position(current_location + length as u64),
-          )
-        });
+      let value = state.read().unwrap().solve(&variable.get_length());
+
+      if let Some(length) = value {
+        state
+          .write()
+          .unwrap()
+          .set_buffer_position(current_location + length as u64)
+      };
 
       Ok(next.clone())
     }

@@ -7,10 +7,54 @@
 		{
 			"type": "lldb",
 			"request": "launch",
+			"name": "Launch",
+			"program": "${workspaceFolder}/<program>",
+			"args": [],
+			"cwd": "${workspaceFolder}"
+		},
+		{
+			"type": "lldb",
+			"request": "launch",
 			"name": "Debug",
 			"program": "${workspaceFolder}/<executable file>",
 			"args": [],
 			"cwd": "${workspaceFolder"
+		},
+		{
+			"type": "lldb",
+			"request": "launch",
+			"name": "run raw_socket",
+			"cwd": "${workspaceFolder}/rust",
+			"program": "${workspaceFolder}/rust/target/debug/raw_socket",
+			"preLaunchTask": "rust: cargo build raw_socker",
+			"env": {
+				"NETALIZER_FILE_ARCHIVE_LOCATION": "${workspaceFolder}/ANDF-files"
+			},
+			"args": [],
+			"sourceMap": {},
+			"sourceLanguages": [
+				"rust"
+			]
+		},
+		{
+			"type": "lldb",
+			"request": "launch",
+			"name": "test preprocessor::tests::msrp_test",
+			"cwd": "${workspaceFolder}/rust/libs/yml_parser",
+			"preLaunchTask": "rust: cargo build preprocessor",
+			"program": "${workspaceFolder}/rust/target/debug/deps/yml_parser-a6d706a909ef92ab",
+			"env": {
+				"NETALIZER_FILE_ARCHIVE_LOCATION": "/Users/zn/aria/ANDF-files"
+			},
+			"args": [
+				"preprocessor::tests::msrp_test",
+				"--exact",
+				"--show-output"
+			],
+			"sourceMap": {},
+			"sourceLanguages": [
+				"rust"
+			]
 		}
 	]
 }

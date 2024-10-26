@@ -175,25 +175,25 @@ fn preprocessor_internal(
 
 #[cfg(test)]
 mod tests {
-  use std::{env, fs};
+  use std::{env, fs, path::PathBuf};
+
+  use anyhow::Context;
 
   use crate::file_open::gen_protocol_from_yml;
 
   use super::preprocessor;
-  use std::collections::HashSet;
 
   #[test]
-  fn it_works() -> Result<(), Box<dyn std::error::Error>> {
-    let path = env::current_dir()
-      .unwrap()
-      .join("files")
+  fn msrp_test() -> Result<(), Box<dyn std::error::Error>> {
+    let path = PathBuf::from(env::var("NETALIZER_FILE_ARCHIVE_LOCATION").unwrap_or("".to_string()))
       .join("ethernet")
       .join("msrp.yml");
     println!("reading file: {:#?}", path);
     let yml = fs::read_to_string(path).unwrap();
 
-    let protocol = gen_protocol_from_yml(&yml)?;
-    let protocol = preprocessor(protocol)?;
+    let protocol =
+      gen_protocol_from_yml(&yml).context("error when calling gen_protocol_from_yml")?;
+    let protocol = preprocessor(protocol).context("preprocessor")?;
 
     println!("\n\n{}", serde_yaml::to_string(&protocol).unwrap());
 

@@ -891,6 +891,8 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "binary_parser",
+ "lazy_static",
+ "log",
  "serde",
  "serde_yaml",
  "thiserror",

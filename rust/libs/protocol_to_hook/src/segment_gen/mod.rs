@@ -1,5 +1,8 @@
 mod segment_builder;
 
+mod variable_selector;
+
+use log::info;
 use std::{
   collections::HashMap,
   sync::{Arc, RwLock},
@@ -8,12 +11,14 @@ use std::{
 use crate::{
   expression_parser::{gen_expression, gen_expression_option},
   serde_decoding::{DecodingSchema, ExpressionValue, Field, Group, Loop, Variable},
-  variable_selector::{
-    get_full_path_tag, get_full_path_tag_from_name, get_full_path_tag_from_name_as_string,
-    get_variable,
-  },
   variables::RawEditableVariable,
 };
+
+use variable_selector::{
+  get_full_path_tag, get_full_path_tag_from_name, get_full_path_tag_from_name_as_string,
+  get_variable,
+};
+
 use binary_parser::{
   Endianess, Expression, LoopState, NextSegment, Number, OperatorType, Tag, Token, VariableType,
 };
@@ -175,10 +180,16 @@ pub fn get_segment_recur_single(
           std::collections::HashMap::new();
 
         switch.cases.iter().for_each(|(key, val)| {
-          cases.insert(
-            key.clone(),
-            get_segment_recur_single(val.clone(), next_segment, states, tag_path),
-          );
+          let expression =
+            gen_expression(&ExpressionValue::String(key.clone()), &states, &tag_path);
+          if let Expression::Constant(exp) = expression {
+            cases.insert(
+              exp as i64,
+              get_segment_recur_single(val.clone(), next_segment, states, tag_path),
+            );
+          } else {
+            return info!("Switch case must be a constant");
+          }
         });
         Some(Arc::new(RwLock::new(BuildNextSegment::Switch {
           expression: Arc::new(gen_expression(&switch.expression, states, &tag_path)),
@@ -363,10 +374,7 @@ fn gen_variable(
     }
 
     Some(Arc::new(RwLock::new(BuildNextSegment::Schema {
-      schema: vec![SchemaVar::new(
-        get_variable(variable, &states, tag_path),
-        false,
-      )],
+      schema: get_variable(false, variable, &states, tag_path),
       next_segment: next_segment.clone(),
     })))
   } else if let Expression::Variable(_) = length.as_ref() {
@@ -375,15 +383,9 @@ fn gen_variable(
         schema: schema,
         next_segment,
       })));
-      schema = vec![SchemaVar::new(
-        get_variable(variable, &states, tag_path),
-        true,
-      )];
+      schema = get_variable(true, variable, &states, tag_path);
     } else {
-      schema.push(SchemaVar::new(
-        get_variable(variable, &states, tag_path),
-        true,
-      ));
+      schema.extend(get_variable(true, variable, &states, tag_path));
     }
     next_segment
   } else if let Expression::Variable(_) = enabled.as_ref() {
@@ -398,19 +400,13 @@ fn gen_variable(
     Some(Arc::new(RwLock::new(BuildNextSegment::If {
       expression: enabled.clone(),
       if_true_segment: Arc::new(RwLock::new(BuildNextSegment::Schema {
-        schema: vec![SchemaVar::new(
-          get_variable(variable, &states, tag_path),
-          true,
-        )],
+        schema: get_variable(true, variable, &states, tag_path),
         next_segment: next_segment.clone(),
       })),
       if_false_segment: next_segment.clone(),
     })))
   } else {
-    schema.push(SchemaVar::new(
-      get_variable(variable, &states, tag_path),
-      true,
-    ));
+    schema.extend(get_variable(true, variable, &states, tag_path));
     next_segment
   };
 

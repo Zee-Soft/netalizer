@@ -4,6 +4,11 @@ version = "0.1.0"
 authors = ["GreenArrow <zaidnackasha22@gmail.com>"]
 edition = "2021"
 
+[profile.dev]
+debug = true
+
+[profile.release]
+debug = true
 # [build]
 # target = "arm-unknown-linux-gnueabihf"
 

@@ -6,10 +6,10 @@ mod expression;
 mod hooks;
 mod instance;
 mod parser;
-mod raw_variable;
 mod schemas;
 mod tags;
 mod traits;
+mod variable;
 
 pub use buffer::Buffer;
 pub use expression::Expression;
@@ -33,13 +33,15 @@ pub use traits::ProcessedState;
 pub use traits::State;
 pub use traits::Variable;
 pub use traits::VariableInstance;
+pub use variable::RawVariable;
+pub use variable::ThreePackVariable;
 
 #[cfg(test)]
 mod tests {
   use std::sync::Arc;
 
-  use raw_variable::RawVariable;
   use schemas::statics_schema::StaticSchemaBuilder;
+  use variable::RawVariable;
 
   use self::tags::Tag;
 
@@ -56,8 +58,7 @@ mod tests {
   ) {
     let mut parser = Parser::new();
     let variables: Vec<Arc<dyn Variable>> = vec![Arc::new(RawVariable::new(
-      Arc::new(vec![]),
-      Tag::get_tag("test"),
+      Arc::new(vec![Tag::get_tag("test")]),
       Endianess::BigEndian,
       Arc::new(Expression::new(vec![Token::Constant(location as f64)])),
       Arc::new(Expression::new(vec![Token::Constant(length as f64)])),

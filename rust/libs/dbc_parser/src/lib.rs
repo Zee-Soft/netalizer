@@ -8,7 +8,6 @@ use log::info;
 
 pub fn gen_hook_from_dbc_string(dbc_string: &str) -> Result<Protocol> {
   let dbc = DBC::try_from(dbc_string).map_err(|x| {
-    println!("{:#?}", x);
     Error::msg("Decode Error")
   })?;
 
@@ -252,8 +251,6 @@ VAL_ 984 Lines_Hud 15 "none" 11 "grey_yellow" 8 "green_red" 7 "yellow_grey" 6 "g
           parser.add_hook(hook);
           parser
         });
-
-    println!("{:#?}", parser);
 
     Ok(())
 

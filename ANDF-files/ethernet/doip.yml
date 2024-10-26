@@ -75,9 +75,9 @@ decodings:
         extend: DoIPPayload
   DoIPPayload:
     type: switch
-    switch: ^.type
-    fields:
-      - case: 0
+    expression: ^.type
+    cases:
+      0:
         name: Generic DoIP header NACK code
         length: 8
         states:
@@ -94,37 +94,37 @@ decodings:
           - name: Reserved by this part of ISO 13400
             start: 5
             end: 255
-      - case: 2
+      2:
         name: EID
         extend: MACAddress
-      - case: 3
+      3:
         name: VIN
         length: 136
-      - case: 4
+      4:
         name: Announcement
         extend: Announcement
-      - case: 5
+      5:
         name: Routing Activation request
         extend: RoutingActivationRequest
-      - case: 6
+      6:
         name: Routing Activation request
         extend: RoutingActivationResponse
-      - case: 32769
+      32769:
         name: Diagnostic message
         extend: DiagnosticMessage
-      - case: 32770
+      32770:
         name: Diagnostic message ACK
         extend: DiagnosticMessagePositiveACK
-      - case: 32771
+      32771:
         name: Diagnostic message NACK
         extend: DiagnosticMessagePositiveNACK
-      - case: 8
+      8:
         name: Alive check response
         extend: AliveCheckResponse
-      - case: 16388
+      16388:
         name: Diagnostic power mode information response
         extend: DiagnosticInformationReesponse
-      - case: 16386
+      16386:
         name: DoIP entity status response
         extend: EntityStatusResponse
   Announcement:

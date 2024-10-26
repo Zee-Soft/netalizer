@@ -33,8 +33,10 @@ fn extract_state_from_decoding(
         }
       }
       Field::Hook(hook) => {
-        for field in hook.fields.iter() {
-          states = extract_state_from_decoding(states, field.as_ref());
+        if let Some(fields) = &hook.default_fields {
+          for field in fields.iter() {
+            states = extract_state_from_decoding(states, field.as_ref());
+          }
         }
       }
     },

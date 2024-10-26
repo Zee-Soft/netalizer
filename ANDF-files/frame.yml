@@ -27,5 +27,5 @@ hooks:
           tag: payload
           length: "parser.main:length - (8 + 128 + 8 + 8)"
           type: hook
-          perameters:
+          parameters:
             - ^.type

@@ -14,7 +14,6 @@ mod segment_gen;
 mod serde_decoding;
 mod state_extractor;
 mod traits;
-mod variable_selector;
 mod variables;
 
 use anyhow::{Context, Result};

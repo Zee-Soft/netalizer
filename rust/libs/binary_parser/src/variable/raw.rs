@@ -16,16 +16,13 @@ pub struct RawVariable {
 
 impl RawVariable {
   pub fn new(
-    aliases: Arc<Vec<Arc<Tag>>>,
-    tag: Arc<Tag>,
+    tags: Arc<Vec<Arc<Tag>>>,
     endianess: Endianess,
     start: Arc<Expression>,
     length: Arc<Expression>,
   ) -> RawVariable {
-    let mut tags = (*aliases).clone();
-    tags.push(tag.clone());
     RawVariable {
-      tags: Arc::new(tags),
+      tags,
       endianess,
       start,
       length,

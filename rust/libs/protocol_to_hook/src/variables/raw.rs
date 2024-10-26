@@ -39,12 +39,12 @@ impl EditableVariable for RawEditableVariable {
   }
 
   fn as_arc_variable(self: Arc<Self>, add_to_start: Expression) -> Arc<dyn Variable> {
-    Arc::new(RawVariable {
-      tags: self.tags.clone(),
-      endianess: self.endianess,
-      start: Arc::new(self.start.lock().unwrap().clone().add(&add_to_start)),
-      length: self.length.clone(),
-    })
+    Arc::new(RawVariable::new(
+      self.tags.clone(),
+      self.endianess,
+      Arc::new(self.start.lock().unwrap().clone().add(&add_to_start)),
+      self.length.clone(),
+    ))
   }
 }
 
@@ -55,6 +55,22 @@ pub struct RawVariable {
 
   start: Arc<Expression>,
   length: Arc<Expression>,
+}
+
+impl RawVariable {
+  pub fn new(
+    tags: Arc<Vec<Arc<Tag>>>,
+    endianess: Endianess,
+    start: Arc<Expression>,
+    length: Arc<Expression>,
+  ) -> RawVariable {
+    RawVariable {
+      tags,
+      endianess,
+      start,
+      length,
+    }
+  }
 }
 
 impl Variable for RawVariable {

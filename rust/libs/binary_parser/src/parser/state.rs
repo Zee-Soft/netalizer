@@ -2,7 +2,6 @@ use crate::buffer::Buffer;
 use crate::expression::Expression;
 use crate::expression::Number;
 use crate::hooks::Hooks;
-use crate::raw_variable::RawVariable;
 use crate::schemas::StaticSchemaBuilder;
 use crate::tags::Tag;
 use crate::traits::PreprocessedState;
@@ -11,6 +10,7 @@ use crate::traits::Schema;
 use crate::traits::SchemaInstance;
 use crate::traits::State;
 use crate::traits::VariableInstance;
+use crate::variable::RawVariable;
 use crate::Endianess;
 
 use std::collections::HashMap;
@@ -37,8 +37,7 @@ impl ParseState {
     let static_scheme = StaticSchemaBuilder::new()
       .add_variable(
         Arc::new(RawVariable::new(
-          Arc::new(vec![]),
-          Tag::get_tag("parser.main"),
+          Arc::new(vec![Tag::get_tag("parser.main")]),
           Endianess::BigEndian,
           Arc::new(Expression::Constant(0.0)),
           Arc::new(Expression::Constant(buffer_len)),

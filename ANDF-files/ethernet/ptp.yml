@@ -159,27 +159,28 @@ decodings:
         length: 1
   Payload:
     type: switch
+    ex[ression: ptp.v2.messagetype]
     fields:
-      - extend: Sync
-        enable: "ptp.v2.messagetype == #Message_Type_Sync"
-      - extend: Delay_Req
-        enable: "ptp.v2.messagetype == #Message_Type_Delay_Req"
-      - extend: PDelay_Req
-        enable: "ptp.v2.messagetype == #Message_Type_PDelay_Req"
-      - extend: PDelay_Resp
-        enable: "ptp.v2.messagetype == #Message_Type_PDelay_Resp"
-      - extend: Follow_Up
-        enable: "ptp.v2.messagetype == #Message_Type_Follow_Up"
-      - extend: Delay_Resp
-        enable: "ptp.v2.messagetype == #Message_Type_Delay_Resp"
-      - extend: PDelay_Resp_Follow_Up
-        enable: "ptp.v2.messagetype == #Message_Type_PDelay_Resp_Follow_Up"
-      - extend: Announce
-        enable: "ptp.v2.messagetype == #Message_Type_Announce"
-      - extend: Signaling
-        enable: "ptp.v2.messagetype == #Message_Type_Signaling"
-      - extend: Management
-        enable: "ptp.v2.messagetype == #Message_Type_Management"
+      "#Message_Type_Sync":
+        extend: Sync
+      "#Message_Type_Delay_Req":
+        extend: Delay_Req
+      "#Message_Type_PDelay_Req":
+        extend: PDelay_Req
+      "#Message_Type_PDelay_Resp":
+        extend: PDelay_Resp
+      "#Message_Type_Follow_Up":
+        extend: Follow_Up
+      "#Message_Type_Delay_Resp":
+        extend: Delay_Resp
+      "#Message_Type_PDelay_Resp_Follow_Up":
+        extend: PDelay_Resp_Follow_Up
+      "#Message_Type_Announce":
+        extend: Announce
+      "#Message_Type_Signaling":
+        extend: Signaling
+      "#Message_Type_Management":
+        extend: Management
   Announce:
     type: group
     fields:

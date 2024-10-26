@@ -48,12 +48,13 @@ decodings:
       - name: First Value
         extend: ${{MRPDU_FirstValue_Field}}
       - name: threepack
+        group:
         enable: ^.vectorheader.numofvalues != 0
         recursion:
           type: count
           expression: ( ( ^.vectorheader.numofvalues + 2 ) / 3 ) - 1
-
-        extend: MRPDU_ThreePack
+        fields:
+          - extend: MRPDU_ThreePack
       - name: threepack_confitional
         enable: ^.vectorheader.numofvalues != 0
         extend: MRPDU_ThreePack_Conditional
@@ -82,17 +83,18 @@ decodings:
         length: 13
   MRPDU_ThreePack:
     type: three_pack
-    length: 8
-    fields:
-      - name: Attribute Event
-        tag: attributeevent
-        extend: MRPDU_ThreePack_States
-      - name: Attribute Event
-        tag: attributeevent
-        extend: MRPDU_ThreePack_States
-      - name: Attribute Event
-        tag: attributeevent
-        extend: MRPDU_ThreePack_States
+    first:
+      name: Attribute Event
+      tag: attributeevent
+      extend: MRPDU_ThreePack_States
+    second:
+      name: Attribute Event
+      tag: attributeevent
+      extend: MRPDU_ThreePack_States
+    third:
+      name: Attribute Event
+      tag: attributeevent
+      extend: MRPDU_ThreePack_States
   MRPDU_ThreePack_Conditional:
     type: three_pack
     length: 8

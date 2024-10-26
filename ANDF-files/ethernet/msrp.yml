@@ -42,18 +42,18 @@ hooks:
 decodings:
   MRPDU_FirstValue_Field:
     type: switch
-    switch: ^.^.attributetype
-    fields:
-      - case: 4
+    expression: ^.^.attributetype
+    cases:
+      4:
         name: Domain
         extend: Domain
-      - case: 3
+      3:
         name: Listener
         extend: Listener
-      - case: 1
+      1:
         name: Talker Advertise
         extend: TalkerAdvertise
-      - case: 2
+      2:
         name: Talker Failed
   TalkerAdvertise:
     type: group

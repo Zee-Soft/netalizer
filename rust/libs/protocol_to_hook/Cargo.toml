@@ -10,6 +10,8 @@ serde = { version = "1.0.203", features = ["derive", "rc"] }
 serde_yaml = "0.9.34+deprecated"
 thiserror = "1.0.63"
 anyhow = "1.0.86"
+log = "0.4"
+lazy_static = "1.4.0"
 
 
 [dependencies.binary_parser]

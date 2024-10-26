@@ -5,19 +5,19 @@ use crate::expression::Number;
 use crate::traits::State;
 use crate::traits::{Endianess, StringFormat, Variable, VariableInstance};
 
-pub struct Instance {
+pub struct LocationInstance {
   location: u64,
   state: Arc<RwLock<dyn State>>,
   variable: Arc<dyn Variable>,
 }
 
-impl Instance {
+impl LocationInstance {
   pub fn new(
     state: Arc<RwLock<dyn State>>,
     location: u64,
     variable: Arc<dyn Variable>,
-  ) -> Instance {
-    Instance {
+  ) -> LocationInstance {
+    LocationInstance {
       state,
       location,
       variable,
@@ -25,7 +25,7 @@ impl Instance {
   }
 }
 
-impl VariableInstance for Instance {
+impl VariableInstance for LocationInstance {
   fn get_variable(&self) -> Arc<dyn Variable> {
     self.variable.clone()
   }
