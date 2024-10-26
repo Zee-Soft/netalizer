@@ -5,6 +5,36 @@
 	"version": "0.2.0",
 	"configurations": [
 		{
+			"name": "(Windows) Binary Parser Launch",
+			"type": "cppvsdbg",
+			"request": "launch",
+			"program": "${workspaceFolder}/target/debug/binary_parser-e8b4890c086139b1.exe",
+			"args": [],
+			"stopAtEntry": false,
+			"cwd": "${workspaceFolder}",
+			"environment": [],
+			"externalConsole": false
+		},
+		{
+			"name": "(Windows) Launch",
+			"type": "cppvsdbg",
+			"request": "launch",
+			"program": "${workspaceFolder}/target/debug/vsdb_parser-fbd7869766de251d.exe",
+			"args": [],
+			"stopAtEntry": false,
+			"cwd": "${workspaceFolder}",
+			"environment": [],
+			"externalConsole": false
+		},
+		{
+			"type": "lldb",
+			"request": "launch",
+			"name": "Launch",
+			"program": "${workspaceFolder}/<program>",
+			"args": [],
+			"cwd": "${workspaceFolder}"
+		},
+		{
 			"type": "lldb",
 			"request": "launch",
 			"name": "Launch",
@@ -24,8 +54,8 @@
 			"type": "lldb",
 			"request": "launch",
 			"name": "run raw_socket",
-			"cwd": "${workspaceFolder}/rust",
-			"program": "${workspaceFolder}/rust/target/debug/raw_socket",
+			"cwd": "${workspaceFolder}",
+			"program": "${workspaceFolder}/target/debug/raw_socket",
 			"preLaunchTask": "rust: cargo build raw_socker",
 			"env": {
 				"NETALIZER_FILE_ARCHIVE_LOCATION": "${workspaceFolder}/ANDF-files"
@@ -40,9 +70,9 @@
 			"type": "lldb",
 			"request": "launch",
 			"name": "test preprocessor::tests::msrp_test",
-			"cwd": "${workspaceFolder}/rust/libs/yml_parser",
+			"cwd": "${workspaceFolder}/libs/yml_parser",
 			"preLaunchTask": "rust: cargo build preprocessor",
-			"program": "${workspaceFolder}/rust/target/debug/deps/yml_parser-a6d706a909ef92ab",
+			"program": "${workspaceFolder}/target/debug/deps/yml_parser-a6d706a909ef92ab",
 			"env": {
 				"NETALIZER_FILE_ARCHIVE_LOCATION": "/Users/zn/aria/ANDF-files"
 			},

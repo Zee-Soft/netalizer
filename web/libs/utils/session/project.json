@@ -1,9 +1,0 @@
-{
-  "name": "utils-session",
-  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
-  "sourceRoot": "libs/utils/session/src",
-  "projectType": "library",
-  "tags": [],
-  "// targets": "to see all targets run: nx show project utils-session --web",
-  "targets": {}
-}

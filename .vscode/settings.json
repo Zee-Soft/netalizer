@@ -5,17 +5,20 @@
 		"thiserror"
 	],
 	"lldb.executable": "rust-lldb",
-  "lldb.launch.sourceLanguages": ["rust"],
+	"lldb.launch.sourceLanguages": [
+		"rust"
+	],
 	"lldb.launch.sourceMap": {
 		"\\rustc\\9b00956e56009bab2aa15d7bff10916599e3d6d6\\": "C:\\Users\\ZN\\.rustup\\toolchains\\stable-x86_64-pc-windows-msvc\\lib\\rustlib\\src\\rust"
 	},
-
-
 	"rust-analyzer.runnables.extraEnv": [
-    { // for all platforms
-        "env": {
-             "NETALIZER_FILE_ARCHIVE_LOCATION":"${workspaceFolder}/ANDF-files",
-        }
-    }
-]
+		{ // for all platforms
+			"env": {
+				"NETALIZER_FILE_ARCHIVE_LOCATION": "${workspaceFolder}/ANDF-files",
+			}
+		}
+	],
+	"cmake.sourceDirectory": "${workspaceFolder}/libs/vsb-io/ICS_VSBIO",
+	"debug.allowBreakpointsEverywhere": true,
+	"editor.formatOnSave": true
 }
