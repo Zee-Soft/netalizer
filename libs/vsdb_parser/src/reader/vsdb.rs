@@ -1,7 +1,8 @@
-use crate::message::Message;
 use std::fs::File;
 use std::io::BufReader;
 
+use super::message::Message;
+use anyhow::Result;
 use xml::reader::{EventReader, XmlEvent};
 
 pub struct VSDB {
@@ -9,7 +10,7 @@ pub struct VSDB {
 }
 
 impl VSDB {
-  pub fn parse(file: &std::path::Path) -> Result<VSDB, String> {
+  pub fn parse(file: &std::path::Path) -> Result<VSDB> {
     let file = File::open(file).unwrap();
     let file = BufReader::new(file);
     let parser = EventReader::new(file);

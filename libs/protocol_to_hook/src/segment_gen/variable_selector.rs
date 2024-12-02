@@ -6,7 +6,7 @@ use crate::ExpressionValue;
 use crate::{expression_parser::gen_expression_option, traits::EditableVariable};
 
 use crate::segment_gen::segment_builder::SchemaVar;
-use binary_parser::{Endianess, Expression, Tag, ThreePackVariable};
+use binary_parser::{Endianess, Tag};
 
 pub fn get_full_path_tag_as_string(x: &str, tag_path: &str) -> String {
   if tag_path.len() > 0 {
@@ -52,7 +52,7 @@ pub fn get_variable<'a>(
   change_buffer_position: bool,
   variable: &Variable,
   states: &HashMap<String, u64>,
-  tag_path: &String,
+  tag_path: &str,
 ) -> Vec<SchemaVar> {
   let tag = get_full_path_tag_from_name_as_string(&variable.tag, &variable.name, tag_path);
 
@@ -65,7 +65,7 @@ pub fn get_variable<'a>(
           &variable.start,
           &variable.length,
           states,
-          tag,
+          &tag,
         ),
         change_buffer_position,
       )],
@@ -73,7 +73,7 @@ pub fn get_variable<'a>(
         first,
         second,
         third,
-      } => get_three_pack_variable(variable, first, second, third, states, tag),
+      } => get_three_pack_variable(variable, first, second, third, states, &tag),
     }
   } else {
     vec![SchemaVar::new(
@@ -83,7 +83,7 @@ pub fn get_variable<'a>(
         &variable.start,
         &variable.length,
         states,
-        tag,
+        &tag,
       ),
       change_buffer_position,
     )]
@@ -96,7 +96,7 @@ fn get_raw_variable(
   start: &Option<ExpressionValue>,
   length: &Option<ExpressionValue>,
   states: &HashMap<String, u64>,
-  tag: String,
+  tag: &str,
 ) -> Arc<dyn EditableVariable> {
   Arc::new(RawEditableVariable::new(
     Arc::new(
@@ -104,13 +104,13 @@ fn get_raw_variable(
         .as_ref()
         .map_or(vec![], |x| x.iter().map(|x| Tag::get_tag(x)).collect()),
     ),
-    Tag::get_tag(tag.as_str()),
+    Tag::get_tag(tag),
     endian.as_ref().map_or(Endianess::BigEndian, |x| match x {
       serde_decoding::Endianess::Big => Endianess::BigEndian,
       serde_decoding::Endianess::Little => Endianess::LittleEndian,
     }),
-    Arc::new(gen_expression_option(&start, states, tag.as_str())),
-    Arc::new(gen_expression_option(&length, states, tag.as_str())),
+    Arc::new(gen_expression_option(&start, states, tag)),
+    Arc::new(gen_expression_option(&length, states, tag)),
   ))
 }
 
@@ -120,15 +120,15 @@ fn get_three_pack_variable(
   second: &serde_decoding::ThreePackVariable,
   third: &serde_decoding::ThreePackVariable,
   states: &HashMap<String, u64>,
-  tag: String,
+  tag: &str,
 ) -> Vec<SchemaVar> {
   let holder = get_raw_variable(
     &variable.aliases,
     &variable.endian,
     &variable.start,
-    &variable.length,
+    &Some(ExpressionValue::Integer(8)),
     &states,
-    tag,
+    &tag,
   );
   let first = get_raw_variable(
     &first.aliases,
@@ -136,7 +136,7 @@ fn get_three_pack_variable(
     &variable.start,
     &Some(ExpressionValue::String("8".to_string())),
     states,
-    get_full_path_tag_from_name_as_string(&first.tag, &first.name, tag.as_str()),
+    &get_full_path_tag_from_name_as_string(&first.tag, &first.name, &tag),
   );
   let second = get_raw_variable(
     &second.aliases,
@@ -144,7 +144,7 @@ fn get_three_pack_variable(
     &variable.start,
     &Some(ExpressionValue::String("8".to_string())),
     states,
-    get_full_path_tag_from_name_as_string(&second.tag, &second.name, tag.as_str()),
+    &get_full_path_tag_from_name_as_string(&second.tag, &second.name, &tag),
   );
   let third = get_raw_variable(
     &third.aliases,
@@ -152,13 +152,14 @@ fn get_three_pack_variable(
     &variable.start,
     &Some(ExpressionValue::String("8".to_string())),
     states,
-    get_full_path_tag_from_name_as_string(&third.tag, &third.name, tag.as_str()),
+    &get_full_path_tag_from_name_as_string(&third.tag, &third.name, &tag),
   );
 
   let mut variables = vec![];
-  variables.push(SchemaVar::new(first, true));
+  variables.push(SchemaVar::new(first, false));
   variables.push(SchemaVar::new(second, false));
   variables.push(SchemaVar::new(third, false));
+  variables.push(SchemaVar::new(holder, true));
 
   variables
 }

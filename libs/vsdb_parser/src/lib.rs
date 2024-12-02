@@ -1,10 +1,9 @@
-mod message;
-mod signal;
-mod vsdb;
-mod xml_utils;
+mod reader;
 
-fn read_vsdb(file: &std::path::Path) -> Result<vsdb::VSDB, String> {
-  vsdb::VSDB::parse(file)
+use anyhow::Result;
+
+pub fn parser_vsdb(file: &std::path::Path) -> Result<reader::VSDB> {
+  reader::read_vsdb(file)
 }
 
 #[cfg(test)]
@@ -13,6 +12,6 @@ mod tests {
   fn it_works() {
     let path =
       std::path::Path::new(r"C:\Users\GreenArrow\Documents\Programming\ZSoft\fordgenesis\daq.vsdb");
-    super::read_vsdb(path);
+    super::parser_vsdb(path);
   }
 }

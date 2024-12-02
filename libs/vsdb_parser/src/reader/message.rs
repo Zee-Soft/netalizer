@@ -1,21 +1,22 @@
-use crate::signal::Signal;
-use crate::xml_utils::read_comment;
+use super::signal::Signal;
+use super::xml_utils::read_comment;
 
 use std::fs::File;
 use std::io::BufReader;
 use xml::reader::{Events, XmlEvent};
 
-pub struct Message {
-  description: String,
-  arbID: String,
-  network: String,
-  length: i32,
+use anyhow::{anyhow, Result};
 
-  signals: Vec<Signal>,
+pub struct Message {
+  pub description: String,
+  pub arbID: String,
+  pub network: String,
+  pub length: i32,
+  pub signals: Vec<Signal>,
 }
 
 impl Message {
-  pub fn parse(iter: &mut Events<BufReader<File>>) -> Result<Message, String> {
+  pub fn parse(iter: &mut Events<BufReader<File>>) -> Result<Message> {
     let mut signals: Vec<Signal> = Vec::new();
     let mut description = String::from("");
     let mut arbID = String::from("");
@@ -38,7 +39,7 @@ impl Message {
           }
         }
         Err(e) => {
-          return Err(String::from(format!("Error: {}", e)));
+          return Err(anyhow!(format!("Error: {}", e)));
         }
         _ => {}
       }

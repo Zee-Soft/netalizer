@@ -3,7 +3,6 @@ use std::sync::RwLock;
 
 use crate::tags::Tag;
 
-use crate::instance::LocationInstance;
 use crate::traits::Schema;
 use crate::traits::SchemaInstance;
 use crate::traits::State;
@@ -207,11 +206,7 @@ impl SchemaInstance for StaticSchemaInstance {
         .solve(&variable.get_start())
         .unwrap_or(0.0) as u64
         + self.location;
-      Some(Arc::new(LocationInstance::new(
-        self.state.clone(),
-        start,
-        variable.clone(),
-      )) as Arc<dyn VariableInstance>)
+      Some(variable.clone().get_instance(start, self.state.clone()))
     })
   }
 
@@ -229,11 +224,7 @@ impl SchemaInstance for StaticSchemaInstance {
           .unwrap_or(0.0) as u64
           + self.location;
 
-        Arc::new(LocationInstance::new(
-          self.state.clone(),
-          start,
-          variable.clone(),
-        )) as Arc<dyn VariableInstance>
+        variable.clone().get_instance(start, self.state.clone())
       })
       .collect()
   }

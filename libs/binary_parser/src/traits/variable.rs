@@ -1,10 +1,12 @@
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use core::fmt::Debug;
 
 use crate::expression::Number;
 use crate::tags::Tag;
 use crate::{Expression, VariableType};
+
+use super::State;
 
 #[derive(PartialEq, Clone, Copy)]
 pub enum Endianess {
@@ -20,10 +22,11 @@ pub trait Variable: Send + Sync {
   fn get_length(&self) -> Arc<Expression>;
   fn get_endianess(&self) -> Endianess;
 
-  fn get_value(&self, inst: &dyn VariableInstance) -> Option<Number>;
-  fn get_value_as_string(&self, inst: &dyn VariableInstance) -> Option<String> {
-    self.get_value(inst).map(|f| f.to_string())
-  }
+  fn get_instance(
+    self: Arc<Self>,
+    start: u64,
+    state: Arc<RwLock<dyn State>>,
+  ) -> Arc<dyn VariableInstance>;
 }
 
 impl Debug for dyn Variable {

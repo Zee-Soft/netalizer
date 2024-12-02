@@ -55,10 +55,10 @@ impl VariableInstance for ValueInstance {
   }
 
   fn get_value(&self) -> Option<Number> {
-    self.variable.get_value(self)
+    self.get_raw_value().map(|f| f as f64)
   }
 
   fn get_value_as_string(&self, _format: StringFormat) -> Option<String> {
-    self.variable.get_value_as_string(self)
+    Some(self.get_value()?.to_string())
   }
 }

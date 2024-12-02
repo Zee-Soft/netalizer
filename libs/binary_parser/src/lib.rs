@@ -31,6 +31,7 @@ pub use traits::Endianess;
 pub use traits::PreprocessedState;
 pub use traits::ProcessedState;
 pub use traits::State;
+pub use traits::StringFormat;
 pub use traits::Variable;
 pub use traits::VariableInstance;
 pub use variable::RawVariable;

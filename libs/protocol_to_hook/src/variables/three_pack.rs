@@ -1,8 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use binary_parser::{
-  Endianess, Expression, RawVariable, Tag, ThreePackVariable, Variable, VariableInstance,
-};
+use binary_parser::{Expression, Tag, ThreePackVariable, Variable};
 
 use crate::traits::EditableVariable;
 
