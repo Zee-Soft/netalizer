@@ -115,24 +115,19 @@ fn process_schema(
       if_break_segment: if_break,
       loop_states,
     } => {
-      loop_states.iter().try_for_each(|i| -> Result<()> {
-        if state.read().unwrap().get_state_value(&i.key).is_none() {
-          let val = state
-            .read()
-            .unwrap()
-            .solve(&i.initial)
-            .ok_or(Error::msg("could not initialize state"))?;
-          state.write().unwrap().set_state_value(&i.key, val);
-        } else {
-          let val = state
-            .read()
-            .unwrap()
-            .solve(&i.increment)
-            .ok_or(Error::msg("could not Increment state"))?;
-          state.write().unwrap().set_state_value(&i.key, val);
+      {
+        let mut s = state.write().unwrap();
+        for i in loop_states.iter() {
+          let val = if s.get_state_value(&i.key).is_none() {
+            s.solve(&i.initial)
+              .ok_or(Error::msg("could not initialize state"))?
+          } else {
+            s.solve(&i.increment)
+              .ok_or(Error::msg("could not Increment state"))?
+          };
+          s.set_state_value(&i.key, val);
         }
-        Ok(())
-      })?;
+      }
       if let Some(i) = state.read().unwrap().solve(&condition) {
         if i != 0.0 {
           Ok(Some(if_continue.clone()))

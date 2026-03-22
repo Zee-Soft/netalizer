@@ -4,7 +4,6 @@ version = "0.1.0"
 edition.workspace = true
 
 [dependencies]
-yaml-rust.workspace = true
 serde.workspace = true
 serde_yml.workspace = true
 regex.workspace = true

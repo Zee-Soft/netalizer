@@ -33,27 +33,27 @@ impl Eq for Tag {}
 
 impl Tag {
   pub fn get_tag(name: &str) -> Arc<Tag> {
-    // we are unwrapping here because we are sure that the hashmap will not be poisoned. since we are the only one writing to it.
+    // Fast path: read lock (most calls hit this)
+    if let Some(tag) = TAG_HASHMAP.read().unwrap().get(name).cloned() {
+      return tag;
+    }
+    // Slow path: write lock (only on first creation of a tag)
     let mut hashmap = TAG_HASHMAP.write().unwrap();
     hashmap
-      .get(name)
-      .cloned()
-      .unwrap_or_else(|| {
-        let name = String::from(name);
+      .entry(name.to_string())
+      .or_insert_with(|| {
         let tag = Tag {
           number: (hashmap.len() + 1) as u64,
           depth: name.split('.').count() as u32 - 1,
-          name: name.clone(),
+          name: String::from(name),
         };
-        let og_tag: Arc<Tag> = Arc::new(tag);
-        hashmap.insert(name, og_tag.clone());
-        og_tag
+        Arc::new(tag)
       })
       .clone()
   }
 
-  pub fn get_name(&self) -> String {
-    self.name.clone()
+  pub fn get_name(&self) -> &str {
+    &self.name
   }
 
   pub fn get_depth(&self) -> u32 {

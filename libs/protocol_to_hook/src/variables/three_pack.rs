@@ -6,7 +6,7 @@ use crate::traits::EditableVariable;
 
 use std::sync::LazyLock;
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct ThreePackEditableVariable {
   tags: Arc<Vec<Arc<Tag>>>,
 

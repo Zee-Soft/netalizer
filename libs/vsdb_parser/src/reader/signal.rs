@@ -2,13 +2,38 @@ use regex::Regex;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::BufReader;
+use std::sync::LazyLock;
 
-use xml::reader::{Events, XmlEvent};
+use quick_xml::events::Event;
+use quick_xml::Reader;
 
 use anyhow::{anyhow, Result};
 
 use super::xml_utils::read_comment;
 
+static ANALOG_RE: LazyLock<Regex> = LazyLock::new(|| {
+  let number = r"[-+]?(?:\d+(?:\.?\d+)?)";
+  Regex::new(&format!(
+    r"(\{{Raw Value\}})(?:\*(?<slope>{number})(?<offset>{number}))?\|(?<type>\d+),(?<endianness>\d+),(?<start>\d+),(?<length>\d+)",
+    number = number
+  ))
+  .unwrap()
+});
+
+static BOOLEAN_RE: LazyLock<Regex> =
+  LazyLock::new(|| Regex::new(r"bit(?<bit>\d+)\(\{B(?<byte>\d+)\}\)").unwrap());
+
+static STATE_ENCODED_RE: LazyLock<Regex> =
+  LazyLock::new(|| Regex::new(r"~(?<type>\d+),(?<endianness>\d+),(?<start>\d+),(?<length>\d+)").unwrap());
+
+static TEXT_RE: LazyLock<Regex> = LazyLock::new(|| {
+  Regex::new(r"B(\d+) Length: ((\d+)|(\(all remaining\))) \|(?<byte>\d+),(?<length>-?\d+)").unwrap()
+});
+
+static DLC_RE: LazyLock<Regex> =
+  LazyLock::new(|| Regex::new(r"Start: B(\d+) \|(?<byte>\d+)").unwrap());
+
+#[derive(Debug)]
 enum SigType {
   Analog {
     start: u32,
@@ -38,11 +63,13 @@ enum SigType {
   },
 }
 
+#[derive(Debug)]
 enum Endian {
   Big,
   Little,
 }
 
+#[derive(Debug)]
 enum DecodingType {
   OnesComplementSigned,
   TwosComplementSigned,
@@ -52,49 +79,50 @@ enum DecodingType {
   GrayEncoding,
 }
 
+#[derive(Debug)]
 pub struct Signal {
   pub description: String,
   pub sig_type: SigType,
 }
 
 impl Signal {
-  pub fn parse(iter: &mut Events<BufReader<File>>) -> Result<Signal> {
+  pub fn parse(reader: &mut Reader<BufReader<File>>) -> Result<Signal> {
+    let mut buf = Vec::new();
     let mut description = String::from("");
     let mut equation = String::new();
     let mut states = HashMap::new();
     let mut signal_type = 0;
     // let mut length = 0;
 
-    while let Some(e) = iter.next() {
-      match e {
-        Ok(XmlEvent::StartElement { name, .. }) => match name.to_string().as_str() {
-          "Description" => description = read_comment(&iter.next())?,
-          "Equation" => equation = read_comment(&iter.next())?,
-          "ValueType" => {
-            signal_type = read_comment(&iter.next())?
+    loop {
+      buf.clear();
+      match reader.read_event_into(&mut buf)? {
+        Event::Start(e) => match e.name().as_ref() {
+          b"Description" => description = read_comment(reader)?,
+          b"Equation" => equation = read_comment(reader)?,
+          b"ValueType" => {
+            signal_type = read_comment(reader)?
               .parse::<u32>()
               .map_err(|_| anyhow!("error could not parse ValueType as int"))?
           }
           // "ExpectedLength" => {
-          //   length = read_comment(&iter.next())?
+          //   length = read_comment(reader)?
           //     .parse::<i32>()
           //     .map_err(|_| anyhow!("error could not parse ExpectedLength as int"))?
           // }
-          "StateTable" => {
-            let state = read_comment(&iter.next())?;
-            let value = read_comment(&iter.next())?;
+          b"StateTable" => {
+            let state = read_comment(reader)?;
+            let value = read_comment(reader)?;
             states.insert(state.parse()?, value);
           }
           _ => (),
         },
-        Ok(XmlEvent::EndElement { name }) => {
-          if name.to_string() == "MsgSig" {
+        Event::End(e) => {
+          if e.name().as_ref() == b"MsgSig" {
             break;
           }
         }
-        Err(e) => {
-          return Err(anyhow!(format!("Error: {}", e)));
-        }
+        Event::Eof => break,
         _ => {}
       }
     }
@@ -112,12 +140,7 @@ impl Signal {
   ) -> Result<SigType> {
     match signal_type {
       1 => {
-        let number = r"[-+]?(?:\d+(?:\.?\d+)?)";
-        let format = format!(
-          r"(\{{Raw Value\}})(?:\*(?<slope>{number})(?<offset>{number}))?\|(?<type>\d+),(?<endianness>\d+),(?<start>\d+),(?<length>\d+)",
-          number = number
-        );
-        Regex::new(&format)?
+        ANALOG_RE
           .captures(&equation)
           .map(|captures| {
             Ok(SigType::Analog {
@@ -164,8 +187,7 @@ impl Signal {
           .unwrap_or(Err(anyhow!("Failed to parse equation")))
       }
       2 => {
-        let format = r"bit(?<bit>\d+)\(\{B(?<byte>\d+)\}\)";
-        Regex::new(&format)?
+        BOOLEAN_RE
           .captures(&equation)
           .map(|captures| {
             Ok(SigType::Boolean {
@@ -188,8 +210,7 @@ impl Signal {
           .unwrap_or(Err(anyhow!("Failed to parse equation")))
       }
       3 => {
-        let format = r"~(?<type>\d+),(?<endianness>\d+),(?<start>\d+),(?<length>\d+)";
-        Regex::new(&format)?
+        STATE_ENCODED_RE
           .captures(&equation)
           .map(|captures| {
             Ok(SigType::StateEncoded {
@@ -231,8 +252,7 @@ impl Signal {
           .unwrap_or(Err(anyhow!("Failed to parse equation")))
       }
       4 => {
-        let format = r"B(\d+) Length: ((\d+)|(\(all remaining\))) \|(?<byte>\d+),(?<length>-?\d+)";
-        Regex::new(&format)?
+        TEXT_RE
           .captures(&equation)
           .map(|captures| {
             let length: i32 = captures
@@ -258,8 +278,7 @@ impl Signal {
           .unwrap_or(Err(anyhow!("Failed to parse equation")))
       }
       5 => {
-        let format = r"Start: B(\d+) \|(?<byte>\d+)";
-        Regex::new(&format)?
+        DLC_RE
           .captures(&equation)
           .map(|captures| {
             Ok(SigType::DLC {

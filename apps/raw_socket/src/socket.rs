@@ -50,11 +50,16 @@ pub async fn handle_connection(
       match rx.recv().await {
         Ok(data) => {
           outgoing
-            .send(tungstenite::Message::Text(
-              data.iter().fold(String::from("{ data: \""), |acc, x| {
-                acc + x.to_string().as_str()
-              }) + "\" }",
-            ))
+            .send(tungstenite::Message::Text({
+              use std::fmt::Write;
+              let mut msg = String::with_capacity(data.len() * 3 + 20);
+              msg.push_str("{ data: \"");
+              for x in data.iter() {
+                write!(msg, "{}", x).unwrap();
+              }
+              msg.push_str("\" }");
+              msg
+            }))
             .await?
         }
         Err(e) => {

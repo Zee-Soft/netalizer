@@ -6,7 +6,7 @@ use binary_parser::{
 
 use crate::traits::EditableVariable;
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct RawEditableVariable {
   tags: Arc<Vec<Arc<Tag>>>,
 
@@ -50,6 +50,7 @@ impl EditableVariable for RawEditableVariable {
   }
 }
 
+#[derive(Debug)]
 pub struct RawVariable {
   tags: Arc<Vec<Arc<Tag>>>,
 
@@ -105,6 +106,7 @@ impl Variable for RawVariable {
   }
 }
 
+#[derive(Debug)]
 pub struct RawVariableInstance {
   location: u64,
   state: Arc<RwLock<dyn State>>,

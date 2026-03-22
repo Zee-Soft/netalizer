@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::RwLock;
 
+#[derive(Debug)]
 pub struct ParseState {
   buffer: Arc<Buffer>,
   buffer_position: u64,

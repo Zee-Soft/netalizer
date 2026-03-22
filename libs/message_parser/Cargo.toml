@@ -10,6 +10,7 @@ binary_parser.workspace = true
 yml_parser.workspace = true
 dbc_parser.workspace = true
 protocol_to_hook.workspace = true
+walkdir.workspace = true
 
 [lints]
 workspace = true

@@ -50,7 +50,7 @@ pub enum VariableType {
   Length,
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Token {
   Constant(Number),
   Operator(OperatorType),

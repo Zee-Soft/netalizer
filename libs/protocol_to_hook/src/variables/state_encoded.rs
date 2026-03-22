@@ -3,6 +3,7 @@ use binary_parser::{
 };
 use std::sync::{Arc, RwLock};
 
+#[derive(Debug)]
 pub struct StateEncoded {
   pub aliases: std::sync::Arc<Vec<std::sync::Arc<Tag>>>,
   pub tag: std::sync::Arc<Tag>,
@@ -78,6 +79,7 @@ impl Variable for StateEncoded {
   // }
 }
 
+#[derive(Debug)]
 pub struct StateEncodedInstance {
   location: u64,
   state: Arc<RwLock<dyn State>>,

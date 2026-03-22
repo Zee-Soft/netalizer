@@ -27,6 +27,7 @@ thiserror.workspace = true
 yml_parser.workspace = true
 binary_parser.workspace = true
 protocol_to_hook.workspace = true
+walkdir.workspace = true
 
 [features]
 default = []

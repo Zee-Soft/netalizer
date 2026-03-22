@@ -3,7 +3,7 @@ use std::sync::{Arc, RwLock};
 use crate::traits::EditableVariable;
 use binary_parser::{Expression, LoopState, NextSegment, Number, StaticSchemaBuilder, Tag};
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct SchemaVar {
   variable: Arc<dyn EditableVariable>,
   change_buffer_position: bool,
@@ -30,7 +30,7 @@ pub fn get_length_of_schema(vars: &SchemaVarList) -> Expression {
   })
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub enum BuildNextSegment {
   If {
     expression: Arc<Expression>,

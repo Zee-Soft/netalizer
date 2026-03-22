@@ -76,6 +76,7 @@ impl Variable for ThreePackVariable {
   }
 }
 
+#[derive(Debug)]
 pub struct ThreePackInstance {
   location: u64,
   state: Arc<RwLock<dyn State>>,
@@ -114,15 +115,13 @@ impl VariableInstance for ThreePackInstance {
   }
 
   fn get_raw_value(&self) -> Option<Number> {
-    let three_pack_val = self.state.read().unwrap().get_value_range(
+    let state = self.state.read().unwrap();
+    let length = state
+      .solve(&self.variable.as_ref().get_length())
+      .unwrap_or(0.0) as u64;
+    let three_pack_val = state.get_value_range(
       self.location,
-      self.location
-        + self
-          .state
-          .read()
-          .unwrap()
-          .solve(&self.variable.as_ref().get_length())
-          .unwrap_or(0.0) as u64,
+      self.location + length,
       self.variable.as_ref().get_endianess() == Endianess::BigEndian,
     )?;
 

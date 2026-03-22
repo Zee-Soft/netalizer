@@ -16,6 +16,7 @@ use crate::Token;
 
 use anyhow::Result;
 
+#[derive(Debug)]
 pub struct StaticSchemaBuilder {
   variables: Vec<Arc<dyn Variable>>,
   variables_included_in_length: Vec<Arc<dyn Variable>>,
@@ -128,23 +129,17 @@ impl StaticSchema {
 
 impl Schema for StaticSchema {
   fn parse(&self, state: &Arc<RwLock<dyn State>>, _hooks: &Arc<RwLock<Hooks>>) -> Result<()> {
-    let current_location = state.read().unwrap().get_buffer_position();
-    state
-      .write()
-      .unwrap()
-      .add_schema_instance(Arc::new(RwLock::new(StaticSchemaInstance::new(
-        &state,
-        current_location,
-        &self.schema,
-      ))));
-
-    let length = state
-      .read()
-      .unwrap()
+    let mut s = state.write().unwrap();
+    let current_location = s.get_buffer_position();
+    s.add_schema_instance(Arc::new(RwLock::new(StaticSchemaInstance::new(
+      state,
+      current_location,
+      &self.schema,
+    ))));
+    let length = s
       .solve(&self.schema.length_of_schema)
       .unwrap_or(0.0) as u64;
-
-    state.write().unwrap().increment_buffer_position(length);
+    s.increment_buffer_position(length);
     Ok(())
   }
 
@@ -159,6 +154,7 @@ impl Schema for StaticSchema {
   }
 }
 
+#[derive(Debug)]
 pub struct StaticSchemaInstance {
   state: Arc<RwLock<dyn State>>,
   location: u64,

@@ -7,6 +7,7 @@ use std::{
 use anyhow::Result;
 use binary_parser::{Buffer, Hook, Hooks, Parser, ProcessedState, State, Tag};
 
+#[derive(Debug)]
 pub struct MessageParser {
   parser: Parser,
 }
@@ -68,23 +69,17 @@ fn load_file(path: PathBuf, parser: &mut Parser) -> Result<()> {
 }
 
 fn read_dbc_file_as_hooks(path: &Path) -> Result<Vec<Arc<Hook>>> {
-  let yml = fs::read_to_string(path).unwrap();
+  let yml = fs::read_to_string(path)?;
   let protocol = dbc_parser::gen_hook_from_dbc_string(&yml)?;
   let hooks = protocol_to_hook::gen_hook_from_protocol(protocol)?;
-  Ok(hooks.into_iter().fold(Vec::new(), |mut vec, hook| {
-    vec.push(Arc::new(hook));
-    vec
-  }))
+  Ok(hooks.into_iter().map(Arc::new).collect())
 }
 
 fn read_yml_file_as_hooks(path: &Path) -> Result<Vec<Arc<Hook>>> {
-  let yml = fs::read_to_string(path).unwrap();
+  let yml = fs::read_to_string(path)?;
   let protocol = yml_parser::gen_hook_from_yml_string(&yml)?;
   let hooks = protocol_to_hook::gen_hook_from_protocol(protocol)?;
-  Ok(hooks.into_iter().fold(Vec::new(), |mut vec, hook| {
-    vec.push(Arc::new(hook));
-    vec
-  }))
+  Ok(hooks.into_iter().map(Arc::new).collect())
 }
 
 fn get_netalizer_archive_files() -> Vec<PathBuf> {
@@ -96,26 +91,18 @@ fn get_netalizer_archive_files() -> Vec<PathBuf> {
       .unwrap_or(""),
   ));
 
-  let mut files: Vec<PathBuf> = Vec::new();
-  get_files_recursively(&decoding_file_location, &mut files);
-  files
-}
-
-fn get_files_recursively(dir: &str, files: &mut Vec<PathBuf>) {
-  if let Ok(entries) = fs::read_dir(dir) {
-    for entry in entries {
-      if let Ok(entry) = entry {
-        let path = entry.path();
-        if path.is_dir() {
-          get_files_recursively(path.to_str().unwrap(), files);
-        } else if let Some(file_name) = path.extension() {
-          if file_name.to_str().is_some_and(|s| s == "yml") {
-            files.push(path);
-          }
-        }
-      };
-    }
-  }
+  walkdir::WalkDir::new(&decoding_file_location)
+    .into_iter()
+    .filter_map(|e| e.ok())
+    .filter(|e| e.file_type().is_file())
+    .filter(|e| {
+      e.path()
+        .extension()
+        .and_then(|s| s.to_str())
+        .map_or(false, |ext| ext == "yml" || ext == "dbc")
+    })
+    .map(|e| e.into_path())
+    .collect()
 }
 
 #[cfg(test)]
@@ -123,9 +110,8 @@ mod tests {
   use super::*;
 
   #[test]
-  fn test_parse() {
-    let mut message_parser = MessageParser::new()?;
-    let parsed_message = message_parser.parse_buffer()?;
-    assert_eq!(parsed_message, vec!["Hello,", "World!"]);
+  fn test_new() -> Result<()> {
+    let _message_parser = MessageParser::new()?;
+    Ok(())
   }
 }

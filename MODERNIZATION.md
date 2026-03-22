@@ -92,6 +92,7 @@ There are **134 `unwrap()` calls** across the workspace. The heaviest offenders:
 | `binary_parser/src/schemas/statics_schema.rs` | 9 |
 
 **Strategy:**
+
 - In library code: replace `unwrap()` with `?`, `.context("message")?`, or `.ok_or_else(|| ...)?`
 - In test code: `unwrap()` is acceptable
 - For Mutex locks: use `.lock().expect("lock poisoned")` at minimum
@@ -101,12 +102,14 @@ There are **134 `unwrap()` calls** across the workspace. The heaviest offenders:
 ## 4. High: Upgrade Rust Edition to 2024
 
 **Current state:**
+
 - 8 crates on Edition **2021**
 - 2 crates (`vsb_io`, `vsdb_parser`) still on Edition **2018**
 
 Rust Edition 2024 was stabilized in Rust 1.85 (Feb 2025). All crates should be upgraded.
 
 **Steps:**
+
 ```bash
 # In the workspace root:
 cargo fix --edition
@@ -117,6 +120,7 @@ cargo fix --edition
 ```
 
 **Key Edition 2024 changes to be aware of:**
+
 - `unsafe_op_in_unsafe_fn` is now a hard error — you must add `unsafe {}` blocks inside `unsafe fn` bodies
 - Lifetime capture rules changed (`+ use<'a>` syntax)
 - `gen` is now a reserved keyword
@@ -140,6 +144,7 @@ Several dependencies have version inconsistencies across crates:
 | `thiserror` | 1.x | Upgrade to 2.x (released Dec 2024) |
 
 **Outdated dependencies to check:**
+
 ```bash
 # Install cargo-edit if you don't have it:
 cargo install cargo-edit
@@ -200,6 +205,7 @@ vsdb_parser = { path = "./libs/vsdb_parser" }
 ```
 
 **Then in each crate's `Cargo.toml`:**
+
 ```toml
 [package]
 name = "raw_socket"
@@ -222,18 +228,21 @@ This ensures all crates use the same version of every shared dependency.
 Over 200 unnecessary `.clone()` calls were found. Key anti-patterns:
 
 **Anti-pattern 1: `&f.clone()` instead of `&f`**
+
 ```diff
 - some_function(&f.clone())
 + some_function(&f)
 ```
 
 **Anti-pattern 2: `.clone().as_ref()`**
+
 ```diff
 - value.clone().as_ref()
 + value.as_ref()
 ```
 
 **Anti-pattern 3: `.lock().unwrap().clone()` just to read**
+
 ```diff
 - let val = self.data.lock().unwrap().clone();
 - process(val);
@@ -242,6 +251,7 @@ Over 200 unnecessary `.clone()` calls were found. Key anti-patterns:
 ```
 
 **Heaviest files to review:**
+
 - `protocol_to_hook/src/segment_gen/mod.rs` (~30+ clones)
 - `protocol_to_hook/src/segment_gen/segment_builder.rs` (~20+)
 - `binary_parser/src/schemas/variable_schema/mod.rs` (~15+)
@@ -266,6 +276,7 @@ Over 200 unnecessary `.clone()` calls were found. Key anti-patterns:
 | `protocol_to_hook/src/variables/three_pack.rs` | 15 |
 
 **Before:**
+
 ```rust
 use lazy_static::lazy_static;
 
@@ -275,6 +286,7 @@ lazy_static! {
 ```
 
 **After:**
+
 ```rust
 use std::sync::LazyLock;
 
@@ -512,6 +524,7 @@ large_enum_variant = "warn"
 ```
 
 Then in each crate's `Cargo.toml`:
+
 ```toml
 [lints]
 workspace = true
@@ -542,12 +555,14 @@ This is optional and lower priority, but recommended for async networking applic
 ## 19. Low: Improve Test Infrastructure
 
 **Current issues:**
+
 - Tests rely on hardcoded relative file paths to `ANDF-files/`
 - No async tests (`#[tokio::test]`) despite heavy async usage in apps
 - No integration test directory (`tests/`) at the workspace level
 - No snapshot/golden-file testing for parser output
 
 **Recommendations:**
+
 1. Use `CARGO_MANIFEST_DIR` or `env!("CARGO_MANIFEST_DIR")` for test fixture paths
 2. Add `#[tokio::test]` for async function tests
 3. Consider `insta` crate for snapshot testing of parsed protocol output

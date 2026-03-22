@@ -8,6 +8,7 @@ use crate::expression::Number;
 use crate::traits::State;
 use crate::traits::{Endianess, StringFormat, Variable, VariableInstance};
 
+#[derive(Debug)]
 pub struct RawVariable {
   tags: Arc<Vec<Arc<Tag>>>,
 
@@ -63,6 +64,7 @@ impl Variable for RawVariable {
   }
 }
 
+#[derive(Debug)]
 pub struct RawVariableInstance {
   location: u64,
   state: Arc<RwLock<dyn State>>,
@@ -106,15 +108,13 @@ impl VariableInstance for RawVariableInstance {
   }
 
   fn get_raw_value(&self) -> Option<Number> {
-    self.state.read().unwrap().get_value_range(
+    let state = self.state.read().unwrap();
+    let length = state
+      .solve(&self.variable.as_ref().get_length())
+      .unwrap_or(0.0) as u64;
+    state.get_value_range(
       self.location,
-      self.location
-        + self
-          .state
-          .read()
-          .unwrap()
-          .solve(&self.variable.as_ref().get_length())
-          .unwrap_or(0.0) as u64,
+      self.location + length,
       self.variable.as_ref().get_endianess() == Endianess::BigEndian,
     )
   }

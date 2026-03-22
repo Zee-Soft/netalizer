@@ -3,6 +3,7 @@ mod shunting_yard;
 mod token;
 
 use regex::Regex;
+use std::sync::LazyLock;
 
 use crate::tags::Tag;
 pub use token::FunctionType;
@@ -29,6 +30,54 @@ impl Debug for Expression {
   }
 }
 
+static EXPRESSION_RE: LazyLock<Regex> = LazyLock::new(|| {
+  Regex::new(
+    format!(
+      "({})",
+      [
+        r"-?\d+(\.\d+)?",
+        r"==",
+        r"!=",
+        r">=",
+        r"<=",
+        r"\*\*",
+        r"&&",
+        r"\|\|",
+        r">>",
+        r"<<",
+        r"min",
+        r"max",
+        r",",
+        r"\^",
+        r"\|",
+        r"&",
+        r"!",
+        r"\(",
+        r"\)",
+        r"\+",
+        r"\-",
+        r"\*",
+        r"/",
+        r">",
+        r"<",
+        r"#[a-zA-Z_\d-]+",
+        r"0x[0-9a-fA-F]+",
+        r"0b[01]+",
+        r"0o[0-7]+",
+        r"(?:\^\.)*[a-zA-Z\.]+(?::[a-zA-Z]+)?",
+      ]
+      .join("|")
+    )
+    .as_str(),
+  )
+  .unwrap()
+});
+
+static NUMBER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^-?\d+(\.\d+)?").unwrap());
+static HEX_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^0x[0-9a-fA-F]+").unwrap());
+static BINARY_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^0b[01]+").unwrap());
+static OCTAL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^0o[0-7]+").unwrap());
+
 impl Expression {
   pub fn new(tokens: Vec<Token>) -> Expression {
     let reverse_polish_value = shunting_yard::shunting_yard_rec(tokens);
@@ -43,48 +92,7 @@ impl Expression {
   }
 
   pub fn from(value: &str, states: &HashMap<String, u64>, variable_tag: &str) -> Expression {
-    let re = Regex::new(
-      format!(
-        "({})",
-        [
-          r"-?\d+(\.\d+)?",
-          r"==",
-          r"!=",
-          r">=",
-          r"<=",
-          r"\*\*",
-          r"&&",
-          r"\|\|",
-          r">>",
-          r"<<",
-          r"min",
-          r"max",
-          r",",
-          r"\^",
-          r"\|",
-          r"&",
-          r"!",
-          r"\(",
-          r"\)",
-          r"\+",
-          r"\-",
-          r"\*",
-          r"/",
-          r">",
-          r"<",
-          r"#[a-zA-Z_\d-]+",
-          r"0x[0-9a-fA-F]+",
-          r"0b[01]+",
-          r"0o[0-7]+",
-          r"(?:\^\.)*[a-zA-Z\.]+(?::[a-zA-Z]+)?",
-        ]
-        .join("|")
-      )
-      .as_str(),
-    )
-    .unwrap();
-
-    let tokens = re
+    let tokens = EXPRESSION_RE
       .find_iter(value)
       .map(|mat| mat.as_str())
       .collect::<Vec<&str>>();
@@ -139,23 +147,19 @@ impl Expression {
       "max" => Token::Function(FunctionType::Max),
       "min" => Token::Function(FunctionType::Min),
       _ => {
-        let number = Regex::new(r"^-?\d+(\.\d+)?").unwrap();
-        if number.is_match(value) {
+        if NUMBER_RE.is_match(value) {
           return Token::Constant(value.parse::<f64>().unwrap());
         }
 
-        let hex = Regex::new(r"^0x[0-9a-fA-F]+").unwrap();
-        if hex.is_match(value) {
+        if HEX_RE.is_match(value) {
           return Token::Constant(i64::from_str_radix(&value[2..], 16).unwrap() as f64);
         }
 
-        let binary = Regex::new(r"^0b[01]+").unwrap();
-        if binary.is_match(value) {
+        if BINARY_RE.is_match(value) {
           return Token::Constant(i64::from_str_radix(&value[2..], 2).unwrap() as f64);
         }
 
-        let octal = Regex::new(r"^0o[0-7]+").unwrap();
-        if octal.is_match(value) {
+        if OCTAL_RE.is_match(value) {
           return Token::Constant(i64::from_str_radix(&value[2..], 8).unwrap() as f64);
         }
 

@@ -5,6 +5,7 @@ use crate::expression::Number;
 use crate::traits::State;
 use crate::traits::{StringFormat, Variable, VariableInstance};
 
+#[derive(Debug)]
 pub struct ValueInstance {
   value: Number,
   location: u64,

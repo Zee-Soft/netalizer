@@ -8,7 +8,7 @@ use crate::{Expression, VariableType};
 
 use super::State;
 
-#[derive(PartialEq, Clone, Copy)]
+#[derive(Debug, PartialEq, Clone, Copy)]
 pub enum Endianess {
   BigEndian,
   LittleEndian,
@@ -46,6 +46,7 @@ impl Debug for dyn Variable {
   }
 }
 
+#[derive(Debug)]
 pub enum StringFormat {
   None,
   Default,

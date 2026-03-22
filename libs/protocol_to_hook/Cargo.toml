@@ -8,7 +8,7 @@ serde.workspace = true
 serde_yml.workspace = true
 thiserror.workspace = true
 anyhow.workspace = true
-log.workspace = true
+tracing.workspace = true
 binary_parser.workspace = true
 
 [lints]

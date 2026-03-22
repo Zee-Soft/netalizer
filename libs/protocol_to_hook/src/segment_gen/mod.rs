@@ -2,7 +2,7 @@ mod segment_builder;
 
 mod variable_selector;
 
-use log::info;
+use tracing::info;
 use std::{
   collections::HashMap,
   sync::{Arc, RwLock},
@@ -30,7 +30,7 @@ pub fn gen_schema_from_protocol(
   decoding: &Arc<DecodingSchema>,
   states: &HashMap<String, u64>,
 ) -> Option<Arc<NextSegment>> {
-  log::debug!("decoding {:#?}", decoding);
+  tracing::debug!("decoding {:#?}", decoding);
   if let Some(next_segment) =
     get_segment_recur_single(decoding.clone(), &None, states, &"".to_string())
   {

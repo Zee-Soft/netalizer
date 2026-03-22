@@ -39,11 +39,10 @@ impl UserData for StateData {
       Ok((req.0).read().unwrap().get_buffer_position())
     });
     methods.add_method("set_buffer_position", |_, req, (val)| {
-      Ok((req.0).read().unwrap().set_buffer_position(val))
+      Ok((req.0).write().unwrap().set_buffer_position(val))
     });
   }
 
-  fn add_fields<F: mlua::UserDataFields<Self>>(fields: &mut F) {}
 }
 
 impl UserData for HooksData {}
@@ -54,7 +53,9 @@ impl Schema for LuaSchema {
     let globals = lua.globals();
     let parce = globals.get::<mlua::Function>("parse")?;
 
-    parce.call((state, hooks))?;
+    let state_data = StateData(state.clone());
+    let hooks_data = HooksData(hooks.clone());
+    parce.call((state_data, hooks_data))?;
     Ok(())
   }
 

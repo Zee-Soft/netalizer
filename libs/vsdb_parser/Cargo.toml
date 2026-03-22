@@ -5,10 +5,9 @@ authors = ["GreenArrow <zaidnackasha22@gmail.com>"]
 edition.workspace = true
 
 [dependencies]
-xml-rs.workspace = true
+quick-xml.workspace = true
 regex.workspace = true
 anyhow.workspace = true
-log.workspace = true
 
 [lints]
 workspace = true

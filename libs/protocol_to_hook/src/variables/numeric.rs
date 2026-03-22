@@ -3,6 +3,7 @@ use binary_parser::{
 };
 use std::sync::{Arc, RwLock};
 
+#[derive(Debug)]
 pub struct Numeric {
   aliases: std::sync::Arc<Vec<std::sync::Arc<Tag>>>,
   tag: std::sync::Arc<Tag>,
@@ -68,6 +69,7 @@ impl Variable for Numeric {
   }
 }
 
+#[derive(Debug)]
 pub struct NumericInstance {
   location: u64,
   state: Arc<RwLock<dyn State>>,

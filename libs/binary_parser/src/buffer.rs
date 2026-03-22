@@ -1,8 +1,8 @@
 use std::{mem, sync::Arc};
 
 use crate::Number;
-//use std::assert;
 
+#[derive(Debug)]
 pub struct Buffer {
   data: Arc<Vec<u8>>,
 }
@@ -18,7 +18,7 @@ impl Buffer {
       (bit_end / 8) as usize + (if bit_end % 8 != 0 { 1 } else { 0 }) as usize;
 
     if end_byte < start_byte {
-      assert!(false);
+      debug_assert!(false, "end_byte < start_byte");
       mem::swap(&mut start_byte, &mut end_byte);
     }
 
@@ -26,7 +26,7 @@ impl Buffer {
     let end_byte = end_byte;
 
     if end_byte > self.data.len() {
-      assert!(false); //  TEST: i dont know if this is always true
+      debug_assert!(false, "end_byte > data.len()");
       return None;
     }
 

@@ -1,38 +1,14 @@
-use anyhow::{Context, Error, Result};
+use anyhow::{Context, Result};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::{env, fs};
+use walkdir::WalkDir;
 
 use binary_parser::{Buffer, Hook, Parser};
 
 use tokio::sync::mpsc::Receiver;
 
-fn collect_files<'a>(
-  path: &std::path::Path,
-  entries: &'a mut Vec<std::path::PathBuf>,
-) -> Result<&'a mut Vec<std::path::PathBuf>> {
-  for entry in fs::read_dir(path).context("Failed to read directory")? {
-    let entry = entry.context("Failed to read directory entry")?;
-    if entry
-      .file_type()
-      .context("Failed to get file type")?
-      .is_file()
-    {
-      entries.push(entry.path());
-    } else if entry
-      .file_type()
-      .context("Failed to get file type")?
-      .is_dir()
-    {
-      collect_files(&entry.path(), entries)?;
-    }
-  }
-  Ok(entries)
-}
-
 fn retrieve_all_hooks_file_paths() -> Result<Vec<PathBuf>> {
-  let mut entries = vec![];
-
   let path = env::var("NETALIZER_FILE_ARCHIVE_LOCATION").map_or_else(
     |_| -> Result<PathBuf> {
       Ok(
@@ -45,14 +21,14 @@ fn retrieve_all_hooks_file_paths() -> Result<Vec<PathBuf>> {
     |p| -> Result<PathBuf> { Ok(PathBuf::from(&p)) },
   )?;
 
-  collect_files(&path, &mut entries)?;
+  let entries = WalkDir::new(&path)
+    .into_iter()
+    .filter_map(|e| e.ok())
+    .filter(|e| e.file_type().is_file())
+    .map(|e| e.into_path())
+    .collect();
 
-  // return Ok(vec![env::current_dir()
-  //   .context("Failed to get current directory")?
-  //   .join("..")
-  //   .join("ANDF-files")
-  //   .join("frame.yml")]);
-  return Ok(entries);
+  Ok(entries)
 }
 
 pub async fn process_message(mut rx: Receiver<Arc<Vec<u8>>>) -> Result<()> {
@@ -96,6 +72,5 @@ pub async fn process_message(mut rx: Receiver<Arc<Vec<u8>>>) -> Result<()> {
       }
     }
   }
-  println!("receive_from_other");
-  Err(Error::msg("Failed to create parser"))
+  Ok(())
 }

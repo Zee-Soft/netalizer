@@ -8,6 +8,7 @@ use crate::{
 
 use super::group_variable::GroupVariableSchema;
 
+#[derive(Debug)]
 pub struct VariableSchemaInstance {
   group_instances_stack: Vec<Arc<RwLock<GroupVariableSchema>>>,
   instances: Vec<Arc<RwLock<dyn SchemaInstance>>>,

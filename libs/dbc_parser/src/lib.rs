@@ -4,7 +4,7 @@ use anyhow::{ Error, Result};
 use can_dbc::DBC;
 use protocol_to_hook::{DecodingSchema, Endianess, Field, ExpressionValue, Group, HookLister, Protocol, State, Variable};
 
-use log::info;
+use tracing::info;
 
 pub fn gen_hook_from_dbc_string(dbc_string: &str) -> Result<Protocol> {
   let dbc = DBC::try_from(dbc_string).map_err(|x| {
@@ -92,7 +92,6 @@ pub fn gen_hook_from_dbc_string(dbc_string: &str) -> Result<Protocol> {
 #[cfg(test)]
 mod tests {
   use binary_parser::Parser;
-use log::LevelFilter;
 use protocol_to_hook::gen_hook_from_protocol;
 
   use super::*;
@@ -101,7 +100,7 @@ use protocol_to_hook::gen_hook_from_protocol;
 
   #[test]
   fn test_read_db() -> Result<()> {
-    env_logger::builder().filter_level(LevelFilter::Info).init();
+    tracing_subscriber::fmt::init();
     let protocol = gen_hook_from_dbc_string(
       r#"
 VERSION ""

@@ -5,7 +5,7 @@ use crate::tags::Tag;
 use crate::traits::{SchemaInstance, State, StringFormat};
 use crate::{Number, Variable, VariableInstance, VariableType};
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct GroupVariableInstance {
   state: Arc<RwLock<dyn State>>,
   start_location: u64,
@@ -73,6 +73,7 @@ impl VariableInstance for GroupVariableInstance {
   }
 }
 
+#[derive(Debug)]
 pub struct GroupVariableSchema {
   group: Arc<RwLock<GroupVariableInstance>>,
   variables: Arc<Vec<Arc<dyn Variable>>>,

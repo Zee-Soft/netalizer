@@ -7,7 +7,7 @@ use binary_parser::{
 
 use crate::traits::EditableVariable;
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct EditableGroup {
   pub tags: Arc<Vec<Arc<Tag>>>,
 
@@ -60,6 +60,7 @@ impl EditableVariable for EditableGroup {
   }
 }
 
+#[derive(Debug)]
 pub struct Group {
   pub tags: Arc<Vec<Arc<Tag>>>,
 
@@ -126,6 +127,7 @@ impl Variable for Group {
   }
 }
 
+#[derive(Debug)]
 pub struct GroupInstance {
   location: u64,
   state: Arc<RwLock<dyn State>>,
