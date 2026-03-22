@@ -32,6 +32,16 @@
 			"options": {
 				"cwd": "${workspaceFolder}/rust"
 			}
+		},
+		{
+			"label": "test lua_schema",
+			"type": "shell",
+			"command": "cargo test -p binary_parser -- lua_schema --nocapture",
+			"isBackground": false,
+			"problemMatcher": [
+				"$rustc"
+			],
+			"group": "test"
 		}
 	]
 }
