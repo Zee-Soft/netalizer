@@ -4,6 +4,8 @@ use binary_parser::{Expression, Tag, ThreePackVariable, Variable};
 
 use crate::traits::EditableVariable;
 
+use std::sync::LazyLock;
+
 #[derive(Clone)]
 pub struct ThreePackEditableVariable {
   tags: Arc<Vec<Arc<Tag>>>,
@@ -12,9 +14,8 @@ pub struct ThreePackEditableVariable {
   case: u32,
 }
 
-lazy_static::lazy_static! {
-  static ref THREE_PACK_LENGTH: Arc<Expression> = Arc::new(Expression::Constant(8.0));
-}
+static THREE_PACK_LENGTH: LazyLock<Arc<Expression>> =
+  LazyLock::new(|| Arc::new(Expression::Constant(8.0)));
 
 impl ThreePackEditableVariable {
   pub fn new(

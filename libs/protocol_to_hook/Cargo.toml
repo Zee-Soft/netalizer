@@ -1,18 +1,15 @@
 [package]
 name = "protocol_to_hook"
 version = "1.0.0"
-edition = "2021"
-
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+edition.workspace = true
 
 [dependencies]
-serde = { version = "1.0.203", features = ["derive", "rc"] }
-serde_yaml = "0.9.34+deprecated"
-thiserror = "1.0.63"
-anyhow = "1.0.86"
-log = "0.4"
-lazy_static = "1.4.0"
+serde.workspace = true
+serde_yml.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+log.workspace = true
+binary_parser.workspace = true
 
-
-[dependencies.binary_parser]
-path = "../binary_parser"
+[lints]
+workspace = true

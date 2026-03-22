@@ -22,7 +22,7 @@ mod tests {
   use crate::gen_hook_from_yml_string;
 
   #[test]
-  fn it_works() -> Result<(), Box<dyn std::error::Error>> {
+  fn it_works() -> anyhow::Result<()> {
     let path = env::current_dir()
       .unwrap()
       .join("..")

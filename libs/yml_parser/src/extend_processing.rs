@@ -5,7 +5,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use protocol_to_hook::DecodingSchema;
-use serde_yaml::Value;
+use serde_yml::Value;
 
 pub fn extend_processing(
   schema: crate::serde_decoding::Protocol,
@@ -35,10 +35,10 @@ fn process_decoding(
   let decodings = decodings.clone().unwrap_or_default();
 
   Ok(
-    serde_yaml::from_value(match decoding {
+    serde_yml::from_value(match decoding {
       crate::serde_decoding::Decoding::Inline(decoding_schema) => {
         let decoding_yml =
-          serde_yaml::to_value(decoding_schema).context("could not decode schema")?;
+          serde_yml::to_value(decoding_schema).context("could not decode schema")?;
         extract_state_from_decoding(
           decoding_yml,
           &mut decodings
@@ -46,7 +46,7 @@ fn process_decoding(
             .map(|(k, v)| {
               Ok((
                 k.clone(),
-                serde_yaml::to_value(v)
+                serde_yml::to_value(v)
                   .context(format!("could not extract value from key {}", k))?,
               ))
             })
@@ -56,7 +56,7 @@ fn process_decoding(
         )?
       }
       crate::serde_decoding::Decoding::Name(ref name) => extract_state_from_decoding(
-        serde_yaml::to_value(
+        serde_yml::to_value(
           decodings
             .get(name)
             .context(format!("variable {} not found in Variable list", name))?
@@ -71,7 +71,7 @@ fn process_decoding(
           .map(|(k, v)| {
             Ok((
               k.clone(),
-              serde_yaml::to_value(v)
+              serde_yml::to_value(v)
                 .context(format!("variable {} not found in Variable list", name))?,
             ))
           })
@@ -157,7 +157,7 @@ mod tests {
   use crate::{extend_processing::extend_processing, file_open::gen_protocol_from_yml};
 
   #[test]
-  fn it_works() -> Result<(), Box<dyn std::error::Error>> {
+  fn it_works() -> anyhow::Result<()> {
     let path = env::current_dir()
       .unwrap()
       .join("files")
@@ -170,7 +170,7 @@ mod tests {
     // let protocol = preprocessor(protocol)?;
     let protocol = extend_processing(protocol)?;
 
-    println!("\n\n{}", serde_yaml::to_string(&protocol).unwrap());
+    println!("\n\n{}", serde_yml::to_string(&protocol).unwrap());
 
     Ok(())
   }

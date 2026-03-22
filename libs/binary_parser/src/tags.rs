@@ -1,14 +1,11 @@
 use std::hash::{Hash, Hasher};
 use std::{
   collections::HashMap,
-  sync::{Arc, RwLock},
+  sync::{Arc, LazyLock, RwLock},
 };
 
-use lazy_static::lazy_static;
-
-lazy_static! {
-  static ref TAG_HASHMAP: RwLock<HashMap<String, Arc<Tag>>> = RwLock::new(HashMap::new());
-}
+static TAG_HASHMAP: LazyLock<RwLock<HashMap<String, Arc<Tag>>>> =
+  LazyLock::new(|| RwLock::new(HashMap::new()));
 
 #[derive(Clone)]
 pub struct Tag {

@@ -1,7 +1,5 @@
 pub mod time;
 
-extern crate libc;
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct IcsSpyMessageVSB {

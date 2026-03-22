@@ -1,6 +1,6 @@
 use protocol_to_hook::{DecodingSchema, ExpressionValue};
 use serde::{Deserialize, Serialize};
-use serde_yaml::Value;
+use serde_yml::Value;
 use std::{collections::HashMap, sync::Arc};
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]

@@ -96,7 +96,7 @@ impl<'de> Deserialize<'de> for DecodingSchema {
             "expression" => expression = map.next_value()?,
             "cases" => cases = map.next_value()?,
 
-            value => println!("variable \"{}\" ignored", value),
+            value => log::warn!("variable \"{}\" ignored", value),
           }
         }
 

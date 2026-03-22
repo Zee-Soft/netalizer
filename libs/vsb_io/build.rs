@@ -1,5 +1,3 @@
-extern crate cmake;
-
 fn main() {
     // Builds the project in the directory located in `ICS_VSBIO`, installing it
     // into $OUT_DIR

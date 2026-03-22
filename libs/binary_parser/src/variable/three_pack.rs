@@ -2,15 +2,14 @@ use crate::tags::Tag;
 
 use crate::Expression;
 
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, LazyLock, RwLock};
 
 use crate::expression::Number;
 
 use crate::traits::{Endianess, State, StringFormat, Variable, VariableInstance};
 
-lazy_static::lazy_static! {
-  static ref THREE_PACK_LENGTH: Arc<Expression> = Arc::new(Expression::Constant(8.0));
-}
+static THREE_PACK_LENGTH: LazyLock<Arc<Expression>> =
+  LazyLock::new(|| Arc::new(Expression::Constant(8.0)));
 
 #[derive(Debug)]
 pub struct ThreePackVariable {

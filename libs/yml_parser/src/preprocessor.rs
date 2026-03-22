@@ -2,7 +2,7 @@ use crate::serde_decoding::Protocol;
 use anyhow::Context;
 use anyhow::Result;
 use regex::Regex;
-use serde_yaml::Value;
+use serde_yml::Value;
 
 use std::collections::HashSet;
 use std::{env, fs, path::Path};
@@ -102,7 +102,7 @@ fn preprocessor_internal(
                     format!(
                       "\n{}{}",
                       " ".repeat(length + 2),
-                      serde_yaml::to_string(&value)
+                      serde_yml::to_string(&value)
                         .context("could not convert value to string for injection")?
                         .replace("\n", format!("\n{}", " ".repeat(length + 2)).as_str())
                     )
@@ -136,7 +136,7 @@ fn preprocessor_internal(
                     format!(
                       "\n{}{}",
                       " ".repeat(length + 2),
-                      serde_yaml::to_string(&value)
+                      serde_yml::to_string(&value)
                         .context("could not convert value to string for injection")?
                         .replace("\n", format!("\n{}", " ".repeat(length + 2)).as_str())
                     )
@@ -184,7 +184,7 @@ mod tests {
   use super::preprocessor;
 
   #[test]
-  fn msrp_test() -> Result<(), Box<dyn std::error::Error>> {
+  fn msrp_test() -> anyhow::Result<()> {
     let path = PathBuf::from(env::var("NETALIZER_FILE_ARCHIVE_LOCATION").unwrap_or("".to_string()))
       .join("ethernet")
       .join("msrp.yml");
@@ -195,7 +195,7 @@ mod tests {
       gen_protocol_from_yml(&yml).context("error when calling gen_protocol_from_yml")?;
     let protocol = preprocessor(protocol).context("preprocessor")?;
 
-    println!("\n\n{}", serde_yaml::to_string(&protocol).unwrap());
+    println!("\n\n{}", serde_yml::to_string(&protocol).unwrap());
 
     Ok(())
   }

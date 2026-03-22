@@ -24,7 +24,7 @@ impl VSDB {
           _ => (),
         },
         Err(e) => {
-          println!("Error: {}", e);
+          log::error!("Error: {}", e);
           break;
         }
         _ => {}

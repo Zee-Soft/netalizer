@@ -2,23 +2,21 @@ mod socket;
 
 use std::env;
 
-// use futures_util::StreamExt;
+use anyhow::Result;
 use futures::stream::StreamExt;
 use socketcan::tokio::CanFdSocket;
 use socketcan::{CanAnyFrame, EmbeddedFrame, Id};
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use tokio;
 use tokio::net::TcpListener;
 use tokio::sync::broadcast;
 use tokio::sync::broadcast::Sender;
 
 use crate::socket::handle_connection;
-use tokio::io::Error;
 
 #[tokio::main]
-async fn main() -> Result<(), Error> {
+async fn main() -> Result<()> {
   let addr = env::args()
     .nth(1)
     .unwrap_or_else(|| "0.0.0.0:9000".to_string());
@@ -30,7 +28,6 @@ async fn main() -> Result<(), Error> {
   println!("Listening on: {}", addr);
 
   let ws_tx = tx.clone();
-  // Let's spawn the handling of each connection in a separate task.
   let websocket_subscription = tokio::spawn(async move {
     while let Ok((stream, addr)) = listener.accept().await {
       println!("accepted {}", addr);
@@ -54,18 +51,17 @@ async fn subscribe_to_can_socket(
   mut can_socket: CanFdSocket,
   network_num: u8,
   tx: Sender<Vec<u8>>,
-) -> tokio::task::JoinHandle<Result<(), Box<dyn std::error::Error + Send>>> {
+) -> tokio::task::JoinHandle<Result<()>> {
   tokio::spawn(async move {
     while let Some(Ok(frame)) = can_socket.next().await {
-      let time = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
+      let time = SystemTime::now().duration_since(UNIX_EPOCH)?;
       match frame {
         CanAnyFrame::Fd(frame) => {
           let data = frame.data();
 
           let mut vector: Vec<u8> = vec![1];
-          unsafe { vector.extend_from_slice(any_as_u8_slice(&time)) };
+          vector.extend_from_slice(&time.as_secs().to_le_bytes());
+          vector.extend_from_slice(&time.subsec_nanos().to_le_bytes());
           vector.push(0); // CAN Frame in frame.yml
           vector.push(network_num);
 
@@ -75,7 +71,7 @@ async fn subscribe_to_can_socket(
               Id::Standard(id) => id.as_raw() as u32,
               Id::Extended(id) => id.as_raw() as u32,
             };
-            unsafe { vector.extend_from_slice(any_as_u8_slice(&id)) };
+            vector.extend_from_slice(&id.to_le_bytes());
           }
 
           // add flags
@@ -103,14 +99,14 @@ async fn subscribe_to_can_socket(
           vector.extend_from_slice(data);
 
           println!("{} data {:?} payload {:?}", network_num, data, vector);
-          tx.send(vector)
-            .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
+          tx.send(vector)?;
         }
         CanAnyFrame::Normal(frame) => {
           let data = frame.data();
 
           let mut vector: Vec<u8> = vec![1];
-          unsafe { vector.extend_from_slice(any_as_u8_slice(&time)) };
+          vector.extend_from_slice(&time.as_secs().to_le_bytes());
+          vector.extend_from_slice(&time.subsec_nanos().to_le_bytes());
           vector.push(0); // CAN Frame in frame.yml
           vector.push(network_num);
 
@@ -120,7 +116,7 @@ async fn subscribe_to_can_socket(
               Id::Standard(id) => id.as_raw() as u32,
               Id::Extended(id) => id.as_raw() as u32,
             };
-            unsafe { vector.extend_from_slice(any_as_u8_slice(&id)) };
+            vector.extend_from_slice(&id.to_le_bytes());
           }
 
           // add flags
@@ -138,17 +134,12 @@ async fn subscribe_to_can_socket(
           vector.extend_from_slice(data);
 
           println!("{} data {:?} payload {:?}", network_num, data, vector);
-          tx.send(vector)
-            .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
+          tx.send(vector)?;
         }
-        CanAnyFrame::Remote(data) => {}
-        CanAnyFrame::Error(error) => {}
+        CanAnyFrame::Remote(_data) => {}
+        CanAnyFrame::Error(_error) => {}
       }
     }
     Ok(())
   })
-}
-
-unsafe fn any_as_u8_slice<T: Sized>(p: &T) -> &[u8] {
-  ::core::slice::from_raw_parts((p as *const T) as *const u8, ::core::mem::size_of::<T>())
 }

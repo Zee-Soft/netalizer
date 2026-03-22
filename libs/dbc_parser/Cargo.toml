@@ -1,20 +1,16 @@
 [package]
 name = "dbc_parser"
 version = "1.0.0"
-edition = "2021"
-
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+edition.workspace = true
 
 [dependencies]
-can-dbc = "6.0.0"
-thiserror = "1.0.63"
-anyhow = "1.0.86"
-log = "0.4.22"
-env_logger = "0.11.5"
+can-dbc.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+log.workspace = true
+env_logger.workspace = true
+binary_parser.workspace = true
+protocol_to_hook.workspace = true
 
-
-[dependencies.binary_parser]
-path = "../binary_parser"
-
-[dependencies.protocol_to_hook]
-path = "../protocol_to_hook"
+[lints]
+workspace = true

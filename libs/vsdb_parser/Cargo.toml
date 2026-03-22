@@ -2,11 +2,13 @@
 name = "vsdb-parser"
 version = "0.1.0"
 authors = ["GreenArrow <zaidnackasha22@gmail.com>"]
-edition = "2018"
-
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+edition.workspace = true
 
 [dependencies]
-xml-rs = "0.8.2"
-regex = "1.10.4"
-anyhow = "1.0.86"
+xml-rs.workspace = true
+regex.workspace = true
+anyhow.workspace = true
+log.workspace = true
+
+[lints]
+workspace = true

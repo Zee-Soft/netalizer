@@ -9,16 +9,14 @@ use super::hooks::{Hook, Hooks};
 use crate::tags::Tag;
 use crate::traits::{ProcessedState, State};
 
+use std::sync::LazyLock;
+
 #[derive(Debug)]
 pub struct Parser {
   hooks: Arc<RwLock<Hooks>>,
 }
 
-use lazy_static::lazy_static;
-
-lazy_static! {
-  static ref ROOT_TAG: Arc<Tag> = Tag::get_tag("parser.main");
-}
+static ROOT_TAG: LazyLock<Arc<Tag>> = LazyLock::new(|| Tag::get_tag("parser.main"));
 
 impl Parser {
   pub fn new() -> Parser {

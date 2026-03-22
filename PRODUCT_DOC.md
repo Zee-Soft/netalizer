@@ -138,6 +138,7 @@ flowchart LR
 Transforms declarative YAML files into internal `Protocol` structures.
 
 **Features:**
+
 - Template inheritance and parameter substitution
 - Version validation
 - Hook expression parsing
@@ -206,6 +207,7 @@ flowchart LR
 ```
 
 **Packet Format:**
+
 ```
 [version: 1B] [timestamp: 8B] [type: 1B] [network_id: 1B] [payload: NB]
   type: 0=CAN, 1=LIN, 2=Ethernet, 255=Unknown
