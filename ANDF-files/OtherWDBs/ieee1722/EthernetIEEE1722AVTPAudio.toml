@@ -1,0 +1,404 @@
+[setup]
+	version = '1.0.0'
+	main = 'IEEE1722AVTP'
+	network = 'Ethernet'
+	include = ['EthernetIEEE1722.toml']
+
+
+[IEEE1722AVTP]
+	long_name = 'AVTP Audio Format'
+	name = 'AAF'
+	bitmask_shift = 4
+	type = 'subprotocol'
+
+	[[IEEE1722AVTP.hooks]]
+		name = 'IEEE1722.subtype'
+		value = '#IEEE1722.$subtype.$AAF.value'
+
+
+	[[IEEE1722AVTP.fields]]
+		name = 'Header'
+		tag = 'header'
+		type = '#IEEE1722_CommonStreamHeader'
+
+	[[IEEE1722AVTP.fields]]
+		type = '#AudioDataPayload'
+
+
+
+
+[IEEE1722_FSD]
+	type = 'structure'
+
+	[[IEEE1722_FSD.fields]]
+		name = 'rsv'
+		long_name = 'reserved'
+		length = 2
+
+
+[IEEE1722_FSD1]
+	type = 'structure'
+
+	[[IEEE1722_FSD1.fields]]
+		name = 'reserved'
+		length = 7
+
+
+
+[IEEE1722_FSD2]
+	type = 'structure'
+
+	[[IEEE1722_FSD2.fields]]
+		name = 'format'
+		length = 8
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = 'USER'
+			value = 0
+			group = 'PCM'
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = 'FLOAT_32BIT'
+			value = 1
+			group = 'PCM'
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = 'INT_32BIT'
+			value = 2
+			group = 'PCM'
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = 'INT_24BIT'
+			value = 3
+			group = 'PCM'
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = 'INT_16BIT'
+			value = 4
+			group = 'PCM'
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = 'AES3_32BIT'
+			value = 5
+			group = 'AES3'
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = 'reserved'
+			start = 6
+			end = 0xff
+
+
+	[[IEEE1722_FSD2.fields]]
+		name = 'aaf_format_specific_data_1'
+		tag = 'aff_fsd1'
+		length = 24
+
+	[IEEE1722_FSD2.fields.type]
+		type = 'switch'
+
+		[[IEEE1722_FSD2.fields.type.fields]]
+			name = 'PCMFrame'
+			type = '#Aff_FD1_PCM'
+			enable = '''
+				^.format == #IEEE1722_FSD2.$format.$USER.value ||
+				^.format == #IEEE1722_FSD2.$format.$FLOAT_32BIT.value ||
+				^.format == #IEEE1722_FSD2.$format.$INT_32BIT.value ||
+				^.format == #IEEE1722_FSD2.$format.$INT_24BIT.value ||
+				^.format == #IEEE1722_FSD2.$format.$INT_16BIT.value
+		'''
+
+		[[IEEE1722_FSD2.fields.type.fields]]
+			name = 'AESFrame'
+			type = '#Aff_FD1_AES'
+			enable = '^.format == #IEEE1722_FSD2.$format.$AES3_32BIT.value'
+
+
+
+
+[IEEE1722_FSD3]
+	type = 'structure'
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'afsd'
+		length = 3
+
+	[IEEE1722_FSD3.fields.type]
+			type = 'switch'
+
+		[[IEEE1722_FSD3.fields.type.fields]]
+			name = 'rsv'
+			length = 3
+			enable = '''
+				^.^.^.header.ieee1722_fsd2.format == #IEEE1722_FSD2.$format.$USER.value ||
+				^.^.^.header.ieee1722_fsd2.format == #IEEE1722_FSD2.$format.$FLOAT_32BIT.value ||
+				^.^.^.header.ieee1722_fsd2.format == #IEEE1722_FSD2.$format.$INT_32BIT.value ||
+				^.^.^.header.ieee1722_fsd2.format == #IEEE1722_FSD2.$format.$INT_24BIT.value ||
+				^.^.^.header.ieee1722_fsd2.format == #IEEE1722_FSD2.$format.$INT_16BIT.value
+		'''
+		[[IEEE1722_FSD3.fields.type.fields]]
+			name = 'AES3 Data Type Ref'
+			length = 3
+			tag = 'aes_dt_ref'
+			enable = '^.^.^.format == #IEEE1722_FSD2.$format.$AES3_32BIT.value'
+
+		[[IEEE1722_FSD3.fields.type.fields.states]]
+			name = 'DT_UNSPECIFIED'
+			value = 0
+
+		[[IEEE1722_FSD3.fields.type.fields.states]]
+			name = 'DT_PCM'
+			value = 1
+
+		[[IEEE1722_FSD3.fields.type.fields.states]]
+			name = 'DT_SMPTE338'
+			value = 2
+
+		[[IEEE1722_FSD3.fields.type.fields.states]]
+			name = 'DT_IEC61937'
+			value = 3
+
+		[[IEEE1722_FSD3.fields.type.fields.states]]
+			name = 'DT_VENDOR'
+			value = 4
+
+		[[IEEE1722_FSD3.fields.type.fields.states]]
+			name = 'Reserved'
+			start = 5
+			end = 7
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'sp'
+		length = 1
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'evt'
+		length = 4
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'aaf_format_specific_data_2'
+		tag = 'aff_FSD2'
+		length = 8
+
+	[IEEE1722_FSD3.fields.type]
+		type = 'switch'
+
+		[[IEEE1722_FSD3.fields.type.fields]]
+			name = 'reserved'
+			length = 8
+			enable = '''
+				^.format == #IEEE1722_FSD2.$format.$USER.value ||
+				^.format == #IEEE1722_FSD2.$format.$FLOAT_32BIT.value ||
+				^.format == #IEEE1722_FSD2.$format.$INT_32BIT.value ||
+				^.format == #IEEE1722_FSD2.$format.$INT_24BIT.value ||
+				^.format == #IEEE1722_FSD2.$format.$INT_16BIT.value
+		'''
+	
+		[[IEEE1722_FSD3.fields.type.fields]]
+			name = 'AES3 Data Type L'
+			tag = 'aes_dt_l'
+			length = 8
+			enable = '^.format == #IEEE1722_FSD2.$format.$AES3_32BIT.value'
+
+
+
+[Aff_FD1_PCM]
+	type = 'structure'
+
+	[[Aff_FD1_PCM.fields]]
+		name = 'nsr'
+		long_name = 'nominal sample rate'
+		length = 4
+
+		[[Aff_FD1_PCM.fields.states]]
+			name =  'User specified'
+			value = 0
+
+		[[Aff_FD1_PCM.fields.states]]
+			name =  '8 kHz'
+			value = 1
+
+		[[Aff_FD1_PCM.fields.states]]
+			name =  '16 kHz'
+			value = 2
+
+		[[Aff_FD1_PCM.fields.states]]
+			name =  '32 kHz'
+			value = 3
+
+		[[Aff_FD1_PCM.fields.states]]
+			name =  '44.1 kHz'
+			value = 4
+
+		[[Aff_FD1_PCM.fields.states]]
+			name =  '48 kHz'
+			value = 5
+
+		[[Aff_FD1_PCM.fields.states]]
+			name =  '88.2 kHz'
+			value = 6
+
+		[[Aff_FD1_PCM.fields.states]]
+			name =  '96 kHz'
+			value = 7
+
+		[[Aff_FD1_PCM.fields.states]]
+			name =  '176.4 kHz'
+			value = 8
+
+		[[Aff_FD1_PCM.fields.states]]
+			name =  '192 kHz'
+			value = 9
+
+		[[Aff_FD1_PCM.fields.states]]
+			name =  '24 kHz'
+			value = 0xA
+
+	[[Aff_FD1_PCM.fields]]
+		name = 'rsv'
+		length = 2
+
+	[[Aff_FD1_PCM.fields]]
+		name = 'channels Per Frame'
+		tag = 'cpf'
+		length = 10
+
+	[[Aff_FD1_PCM.fields]]
+		name = 'Bit Depth'
+		length = 8
+
+
+
+
+
+[Aff_FD1_AES]
+		type = 'structure'
+
+	[[Aff_FD1_AES.fields]]
+		name = 'nfr'
+		long_name = 'Nominal Frame rate'
+		length = 4
+		states = '#Aff_FD1_PCM.$nsr.states'
+
+	[[Aff_FD1_AES.fields]]
+		name = 'rsv'
+		length = 2
+
+	[[Aff_FD1_AES.fields]]
+		name = 'Streams Per Frame'
+		tag = 'spf'
+		length = 10
+
+	[[Aff_FD1_AES.fields]]
+		name = 'AES3 Data Type H'
+		tag = 'aes_dt_h'
+		length = 8
+
+
+
+
+
+
+[AudioDataPayload]
+	type = 'switch'
+
+	[[AudioDataPayload.fields]]
+		loop = '( ^.header.payloadlength * 8 ) / ( ^.header.ieee1722_fsd2.aff_FSD1.PCMFrame.cpf * 32 )' 
+		type = '#Samples'
+		name = 'Sample'
+		enable = '''
+			^.header.ieee1722_fsd2.format == #IEEE1722_FSD2.$format.$FLOAT_32BIT.value ||
+			^.header.ieee1722_fsd2.format == #IEEE1722_FSD2.$format.$INT_32BIT.value
+	'''
+
+	[[AudioDataPayload.fields]]
+		loop = '( ^.header.payloadlength * 8 ) / ( ^.header.ieee1722_fsd2.aff_FSD1.PCMFrame.cpf * 24 )' 
+		type = '#Samples'
+		name = 'Sample'
+		enable = '''
+
+			^.header.ieee1722_fsd2.format == #IEEE1722_FSD2.$format.$INT_24BIT.value
+	'''
+
+	[[AudioDataPayload.fields]]
+		loop = '( ^.header.payloadlength * 8 ) / ( ^.header.ieee1722_fsd2.aff_FSD1.PCMFrame.cpf * 16 )' 
+		type = '#Samples'
+		name = 'Sample'
+		enable = '^.header.ieee1722_fsd2.format == #IEEE1722_FSD2.$format.$INT_16BIT.value'
+
+	[[AudioDataPayload.fields]]
+		type = '#Frame'
+		length = '^.header.payloadlength * 8'
+		enable = '^.header.ieee1722_fsd2.format == #IEEE1722_FSD2.$format.$AES3_32BIT.value'
+
+	[[AudioDataPayload.fields]]
+		name = 'User Type Payload'
+		length = '^.header.payloadlength * 8'
+		enable = '^.header.ieee1722_fsd2.format == #IEEE1722_FSD2.$format.$USER.value'
+
+
+
+
+[Samples]
+	type = ['subprotocol','switch']
+
+	[[Samples.fields]]
+		name = 'Channel'
+		loop = '^.^.header.ieee1722_fsd2.aff_FSD1.PCMFrame.cpf'
+		enable = '^.^.header.ieee1722_fsd2.format == #IEEE1722_FSD2.$format.$FLOAT_32BIT.value'
+		length = 32
+		type = 'float'
+
+	[[Samples.fields]]
+		name = 'Channel'
+		loop = '^.^.header.ieee1722_fsd2.aff_FSD1.PCMFrame.cpf'
+		enable = '^.^.header.ieee1722_fsd2.format == #IEEE1722_FSD2.$format.$INT_32BIT.value'
+		length = 32
+
+	[[Samples.fields]]
+		name = 'Channel'
+		loop = '^.^.header.ieee1722_fsd2.aff_FSD1.PCMFrame.cpf'
+		enable = '^.^.header.ieee1722_fsd2.format == #IEEE1722_FSD2.$format.$INT_24BIT.value'
+		length = 24
+
+	[[Samples.fields]]
+		name = 'Channel'
+		loop = '^.^.header.ieee1722_fsd2.aff_FSD1.PCMFrame.cpf'
+		enable = '^.^.header.ieee1722_fsd2.format == #IEEE1722_FSD2.$format.$INT_16BIT.value'
+		length = 16
+
+
+
+[Frames]
+
+
+
+[Frame]
+
+	[[Frame.fields]]
+		name = 'reserved'
+		length = 4
+
+	[[Frame .fields]]
+		name = 'block start'
+		tag = 'b'
+		length = 1
+
+	[[Frame .fields]]
+		name = 'channel status'
+		tag = 'c'
+		length = 1
+
+	[[Frame .fields]]
+		name = 'user data'
+		tag = 'u'
+		length = 1
+
+	[[Frame .fields]]
+		name = 'validity'
+		tag = 'v'
+		length = 1
+
+	[[Frame .fields]]
+		name = 'Audio Sample'
+		tag = 'as'
+		length = 24

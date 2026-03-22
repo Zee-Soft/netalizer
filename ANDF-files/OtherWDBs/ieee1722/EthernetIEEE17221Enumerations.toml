@@ -1,0 +1,1093 @@
+[setup]
+	version = '1.0.0'
+	main = 'IEEE17221_Enumerations'
+	network = 'Ethernet'
+	include = ['EthernetIEEE1722.toml', 'EthernetPTPv2.toml', 'EthernetIEEE17221EntityModel.toml']
+
+
+[IEEE17221_Enumerations]
+	long_name = 'IEEE 1722.1 Enumerations'
+	name = 'AECP'
+	bitmask_shift = 4
+	type = 'subprotocol'
+
+	[[IEEE17221_Enumerations.hooks]]
+		name = 'IEEE1722.subtype'
+		value = '#IEEE1722.$subtype.$AECP.value'
+
+	[[IEEE17221_Enumerations.fields]]
+		type = '#IEEE1722_CommonControlHeader(name=Target_Entity_ID)'
+		name = 'Header'
+
+	[[IEEE17221_Enumerations.fields]]
+		name = 'Controller Entiy ID'
+		length = 64
+
+	[[IEEE17221_Enumerations.fields]]
+		name = 'Sequence ID'
+		length = 16
+
+	[[IEEE17221_Enumerations.fields]]
+		name = 'Payload'
+		
+		[IEEE17221_Enumerations.fields.type]
+			type = 'switch'
+
+			[[IEEE17221_Enumerations.fields.type.fields]]
+				name = 'AVDECC Entity Model'
+				enable = '''
+					^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value ||
+					^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+				'''
+				type = '#AEM'
+
+
+			[[IEEE17221_Enumerations.fields.type.fields]]
+				name = 'Address Access'
+				enable = '''
+					^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$ADDRESS_ACCESS_COMMAND.value
+					^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$ADDRESS_ACCESS_RESPONSE.value
+				'''
+				type = '#AAC'
+
+			[[IEEE17221_Enumerations.fields.type.fields]]
+				name = 'AVC'
+				enable = '''
+					^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AVC_COMMAND.value
+					^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AVC_RESPONSE.value
+				'''
+				type = '#AVC'
+
+
+			[[IEEE17221_Enumerations.fields.type.fields]]
+				name = 'Vendor Unique'
+				enable = '''
+					^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$VENDOR_UNIQUE_COMMAND.value ||
+					^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$VENDOR_UNIQUE_RESPONSE.value
+				'''
+				type = '#VENDOR_UNIQUE'
+
+			[[IEEE17221_Enumerations.fields.type.fields]]
+				name = 'HDCP IIA Authentication'
+				enable = '''
+					^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$HDCP_APM_COMMAND.value ||
+					^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$HDCP_APM_RESPONSE.value
+				'''
+				type = '#HDCP_APM'
+
+
+
+[IEEE1722_CCH_FSD]
+	type = 'structure'
+
+	[[IEEE1722_CCH_FSD.fields]]
+		name = 'Message Type'
+		tag = 'type'
+		length = 4
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'AEM_COMMAND'
+			value = 0
+			description = 'Command for the AVDECC Entity Model.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'AEM_RESPONSE'
+			value = 1
+			description = 'Response for the AVDECC Entity Model.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'ADDRESS_ACCESS_COMMAND'
+			value = 2
+			description = 'Command to read from or write to an exposed address space of the AVDECC Entity.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'ADDRESS_ACCESS_RESPONSE'
+			value = 3
+			description = 'Response to a request for a read from or write to an exposed address space of the AVDECC Entity.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'AVC_COMMAND'
+			value = 4
+			description = 'Standard AVC command payload. '
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'AVC_RESPONSE'
+			value = 5
+			description = 'Standard AVC response payload.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'VENDOR_UNIQUE_COMMAND'
+			value = 6
+			description = 'Vendor defined command.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'VENDOR_UNIQUE_RESPONSE'
+			value = 7
+			description = 'Vendor defined response.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'HDCP_APM_COMMAND'
+			value = 8
+			description = 'HDCP IIA Authentication Protocol Message (HDCP APM) command.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'HDCP_APM_RESPONSE'
+			value = 9
+			description = 'HDCP IIA Authentication Protocol Message response.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'reserved'
+			start = 10
+			end = 13
+			description = 'Reserved for future use.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'EXTENDED_COMMAND'
+			value = 14
+			description = 'Extended command, reserved for future use.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'EXTENDED_RESPONSE'
+			value = 15
+			description = 'Extended response, reserved for future use.'
+
+	[[IEEE1722_CCH_FSD.fields]]
+		name = 'status'
+		length = 5 
+		type = '#States'
+
+
+
+
+[AEM]
+	type = 'structure'
+
+	[[AEM.fields]]
+		name = 'u'
+		length = 1
+
+	[[AEM.fields]]
+		name = 'Command Type'
+		tag = 'commandtype'
+		length = 15
+		states = '#CommandCodes.states'
+
+	[[AEM.fields]]
+		name = 'EntityPayload'
+		length = '^.^.header.datalength - 96'
+
+		[AEM.fields.type]
+			type = 'switch'
+
+			[[AEM.fields.type.fields]]
+				type = '#ACQUIRE_ENTITY'
+				enable = '^.commandtype == #CommandCodes.states.$ACQUIRE_ENTITY.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#LOCK_ENTITY'
+				enable = '^.commandtype == #CommandCodes.states.$LOCK_ENTITY.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#ENTITY_AVAILABLE'
+				enable = '^.commandtype == #CommandCodes.states.$ENTITY_AVAILABLE.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#CONTROLLER_AVAILABLE'
+				enable = '^.commandtype == #CommandCodes.states.$CONTROLLER_AVAILABLE.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#READ_DESCRIPTOR_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$READ_DESCRIPTOR.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#READ_DESCRIPTOR_RESPONSE'
+				enable = '''^.commandtype == #CommandCodes.states.$READ_DESCRIPTOR.value
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#WRITE_DESCRIPTOR'
+				enable = '^.commandtype == #CommandCodes.states.$WRITE_DESCRIPTOR.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#SET_CONFIGURATION'
+				enable = '^.commandtype == #CommandCodes.states.$SET_CONFIGURATION.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_CONFIGURATION_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_CONFIGURATION.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_CONFIGURATION_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_CONFIGURATION.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#SET_STREAM_FORMAT'
+				enable = '^.commandtype == #CommandCodes.states.$SET_STREAM_FORMAT.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_STREAM_FORMAT_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_STREAM_FORMAT.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_STREAM_FORMAT_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_STREAM_FORMAT.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#SET_VIDEO_FORMAT'
+				enable = '^.commandtype == #CommandCodes.states.$SET_VIDEO_FORMAT.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_VIDEO_FORMAT_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_VIDEO_FORMAT.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_VIDEO_FORMAT_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_VIDEO_FORMAT.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#SET_SENSOR_FORMAT'
+				enable = '^.commandtype == #CommandCodes.states.$SET_SENSOR_FORMAT.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_SENSOR_FORMAT_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_SENSOR_FORMAT.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_SENSOR_FORMAT_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_SENSOR_FORMAT.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#SET_STREAM_INFO'
+				enable = '^.commandtype == #CommandCodes.states.$SET_STREAM_INFO.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_STREAM_INFO_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_STREAM_INFO.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_STREAM_INFO_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_STREAM_INFO.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#SET_NAME'
+				enable = '^.commandtype == #CommandCodes.states.$SET_NAME.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_NAME_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_NAME.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_NAME_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_NAME.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#SET_ASSOCIATION_ID'
+				enable = '^.commandtype == #CommandCodes.states.$SET_ASSOCIATION_ID.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_ASSOCIATION_ID_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_ASSOCIATION_ID.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_ASSOCIATION_ID_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_ASSOCIATION_ID.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#SET_SAMPLING_RATE'
+				enable = '^.commandtype == #CommandCodes.states.$SET_SAMPLING_RATE.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_SAMPLING_RATE_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_SAMPLING_RATE.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_SAMPLING_RATE_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_SAMPLING_RATE.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#SET_CLOCK_SOURCE'
+				enable = '^.commandtype == #CommandCodes.states.$SET_CLOCK_SOURCE.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_CLOCK_SOURCE_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_CLOCK_SOURCE.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_CLOCK_SOURCE_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_CLOCK_SOURCE.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#SET_CONTROL'
+				enable = '^.commandtype == #CommandCodes.states.$SET_CONTROL.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_CONTROL_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_CONTROL.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_CONTROL_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_CONTROL.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#INCREMENT_CONTROL_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$INCREMENT_CONTROL.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#INCREMENT_CONTROL_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$INCREMENT_CONTROL.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#DECREMENT_CONTROL_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$DECREMENT_CONTROL.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#DECREMENT_CONTROL_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$DECREMENT_CONTROL.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#SET_SIGNAL_SELECTOR'
+				enable = '^.commandtype == #CommandCodes.states.$SET_SIGNAL_SELECTOR.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_SIGNAL_SELECTOR_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_SIGNAL_SELECTOR.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_SIGNAL_SELECTOR_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_SIGNAL_SELECTOR.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#SET_MIXER'
+				enable = '^.commandtype == #CommandCodes.states.$SET_MIXER.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_MIXER_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_MIXER.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_MIXER_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_MIXER.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#SET_MATRIX'
+				enable = '^.commandtype == #CommandCodes.states.$SET_MATRIX.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_MATRIX_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_MATRIX.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_MATRIX_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_MATRIX.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#START_STREAMING'
+				enable = '^.commandtype == #CommandCodes.states.$START_STREAMING.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#STOP_STREAMING'
+				enable = '^.commandtype == #CommandCodes.states.$STOP_STREAMING.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#REGISTER_UNSOLICITED_NOTIFICATION'
+				enable = '^.commandtype == #CommandCodes.states.$REGISTER_UNSOLICITED_NOTIFICATION.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#DEREGISTER_UNSOLICITED_NOTIFICATION'
+				enable = '^.commandtype == #CommandCodes.states.$DEREGISTER_UNSOLICITED_NOTIFICATION.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#IDENTIFY_NOTIFICATION'
+				enable = '^.commandtype == #CommandCodes.states.$IDENTIFY_NOTIFICATION.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_AVB_INFO_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_AVB_INFO.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_AVB_INFO_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_AVB_INFO.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_AS_PATH_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_AS_PATH.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_AS_PATH_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_AS_PATH.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_COUNTERS_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_COUNTERS.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_COUNTERS_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_COUNTERS.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#REBOOT'
+				enable = '^.commandtype == #CommandCodes.states.$REBOOT.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_AUDIO_MAP_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_AUDIO_MAP.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_AUDIO_MAP_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_AUDIO_MAP.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#ADD_AUDIO_MAPPINGS'
+				enable = '^.commandtype == #CommandCodes.states.$ADD_AUDIO_MAPPINGS.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#REMOVE_AUDIO_MAPPINGS'
+				enable = '^.commandtype == #CommandCodes.states.$REMOVE_AUDIO_MAPPINGS.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_VIDEO_MAP_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_VIDEO_MAP.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_VIDEO_MAP_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_VIDEO_MAP.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#ADD_VIDEO_MAPPINGS'
+				enable = '^.commandtype == #CommandCodes.states.$ADD_VIDEO_MAPPINGS.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#REMOVE_VIDEO_MAPPINGS'
+				enable = '^.commandtype == #CommandCodes.states.$REMOVE_VIDEO_MAPPINGS.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_SENSOR_MAP_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_SENSOR_MAP.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_SENSOR_MAP_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_SENSOR_MAP.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+					
+			[[AEM.fields.type.fields]]
+				type = '#ADD_SENSOR_MAPPINGS'
+				enable = '^.commandtype == #CommandCodes.states.$ADD_SENSOR_MAPPINGS.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#REMOVE_SENSOR_MAPPINGS'
+				enable = '^.commandtype == #CommandCodes.states.$REMOVE_SENSOR_MAPPINGS.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#START_OPERATION'
+				enable = '^.commandtype == #CommandCodes.states.$START_OPERATION.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#ABORT_OPERATION'
+				enable = '^.commandtype == #CommandCodes.states.$ABORT_OPERATION.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#OPERATION_STATUS'
+				enable = '^.commandtype == #CommandCodes.states.$OPERATION_STATUS.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#AUTH_ADD_KEY_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$AUTH_ADD_KEY.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#AUTH_ADD_KEY_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$AUTH_ADD_KEY.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#AUTH_DELETE_KEY'
+				enable = '^.commandtype == #CommandCodes.states.$AUTH_DELETE_KEY.value'
+
+
+			[[AEM.fields.type.fields]]
+				type = '#AUTH_GET_KEY_LIST_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$AUTH_GET_KEY_LIST.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#AUTH_GET_KEY_LIST_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$AUTH_GET_KEY_LIST.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#AUTH_GET_KEY_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$AUTH_GET_KEY.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#AUTH_GET_KEY_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$AUTH_GET_KEY.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#AUTH_ADD_KEY_TO_CHAIN'
+				enable = '^.commandtype == #CommandCodes.states.$AUTH_ADD_KEY_TO_CHAIN.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#AUTH_DELETE_KEY_FROM_CHAIN'
+				enable = '^.commandtype == #CommandCodes.states.$AUTH_DELETE_KEY_FROM_CHAIN.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#AUTH_GET_KEYCHAIN_LIST_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$AUTH_GET_KEYCHAIN_LIST.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#AUTH_GET_KEYCHAIN_LIST_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$AUTH_GET_KEYCHAIN_LIST.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#AUTH_GET_IDENTITY_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$AUTH_GET_IDENTITY.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#AUTH_GET_IDENTITY_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$AUTH_GET_IDENTITY.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#AUTH_ADD_TOKEN_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$AUTH_ADD_TOKEN.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#AUTH_ADD_TOKEN_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$AUTH_ADD_TOKEN.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#AUTH_DELETE_TOKEN'
+				enable = '^.commandtype == #CommandCodes.states.$AUTH_DELETE_TOKEN.value'
+
+
+			[[AEM.fields.type.fields]]
+				type = '#AUTHENTICATE_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$AUTHENTICATE.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#AUTHENTICATE_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$AUTHENTICATE.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#DEAUTHENTICATE'
+				enable = '^.commandtype == #CommandCodes.states.$DEAUTHENTICATE.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#ENABLE_TRANSPORT_SECURITY'
+				enable = '^.commandtype == #CommandCodes.states.$ENABLE_TRANSPORT_SECURITY.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#DISABLE_TRANSPORT_SECURITY'
+				enable = '^.commandtype == #CommandCodes.states.$DISABLE_TRANSPORT_SECURITY.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#ENABLE_STREAM_ENCRYPTION'
+				enable = '^.commandtype == #CommandCodes.states.$ENABLE_STREAM_ENCRYPTION.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#DISABLE_STREAM_ENCRYPTION'
+				enable = '^.commandtype == #CommandCodes.states.$DISABLE_STREAM_ENCRYPTION.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#SET_MEMORY_OBJECT_LENGTH'
+				enable = '^.commandtype == #CommandCodes.states.$SET_MEMORY_OBJECT_LENGTH.value'
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_MEMORY_OBJECT_LENGTH_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_MEMORY_OBJECT_LENGTH.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_MEMORY_OBJECT_LENGTH_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_MEMORY_OBJECT_LENGTH.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#SET_STREAM_BACKUP'
+				enable = '^.commandtype == #CommandCodes.states.$SET_STREAM_BACKUP.value'
+			
+			[[AEM.fields.type.fields]]
+				type = '#GET_STREAM_BACKUP_COMMAND'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_STREAM_BACKUP.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value
+					'''
+
+			[[AEM.fields.type.fields]]
+				type = '#GET_STREAM_BACKUP_RESPONSE'
+				enable = '''
+					^.commandtype == #CommandCodes.states.$GET_STREAM_BACKUP.value &&
+					^.^.^.header.IEEE1722_CCH_FSD.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+					'''
+
+			#	[[AEM.fields.type.fields]]
+			#		type = '#reservedreserved'
+			
+			#[[AEM.fields.type.fields]]
+			#	type = '#EXPANSIONEXPANSION'
+			#	enable = '^.commandtype == #CommandCodes.states.$EXPANSIONEXPANSION.value'
+
+
+
+[AAC]
+	type = 'structure'
+
+	[[AAC.fields]]
+		name = 'TLV Count'
+		tag = 'count'
+		length = 16
+
+	[[AAC.fields]]
+		loop = '.count'
+
+		[AAC.fields.type]
+			name = 'Address Access TLV'
+			type = 'subprotocol'
+
+			[[AAC.fields.type.fields]]
+				name = 'mode'
+				length = 4
+
+				[[AAC.fields.type.fields.states]]
+					name = 'READ'
+					value = 0
+					description = 'Perform a read from the AVDECC Entity.'
+
+				[[AAC.fields.type.fields.states]]
+					name = 'WRITE'
+					value = 1
+					description = 'Perform a write to the AVDECC Entity.'
+
+				[[AAC.fields.type.fields.states]]
+					name = 'EXECUTE'
+					value = 2
+					description = 'Perform an action on the AVDECC Entity based on theprovided address.'
+
+				[[AAC.fields.type.fields.states]]
+					name = 'reserved'
+					start = 3
+					end = 15
+					description = 'Reserved for future use.'
+
+			[[AAC.fields.type.fields]]
+				name = 'Length'
+				length = 12
+
+			[[AAC.fields.type.fields]]
+				name = 'Address'
+				length = 64
+
+			[[AAC.fields.type.fields]]
+				name = 'Memory Data'
+				length = '.Length * 8'
+
+
+[AVC]
+	type = 'structure'
+
+	[[AVC.fields]]
+		name = 'arc Length'
+		tag = 'length'
+		length = 16
+
+	[[AVC.fields]]
+		name = 'arc Length'
+		tag = 'length'
+		length = 16
+
+	[[AVC.fields]]
+		name = 'Payload'
+		length = '.length'
+		#TODO IEEE 1394
+
+
+[VENDOR_UNIQUE]
+	type = 'structure'
+
+	[[VENDOR_UNIQUE.fields]]
+	name = 'Protocol ID'
+	length = 48
+
+	[[VENDOR_UNIQUE.fields]]
+	name = 'payload'
+	length = '^.^.header.datalength - 128'
+
+
+
+[HDCP_APM]
+	type = 'structure'
+
+	[[HDCP_APM.fields]]
+		name = 'Length'
+		length = 16
+
+	[[HDCP_APM.fields]]
+		name = 'flags'
+		length = 8
+
+		[HDCP_APM.fields.type]
+			mask_type = 'add'
+			length = 8
+
+			[[HDCP_APM.fields.type.fields]]
+				name = 'HDCP_APM_MF'
+				length = 1
+				description = 'More Fragments. When set there are more fragments following this fragment to create the full HDCP IIA Authentication Protocol message.'
+
+			[[HDCP_APM.fields.type.fields]]
+				name = 'reserved'
+				length = 7
+
+	[[HDCP_APM.fields]]
+		name = 'reserved'
+		length = 8
+
+	[[HDCP_APM.fields]]
+		name = 'Fragment Offset'
+		length = 16
+
+	[[HDCP_APM.fields]]
+		name = 'Payload'
+		length = '^.^.header.datalength - 128'
+
+
+
+
+
+[States]
+	type = 'switch'
+
+	[[States.fields]]
+		name = 'status'
+		length = 5 
+		enable = '''
+			^.type == #IEEE1722_CCH_FSD.$type.$AEM_COMMAND.value ||
+			^.type == #IEEE1722_CCH_FSD.$type.$AEM_RESPONSE.value
+		'''
+
+		[[States.fields.states]]
+			value = 0
+			name = 'SUCCESS'
+			description = 'The AVDECC Entity successfully performed the command and has valid results.'
+
+		[[States.fields.states]]
+			value = 1
+			name = 'NOT_IMPLEMENTED'
+			description = 'The AVDECC Entity does not support the command type.'
+
+
+	[[States.fields]]
+		name = 'status'
+		length = 5 
+		enable = '''
+			^.type == #IEEE1722_CCH_FSD.$type.$ADDRESS_ACCESS_COMMAND.value ||
+			^.type == #IEEE1722_CCH_FSD.$type.$ADDRESS_ACCESS_RESPONSE.value
+		'''
+
+		[[States.fields.states]]
+			value = 0
+			name = 'SUCCESS'
+			description = 'The AVDECC Entity successfully performed the command and has valid results.'
+
+		[[States.fields.states]]
+			value = 1
+			name = 'NOT_IMPLEMENTED'
+			description = 'The AVDECC Entity does not support the command type.'
+
+		[[States.fields.states]]
+			name = 'ADDRESS_TOO_LOW'
+			value = 2
+			description = 'The value in the address field is below the start of the memory map.'
+
+		[[States.fields.states]]
+			name = 'ADDRESS_TOO_HIGH'
+			value = 3
+			description = 'The value in the address field is above the end of the memory map.'
+
+		[[States.fields.states]]
+			name = 'ADDRESS_INVALID'
+			value = 4
+			description = 'The value in the address field is within the memory map but is part of an invalid region.'
+
+		[[States.fields.states]]
+			name = 'TLV_INVALID'
+			value = 5
+			description = 'One or more of the TLVs were invalid. No TLVs have been processed.'
+
+		[[States.fields.states]]
+			name = 'DATA_INVALID'
+			value = 6
+			description = 'The data for writing is invalid.'
+
+		[[States.fields.states]]
+			name = 'UNSUPPORTED'
+			value = 7
+			description = 'A requested action was unsupported. Typically used when an unknown EXECUTE was encountered or if EXECUTE is not supported.'
+
+		[[States.fields.states]]
+			name = 'reserved'
+			start = 7
+			end = 31
+			description = 'Reserved for future use'
+
+
+	[[States.fields]]
+		name = 'status'
+		length = 5 
+		enable = '''
+			^.type == #IEEE1722_CCH_FSD.$type.$ADDRESS_ACCESS_COMMAND.value  ||
+			^.type == #IEEE1722_CCH_FSD.$type.$ADDRESS_ACCESS_RESPONSE.value ||
+			^.type == #IEEE1722_CCH_FSD.$type.$AVC_COMMAND.value ||
+			^.type == #IEEE1722_CCH_FSD.$type.$AVC_RESPONSE.value
+		'''
+
+		[[States.fields.states]]
+			value = 0 
+			name = 'SUCCESS'
+			description = 'The AVDECC Entity successfully performed the command and has valid results.'
+		
+		[[States.fields.states]]
+			value = 1 
+			name = 'NOT_IMPLEMENTED'
+			description = 'The AVDECC Entity does not support the command type.'
+		
+		[[States.fields.states]]
+			value = 2 
+			name = 'FAILURE'
+			description = 'The AVDECC Entity failed to perform the command, see the AVC status code for more info.'
+		
+		[[States.fields.states]]
+			name = 'reserved'
+			start = 3
+			end = 31
+			description = 'Reserved for future use'
+	
+	[[States.fields]]
+		name = 'status'
+		length = 5 
+		enable = '''
+			^.type == #IEEE1722_CCH_FSD.$type.$VENDOR_UNIQUE_COMMAND.value ||
+			^.type == #IEEE1722_CCH_FSD.$type.$VENDOR_UNIQUE_RESPONSE.value
+		'''
+
+		[[States.fields.states]]
+			value = 0
+			name = 'SUCCESS'
+			description = 'The AVDECC Entity successfully performed the command and has valid results.'
+
+		[[States.fields.states]]
+			value = 1
+			name = 'NOT_IMPLEMENTED'
+			description = 'The AVDECC Entity does not support the command type.'
+		
+		[[States.fields.states]]
+			start = 2
+			end = 31
+			name = 'Vendor defined'
+			description = 'These status codes are defined by the vendor'
+
+	[[States.fields]]
+		name = 'status'
+		length = 5 
+		enable = '''
+			^.type == #IEEE1722_CCH_FSD.$type.$HDCP_APM_COMMAND.value ||
+			^.type == #IEEE1722_CCH_FSD.$type.$HDCP_APM_RESPONSE.value
+		'''
+
+		[[States.fields.states]]
+			value = 0
+			name = 'SUCCESS'
+			description = 'The AVDECC Entity successfully performed the command and has valid results.'
+
+		[[States.fields.states]]
+			value = 1
+			name = 'NOT_IMPLEMENTED'
+			description = 'The AVDECC Entity does not support the command type.'
+		
+		[[States.fields.states]]
+			value = 2
+			name = 'FRAGMENT_MISSING'
+			description = 'The AVDECC Entity received an HDCP_APM_COMMAND that did not match the expected next fragment of a message.'
+
+		[[States.fields.states]]
+			start = 3
+			end = 31
+			name = 'Vendor defined'
+			description = 'These status codes are defined by the vendor'
+		
+
+
+
+
+
+

@@ -14,7 +14,7 @@
 	"rust-analyzer.runnables.extraEnv": [
 		{ // for all platforms
 			"env": {
-				"NETALIZER_FILE_ARCHIVE_LOCATION": "${workspaceFolder}/ANDF-files",
+				"NETALIZER_FILE_ARCHIVE_LOCATION": "${workspaceFolder}\\ANDF-files",
 			}
 		}
 	],

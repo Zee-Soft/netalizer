@@ -1,0 +1,40 @@
+[setup]
+	version = '1.0.0'
+	main = 'ECCEncrypted'
+	network = 'Ethernet'
+	include = ['EthernetIEEE1722.toml']
+
+
+[ECCEncrypted]
+	long_name = 'ECC Encrypted Control'
+	name = 'EECF'
+	bitmask_shift = 4
+	type = 'subprotocol'
+
+
+	[[ECCEncrypted.hooks]]
+		name = 'IEEE1722.subtype'
+		value = '#IEEE1722.$subtype.$EECF.value'
+
+
+	[[ECCEncrypted.fields]]
+		name = 'sig'
+		length = 4
+
+
+	[[ECCEncrypted.fields]]
+		name = 'reserved'
+		length = 5
+
+	[[ECCEncrypted.fields]]
+		name = 'Encapsulated Length'
+		tag = 'length'
+		length = 11
+
+	[[ECCEncrypted.fields]]
+		name = 'Key ID'
+		length = 64
+
+	[[ECCEncrypted.fields]]
+		name = 'payload'
+		length = '.length * 8'

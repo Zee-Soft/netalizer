@@ -1,0 +1,349 @@
+[setup]
+	version = '1.0.0'
+	main = 'SDIVideoStream'
+	network = 'Ethernet'
+	include = ['EthernetIEEE1722.toml']
+
+
+[SDIVideoStream]
+	long_name = 'SDI Video Stream'
+	name = 'SDIVS'
+	bitmask_shift = 4
+	type = 'subprotocol'
+
+
+	[[SDIVideoStream.hooks]]
+		name = 'IEEE1722.subtype'
+		value = '#IEEE1722.$subtype.$SVF.value'
+
+	[[SDIVideoStream.fields]]
+		name = 'Header'
+		tag = 'header'
+		type = '#IEEE1722_CommonStreamHeader'
+
+	[[SDIVideoStream.fields]]
+		type = '#SDIHeader'
+
+	[[SDIVideoStream.fields]]
+		name = 'payload'
+		length = '.header.payloadlength * 8'
+
+
+
+[IEEE1722_FSD]
+	type = 'structure'
+
+	[[IEEE1722_FSD.fields]]
+		name = 'rsv'
+		long_name = 'reserved'
+		length = 2
+
+
+[IEEE1722_FSD1]
+	type = 'structure'
+
+	[[IEEE1722_FSD1.fields]]
+		name = 'reserved'
+		length = 7
+
+
+
+[IEEE1722_FSD2]
+	type = 'structure'
+
+	[[IEEE1722_FSD2.fields]]
+		name = 'format'
+		length = 8
+	
+		[[IEEE1722_FSD2.fields.states]]
+			name = 'reserved'
+			value = 0
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = '525i/59.94'
+			value = 1 
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = '625i/50'
+			value = 2 
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = '1080i/59.94'
+			value = 3 
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = '1080i/50'
+			value = 4 
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = '720p/59.94'
+			value = 5 
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = '720p/50'
+			value = 6 
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = '1080p/23.98'
+			value = 7 
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = '1080p/59.94'
+			value = 8 
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = '1080p/50'
+			value = 9 
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = 'reserved'
+			start = 0xa
+			end = 0xfe
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = 'SVF user'
+			value = 0xff
+
+	[[IEEE1722_FSD2.fields]]
+		name = 'i Seq Num'
+		length = 8
+
+	[[IEEE1722_FSD2.fields]]
+		name = 'Line Number'
+		length = 16
+
+
+
+[IEEE1722_FSD3]
+	type = 'structure'
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'r'
+		length = 1
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'gb'
+		long_name = 'Guard Band'
+		length = 1
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'sp'
+		long_name = 'RP168 switch'
+		length = 1
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'ef'
+		long_name = 'end frame'
+		length = 1
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'evt'
+		length = 4
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'reserved'
+		length = 8
+
+
+
+
+[SDIHeader]
+	type = 'structure'
+
+	[[SDIHeader.fields]]
+		name = 'map'
+		length = 4
+
+	[[SDIHeader.fields]]
+		name = 'sample'
+		length = 4
+
+		[[SDIHeader.fields.states]]
+			value = 0 
+			name = 'Unknown/User specified'
+
+		[[SDIHeader.fields.states]]
+			value = 1 
+			name = '4:2:2 10 bit'
+
+		[[SDIHeader.fields.states]]
+			value = 2 
+			name = '4:4:4 10 bit'
+
+		[[SDIHeader.fields.states]]
+			value = 3 
+			name = '4:4:4:4 10 bit'
+
+		[[SDIHeader.fields.states]]
+			value = 4 
+			name = 'Reserved'
+
+		[[SDIHeader.fields.states]]
+			value = 5 
+			name = '4:2:2 12 bit'
+
+		[[SDIHeader.fields.states]]
+			value = 6 
+			name = '4:4:4 12 bit'
+
+		[[SDIHeader.fields.states]]
+			value = 7 
+			name = '4:4:4:4 12 bit'
+
+		[[SDIHeader.fields.states]]
+			value = 8 
+			name = '4:2:2:4 12 bit'
+
+		[[SDIHeader.fields.states]]
+			start = 9
+			end = 0xe 
+			name = 'Reserved'
+
+		[[SDIHeader.fields.states]]
+			value = 0xF 
+			name = 'Defined by format'
+
+	[[SDIHeader.fields]]
+		name = 'frame'
+		length = 8
+
+		[[SDIHeader.fields.states]]
+			name = 'Unknown/User specified frame structure'
+			value = 0 
+
+		[[SDIHeader.fields.states]]
+			name = 'reserved'
+			start = 1
+			end = 0xf
+
+		[[SDIHeader.fields.states]]
+			name = '720 486 525 Interlace Interlace'
+			value = 0x10
+
+		[[SDIHeader.fields.states]]
+			name = '720 576 625 Interlace Interlace'
+			value = 0x11
+
+		[[SDIHeader.fields.states]]
+			name = '1280 720 750 Progressive Progressive (0x12)'
+			value = 0x12
+
+		[[SDIHeader.fields.states]]
+			name = 'reserved'
+			start = 0x13
+			end = 0x1f
+
+		[[SDIHeader.fields.states]]
+			name = '1920 1080 1125 Interlace Interlace'
+			value = 0x20
+
+		[[SDIHeader.fields.states]]
+			name = '1920 1080 1125 Progressive Progressive'
+			value = 0x21
+
+		[[SDIHeader.fields.states]]
+			name = '1920 1080 1125 Progressive Interlace (Segmented)'
+			value = 0x22
+
+		[[SDIHeader.fields.states]]
+			name = '2048 1080 1125 Progressive Progressive'
+			value = 0x23
+
+		[[SDIHeader.fields.states]]
+			name = '2048 1080 1125 Progressive Interlace (Segmented)'
+			value = 0x24
+
+		[[SDIHeader.fields.states]]
+			name = 'reserved'
+			start = 0x25
+			end = 0x2f
+
+		[[SDIHeader.fields.states]]
+			name = '1280 720 750 Progressive Progressive (0x30))'
+			value = 0x30
+
+		[[SDIHeader.fields.states]]
+			name = 'reserved'
+			start = 0x31
+			end = 0xfe
+
+		[[SDIHeader.fields.states]]
+			name = 'Defiend by format'
+			value = 0xff
+
+
+	[[SDIHeader.fields]]
+		name = 'frate'
+		length = 8
+
+		[[SDIHeader.fields.states]]
+			start = 0
+			end = 4
+			name = ' User specified (see SMPTE ST 2022-6)'
+
+		[[SDIHeader.fields.states]]
+			start = 5
+			end = 0xf
+			name = 'Reserved0'
+
+		[[SDIHeader.fields.states]]
+			value = 0x10
+			name = '60'
+
+		[[SDIHeader.fields.states]]
+			value = 0x11
+			name = '60/1.001'
+
+		[[SDIHeader.fields.states]]
+			value = 0x12
+			name = '50'
+
+		[[SDIHeader.fields.states]]
+			value = 0x13
+			name = 'Reserved1'
+
+		[[SDIHeader.fields.states]]
+			value = 0x14
+			name = '48'
+
+		[[SDIHeader.fields.states]]
+			value = 0x15
+			name = '48/1.001'
+
+		[[SDIHeader.fields.states]]
+			value = 0x16
+			name = '30'
+
+		[[SDIHeader.fields.states]]
+			value = 0x17
+			name = '30/1.001'
+
+		[[SDIHeader.fields.states]]
+			value = 0x18
+			name = '25'
+
+		[[SDIHeader.fields.states]]
+			value = 0x19
+			name = 'Reserved2'
+
+		[[SDIHeader.fields.states]]
+			value = 0x1A
+			name = '24'
+
+		[[SDIHeader.fields.states]]
+			value = 0x1B
+			name = '24/1.001'
+
+		[[SDIHeader.fields.states]]
+			start = 0x1c
+			end = 0xfe
+			name = 'Reserved3'
+
+		[[SDIHeader.fields.states]]
+			value = 0xFF
+			name = 'Defined by format'
+
+
+	[[SDIHeader.fields]]
+		name = 'frcount'
+		length = 8

@@ -1,0 +1,297 @@
+[setup]
+	version = '1.0.0'
+	main = 'IEEE17221_Connection'
+	network = 'Ethernet'
+	include = ['EthernetIEEE1722.toml', 'EthernetEthernet.toml']
+
+
+[IEEE17221_Connection]
+	long_name = 'IEEE 1722.1 Connection'
+	name = 'ACMP'
+	bitmask_shift = 4
+	type = 'subprotocol'
+
+
+	[[IEEE17221_Connection.hooks]]
+		name = 'IEEE1722.subtype'
+		value = '#IEEE1722.$subtype.$ACMP.value'
+
+
+	[[IEEE17221_Connection.fields]]
+		type = '#IEEE1722_CommonControlHeader(name=Stream_ID)'
+		name = 'Header'
+
+	[[IEEE17221_Connection.fields]]
+		name = 'Controller Entity ID'
+		length = 64
+
+	[[IEEE17221_Connection.fields]]
+		name = 'Talker Entitiy ID'
+		length = 64
+
+	[[IEEE17221_Connection.fields]]
+		name = 'Listener Entity ID'
+		length = 64
+
+	[[IEEE17221_Connection.fields]]
+		name = 'Talker Unique ID'
+		length = 16
+
+	[[IEEE17221_Connection.fields]]
+		name = 'Listener Unique ID'
+		length = 16
+
+	[[IEEE17221_Connection.fields]]
+		name = 'Stream Dest Mac'
+		type = '#MACAddress'
+
+	[[IEEE17221_Connection.fields]]
+		name = 'Connection_count'
+		length = 16
+
+	[[IEEE17221_Connection.fields]]
+		name = 'Sequence ID'
+		length = 16
+
+	[[IEEE17221_Connection.fields]]
+		name = 'Flags'
+		length = 16
+		type = '#Flags'
+
+	[[IEEE17221_Connection.fields]]
+		name = 'Stream Vlan ID'
+		length = 16
+
+	[[IEEE17221_Connection.fields]]
+		name = 'reserved'
+		length = 16
+
+
+[IEEE1722_CCH_FSD]
+	type = 'structure'
+
+	[[IEEE1722_CCH_FSD.fields]]
+		name = 'Message Type'
+		length = 4 
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'CONNECT_TX_COMMAND'
+			value = 0
+			description = 'Connect Talker Stream source command'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'CONNECT_TX_RESPONSE'
+			value = 1
+			description = 'Connect Talker Stream source response'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'DISCONNECT_TX_COMMAND'
+			value = 2
+			description = 'Disconnect Talker Stream source command.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'DISCONNECT_TX_RESPONSE'
+			value = 3
+			description = 'Disconnect Talker Stream source response.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'GET_TX_STATE_COMMAND'
+			value = 4
+			description = 'Get Talker Stream source connection state command.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'GET_TX_STATE_RESPONSE'
+			value = 5
+			description = 'Get Talker Stream source connection state response.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'CONNECT_RX_COMMAND'
+			value = 6
+			description = 'Connect Listener Stream sink command.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'CONNECT_RX_RESPONSE'
+			value = 7
+			description = 'Connect Listener Stream sink response.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'DISCONNECT_RX_COMMAND'
+			value = 8
+			description = 'Disconnect Listener Stream sink command.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'DISCONNECT_RX_RESPONSE'
+			value = 9
+			description = 'Disconnect Listener Stream sink response.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'GET_RX_STATE_COMMAND'
+			value = 10
+			description = 'Get Listener Stream sink connection state command.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'GET_RX_STATE_RESPONSE'
+			value = 11
+			description = 'Get Listener Stream sink connection state response.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'GET_TX_CONNECTION_COMMAND'
+			value = 12
+			description = 'Get a specific Talker connection info command.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'GET_TX_CONNECTION_RESPONSE'
+			value = 13
+			description = 'Get a specific Talker connection info response.'
+
+
+	[[IEEE1722_CCH_FSD.fields]]
+		name = 'Status'
+		length = 5
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'SUCCESS'
+			value = 0
+			description = 'Command executed successfully.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'LISTENER_UNKNOWN_ID'
+			value = 1
+			description = 'Listener does not have the specified unique identifier.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'TALKER_UNKNOWN_ID'
+			value = 2
+			description = 'Talker does not have the specified unique identifier.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'TALKER_DEST_MAC_FAIL'
+			value = 3
+			description = 'Talker could not allocate a destination MAC for the Stream.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'TALKER_NO_STREAM_INDEX'
+			value = 4
+			description = 'Talker does not have an available Stream index for theStream.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'TALKER_NO_BANDWIDTH'
+			value = 5
+			description = 'Talker could not allocate bandwidth for the Stream.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'TALKER_EXCLUSIVE'
+			value = 6
+			description = 'Talker already has an established Stream and only supports one Listener.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'LISTENER_TALKER_TIMEOUT'
+			value = 7
+			description = 'Listener had timeout for all retries when trying to send command to Talker.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'LISTENER_EXCLUSIVE'
+			value = 8
+			description = 'The AVDECC Listener already has an established connection to a Stream.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'STATE_UNAVAILABLE'
+			value = 9
+			description = 'Could not get the state from the AVDECC Entity.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'NOT_CONNECTED'
+			value = 10
+			description = 'Trying to disconnect when not connected or not connected to the AVDECC Talker specified.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			value = 11
+			name = 'NO_SUCH_CONNECTION'
+			description = 'Trying to obtain connection info for an AVDECC Talker connection which does not exist.'
+	
+		[[IEEE1722_CCH_FSD.fields.states]]
+			value = 12
+			name = 'COULD_NOT_SEND_MESSAGE'
+			description = 'The AVDECC Listener failed to send the message to the AVDECC Talker.'
+	
+		[[IEEE1722_CCH_FSD.fields.states]]
+			value = 13
+			name = 'TALKER_MISBEHAVING'
+			description = 'Talker was unable to complete the command because an internal error occurred.'
+	
+		[[IEEE1722_CCH_FSD.fields.states]]
+			value = 14
+			name = 'LISTENER_MISBEHAVING'
+			description = 'Listener was unable to complete the command because an internal error occurred.'
+	
+		[[IEEE1722_CCH_FSD.fields.states]]
+			value = 15
+			name = 'Reserved'
+			description = 'Reserved for future use.'
+	
+		[[IEEE1722_CCH_FSD.fields.states]]
+			value = 16
+			name = 'CONTROLLER_NOT_AUTHORIZED'
+			description = 'The AVDECC Controller with the specified Entity ID'
+	
+		[[IEEE1722_CCH_FSD.fields.states]]
+			value = 17
+			name = 'INCOMPATIBLE_REQUEST'
+			description = 'The AVDECC Listener is trying to connect to an AVDECC Talker that is already streaming with a different traffic class, etc. or does not support the requested traffic class. '
+	
+		[[IEEE1722_CCH_FSD.fields.states]]
+			start = 18
+			end = 30
+			name = 'reserved'
+			description = 'Reserved for future use.'
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			value = 31
+			name = 'NOT_SUPPORTED'
+			description = 'The command is not supported'
+
+
+
+[Flags]
+	mask_type = 'all'
+	length = 16
+
+	[[Flags.fields]]
+		name = 'reserved'
+		length = 9
+		description = 'Reserved for future use.'
+
+	[[Flags.fields]]
+		name = 'TALKER_FAILED'
+		length = 1
+		description = 'Indicates that the listener has registered an SRP Talker Failed attribute for the Stream.'
+
+	[[Flags.fields]]
+		name = 'ENCRYPTED_PDU'
+		length = 1
+		description = 'Indicates that the Stream is using encrypted PDUs.'
+
+	[[Flags.fields]]
+		name = 'SUPPORTS_ENCRYPTED'
+		length = 1
+		description = 'Indicates that the Stream supports streaming with encrypted PDUs.'
+
+	[[Flags.fields]]
+		name = 'STREAMING_WAIT'
+		length = 1
+		description = 'The AVDECC Talker does not start streaming until explicitly being told to by the control protocol'
+
+	[[Flags.fields]]
+		name = 'SAVED_STATE'
+		length = 1
+		description = 'Connection has saved state (used in Get State only)'
+
+	[[Flags.fields]]
+		name = 'FAST_CONNECT'
+		length = 1
+		description = 'Fast Connect Mode, the connection is being attempted in fast connect mode.'
+
+	[[Flags.fields]]
+		name = 'CLASS_B'
+		length = 1
+		description = 'Indicates that the Stream is Class B instead of Class A (default 0 is class A)'

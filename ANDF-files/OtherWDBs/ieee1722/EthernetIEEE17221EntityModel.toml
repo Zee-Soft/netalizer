@@ -1,0 +1,3759 @@
+
+[[DescriptorTypes.states]]
+	name = 'ENTITY'
+	value = 0x0000
+	description = 'This is the top level descriptor defining the AVDECC Entity.'
+
+[[DescriptorTypes.states]]
+	name = 'CONFIGURATION'
+	value = 0x0001
+	description = 'This is the descriptor defining a Configuration of the AVDECC Entity.'
+
+[[DescriptorTypes.states]]
+	name = 'AUDIO_UNIT'
+	value = 0x0002
+	description = 'This is the descriptor defining an Audio Unit.'
+
+[[DescriptorTypes.states]]
+	name = 'VIDEO_UNIT'
+	value = 0x0003
+	description = 'This is the descriptor defining a Video Unit.'
+
+[[DescriptorTypes.states]]
+	name = 'SENSOR_UNIT'
+	value = 0x0004
+	description = 'This is the descriptor defining a Sensor Unit, containing one or more sensors sampled with the same clock.'
+
+[[DescriptorTypes.states]]
+	name = 'STREAM_INPUT'
+	value = 0x0005
+	description = 'This is the descriptor defining an Input Stream to the AVDECC Entity.'
+
+[[DescriptorTypes.states]]
+	name = 'STREAM_OUTPUT'
+	value = 0x0006
+	description = 'This is the descriptor defining an Output Stream from the AVDECC Entity.'
+
+[[DescriptorTypes.states]]
+	name = 'JACK_INPUT'
+	value = 0x0007
+	description = 'This is the descriptor defining an Input Jack on the AVDECC Entity.'
+
+[[DescriptorTypes.states]]
+	name = 'JACK_OUTPUT'
+	value = 0x0008
+	description = 'This is the descriptor defining an Output Jack on the AVDECC Entity.'
+
+[[DescriptorTypes.states]]
+	name = 'AVB_INTERFACE'
+	value = 0x0009
+	description = 'This is the descriptor defining an AVB Interface.'
+
+[[DescriptorTypes.states]]
+	name = 'CLOCK_SOURCE'
+	value = 0x000a
+	description = 'This is the descriptor describing a Clock Source.'
+
+[[DescriptorTypes.states]]
+	name = 'MEMORY_OBJECT'
+	value = 0x000b
+	description = 'This is the descriptor defining a Memory Object that may be used to transfer files or firmware.'
+
+[[DescriptorTypes.states]]
+	name = 'LOCALE'
+	value = 0x000c
+	description = 'This is the descriptor defining a locale.'
+
+[[DescriptorTypes.states]]
+	name = 'STRINGS'
+	value = 0x000d
+	description = 'This is the descriptor defining localized strings.'
+
+[[DescriptorTypes.states]]
+	name = 'STREAM_PORT_INPUT'
+	value = 0x000e
+	description = 'This is the descriptor defining an Input Stream Port on a Unit.'
+
+[[DescriptorTypes.states]]
+	name = 'STREAM_PORT_OUTPUT'
+	value = 0x000f
+	description = 'This is the descriptor defining an Output Stream Port on a Unit.'
+
+[[DescriptorTypes.states]]
+	name = 'EXTERNAL_PORT_INPUT'
+	value = 0x0010
+	description = 'This is the descriptor defining an Input External Port on a Unit.'
+
+[[DescriptorTypes.states]]
+	name = 'EXTERNAL_PORT_OUTPUT'
+	value = 0x0011
+	description = 'This is the descriptor defining an Output External Port on a Unit.'
+
+[[DescriptorTypes.states]]
+	name = 'INTERNAL_PORT_INPUT'
+	value = 0x0012
+	description = 'This is the descriptor defining an Input Port on a Unit sourced from another Unit within the AVDECC Entity.'
+
+[[DescriptorTypes.states]]
+	name = 'INTERNAL_PORT_OUTPUT'
+	value = 0x0013
+	description = 'This is the descriptor defining an Output Port on a Unit sinked to another Unit within the AVDECC Entity.'
+
+[[DescriptorTypes.states]]
+	name = 'AUDIO_CLUSTER'
+	value = 0x0014
+	description = 'This is the descriptor defining a Cluster of channels within an audio Stream.'
+
+[[DescriptorTypes.states]]
+	name = 'VIDEO_CLUSTER'
+	value = 0x0015
+	description = 'This is the descriptor defining an element of the video Stream.'
+
+[[DescriptorTypes.states]]
+	name = 'SENSOR_CLUSTER'
+	value = 0x0016
+	description = 'This is the descriptor defining the Sensor elements of a Sensor Stream.'
+
+[[DescriptorTypes.states]]
+	name = 'AUDIO_MAP'
+	value = 0x0017
+	description = 'This is the descriptor defining the mapping between the channels of an audio Stream and the channels of the audio Port.'
+
+[[DescriptorTypes.states]]
+	name = 'VIDEO_MAP'
+	value = 0x0018
+	description = 'This is the descriptor defining a mapping between the components of a video Stream and the Video Clusters of the video Port.'
+
+[[DescriptorTypes.states]]
+	name = 'SENSOR_MAP'
+	value = 0x0019
+	description = 'This is the descriptor defining the mapping between a Sensor signal and the Sensor Stream.'
+
+[[DescriptorTypes.states]]
+	name = 'CONTROL'
+	value = 0x001a
+	description = 'This is the descriptor defining a generic Control.'
+
+[[DescriptorTypes.states]]
+	name = 'SIGNAL_SELECTOR'
+	value = 0x001b
+	description = 'This is the descriptor defining a Signal Selector Control.'
+
+[[DescriptorTypes.states]]
+	name = 'MIXER'
+	value = 0x001c
+	description = 'This is the descriptor defining a Memory Object Control.'
+
+[[DescriptorTypes.states]]
+	name = 'MATRIX'
+	value = 0x001d
+	description = 'This is the descriptor defining a Matrix Control.'
+
+[[DescriptorTypes.states]]
+	name = 'MATRIX_SIGNAL'
+	value = 0x001e
+	description = 'This is the descriptor defining part of a list of signal sources or signal destinations for a MATRIX.'
+
+[[DescriptorTypes.states]]
+	name = 'SIGNAL_SPLITTER'
+	value = 0x001f
+	description = 'This is the descriptor defining the splitting of a signal into multiple signals.'
+
+[[DescriptorTypes.states]]
+	name = 'SIGNAL_COMBINER'
+	value = 0x0020
+	description = 'This is the descriptor defining the combining of multiple signals into a single signal.'
+
+[[DescriptorTypes.states]]
+	name = 'SIGNAL_DEMULTIPLEXER'
+	value = 0x0021
+	description = 'This is the descriptor defining the demultiplexing of a multiplexed signal into multiple individual signal.'
+
+[[DescriptorTypes.states]]
+	name = 'SIGNAL_MULTIPLEXER'
+	value = 0x0022
+	description = 'This is the descriptor defining the multiplexing of multiple individual signals into a single multiplexed signal.'
+
+[[DescriptorTypes.states]]
+	name = 'SIGNAL_TRANSCODER'
+	value = 0x0023
+	description = 'This is the descriptor defining a transcoder which converts a signal from one format to another.'
+
+[[DescriptorTypes.states]]
+	name = 'CLOCK_DOMAIN'
+	value = 0x0024
+	description = 'This is the descriptor describing a Clock Domain.'
+
+[[DescriptorTypes.states]]
+	name = 'CONTROL_BLOCK'
+	value = 0x0025
+	description = 'This is the descriptor describing a Control block.'
+
+[[DescriptorTypes.states]]
+	name = 'INVALID'
+	value = 0xffff16
+	description = 'This is used for situations where there is no valid descriptor.'
+
+
+
+[ENTITYDescriptor]
+	type = 'subprotocol'
+
+	[[ENTITYDescriptor.fields]]
+		name = 'Descriptor Type'
+		length = 16
+		description = 'The type of the descriptor. Always set to ENTITY.'
+
+	[[ENTITYDescriptor.fields]]
+		name = 'Descriptor Index'
+		length = 16
+		description = 'The index of the descriptor. This is always set to zero (0) for the ENTITY descriptor as there is only ever one in an AVDECC Entity.'
+
+	[[ENTITYDescriptor.fields]]
+		name = 'Entity Id'
+		length = 64
+		description = 'The Entity ID of the AVDECC Entity. This is the same as entity_id field in AVDECC Discovery Protocol. See 6.2.1.8'
+
+	[[ENTITYDescriptor.fields]]
+		name = 'Entity Model Id'
+		length = 64
+		description = 'The AVDECC Entity model id for the AVDECC Entity. This is the same as the entity_model_id field in AVDECC Discovery Protocol. See 6.2.1.9.'
+
+	[[ENTITYDescriptor.fields]]
+		name = 'Entity Capabilities'
+		length = 32
+		description = 'The capabilities of the AVDECC Entity. This is the same as the entity_capabilities field in AVDECC Discovery Protocol. See 6.2.1.10.'
+
+	[[ENTITYDescriptor.fields]]
+		name = 'Talker Stream Sources'
+		length = 16
+		description = 'The number of Output Streams the AVDECC Entity has. This is the same as the talker_stream_sources field in AVDECC Discovery Protocol. This is also the number of STREAM_OUTPUT descriptors the AVDECC Entity has for Output Streams. See 6.2.1.11.'
+
+	[[ENTITYDescriptor.fields]]
+		name = 'Talker Capabilities'
+		length = 16
+		description = 'The AVDECC Talker capabilities of the AVDECC Entity. This is the same as the talker_capabilities in AVDECC Discovery Protocol. See 6.2.1.12.'
+
+	[[ENTITYDescriptor.fields]]
+		name = 'Listener Stream Sinks'
+		length = 16
+		description = 'The number of Input Streams the AVDECC Entity has. This is the same as the listener_stream_sinks field in AVDECC Discovery Protocol. This is also the number of STREAM_INPUT descriptors the AVDECC Entity has for Input Streams. See 6.2.1.13.'
+
+	[[ENTITYDescriptor.fields]]
+		name = 'Listener Capabilities'
+		length = 16
+		description = 'The AVDECC Listener capabilities of the AVDECC Entity. This is the same as the listener_capabilities in AVDECC Discovery Protocol. See 6.2.1.14.'
+
+	[[ENTITYDescriptor.fields]]
+		name = 'Controller Capabilities'
+		length = 32
+		description = 'The AVDECC Controller capabilities of the AVDECC Entity. This is the same as the AVDECC Controller_capabilities field in AVDECC Discovery Protocol. See 6.2.1.15.'
+
+	[[ENTITYDescriptor.fields]]
+		name = 'Available Index'
+		length = 32
+		description = 'The available index of the AVDECC Entity. This is the same as the available_index field in AVDECC Discovery Protocol. See 6.2.1.16.'
+
+	[[ENTITYDescriptor.fields]]
+		name = 'Association Id'
+		length = 64
+		description = 'The association ID for the AVDECC Entity. This is the same as association_id field in AVDECC Discovery Protocol. See 6.2.1.21.'
+
+	[[ENTITYDescriptor.fields]]
+		name = 'Entity Name'
+		length = 512
+		description = '64-octet UTF-8 string containing an AVDECC Entity name.'
+
+	[[ENTITYDescriptor.fields]]
+		name = 'Vendor Name String'
+		length = 16
+		description = 'The localized string reference pointing to the localized vendor name. See 7.3.6.'
+
+	[[ENTITYDescriptor.fields]]
+		name = 'Model Name String'
+		length = 16
+		description = 'The localized string reference pointing to the localized model name. See 7.3.6.'
+
+	[[ENTITYDescriptor.fields]]
+		name = 'Firmware Version'
+		length = 512
+		description = '64-octet UTF-8 string containing the firmware version of the AVDECC Entity.'
+
+	[[ENTITYDescriptor.fields]]
+		name = 'Group Name'
+		length = 512
+		description = '64-octet UTF-8 string containing the group name of the AVDECC Entity.'
+
+	[[ENTITYDescriptor.fields]]
+		name = 'Serial Number'
+		length = 512
+		description = '64-octet UTF-8 string containing the serial number of the AVDECC Entity.'
+
+	[[ENTITYDescriptor.fields]]
+		name = 'Configurations Count'
+		length = 16
+		description = 'The number of Configurations the device has. A device is required to have at least one (1) Configuration.'
+
+	[[ENTITYDescriptor.fields]]
+		name = 'Current Configuration'
+		length = 16
+		description = 'The index of the currently set Configuration'
+
+[ConfigurationDescriptor]
+	type = 'subprotocol'
+
+	[[ConfigurationDescriptor.fields]]
+		name = 'Descriptor Type'
+		length = 16
+		description = 'The type of the descriptor. Always set to CONFIGURATION.'
+
+	[[ConfigurationDescriptor.fields]]
+		name = 'Descriptor Index'
+		length = 16
+		description = 'The index of the descriptor. This is the index of the Configuration.'
+
+	[[ConfigurationDescriptor.fields]]
+		name = 'Object Name'
+		length = 512
+		description = '64-octet UTF-8 string containing a Configuration name.'
+
+	[[ConfigurationDescriptor.fields]]
+		name = 'Localized Description'
+		length = 16
+		description = 'The localized string reference pointing to the localized Configuration name. See 7.3.6.'
+
+	[[ConfigurationDescriptor.fields]]
+		name = 'Descriptor Counts Count'
+		tag = 'descriptorcountscount'
+		length = 16
+		description = 'The number of descriptor counts in the descriptor_counts field. This is referred to as N. The maximum value for this field is 108 for this version of AEM.'
+
+	[[ConfigurationDescriptor.fields]]
+		name = 'Descriptor Counts Offset'
+		length = 16
+		description = 'The offset to the descriptor_counts field from the start of the descriptor. This field is set to 74 for this version of AEM.'
+
+	[[ConfigurationDescriptor.fields]]
+		name = 'Descriptor Counts'
+		loop = '.descriptorcountscount'
+		description = ' Counts of the top level descriptors. See 7.2.2.1'
+
+		[ConfigurationDescriptor.fields.type]
+			type = 'subprotocol'
+
+			[[ConfigurationDescriptor.fields.type.fields]]
+				name = 'Descriptor Type'
+				length = 16
+
+			[[ConfigurationDescriptor.fields.type.fields]]
+				name = 'Count'
+				length = 16
+
+[AudioUnitDescriptor]
+	type = 'subprotocol'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Descriptor Type'
+		length = 16
+		description = 'The type of the descriptor. Always set to AUDIO_UNIT.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Descriptor Index'
+		length = 16
+		description = 'The index of the descriptor. This is the index of the Audio Unit.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Object Name'
+		length = 512
+		description = '64-octet UTF-8 string containing a Unit name.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Localized Description'
+		length = 16
+		description = 'The localized string reference pointing to the localized Unit name. See 7.3.6.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Clock Domain Index'
+		length = 16
+		description = 'The descriptor_index of the CLOCK_DOMAIN descriptor describing the Clock Domain for the Unit.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Number Of Stream Input Ports'
+		length = 16
+		description = 'The number of Input Stream Ports used by this Audio Unit.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Base Stream Input Port'
+		length = 16
+		description = 'The index of the first STREAM_PORT_INPUT descriptor.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Number Of Stream Output Ports'
+		length = 16
+		description = 'The number of Output Stream Ports used by this Audio Unit.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Base Stream Output Port'
+		length = 16
+		description = 'The index of the first STREAM_PORT_OUTPUT descriptors.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Number Of External Input Ports'
+		length = 16
+		description = 'The number of External Input Ports used by this Audio Unit.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Base External Input Port'
+		length = 16
+		description = 'The index of the first input EXTERNAL_PORT_INPUT descriptors.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Number Of External Output Ports'
+		length = 16
+		description = 'The number of External Output Ports used by this Audio Unit.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Base External Output Port'
+		length = 16
+		description = 'The index of the first output EXTERNAL_PORT_OUTPUT descriptors.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Number Of Internal Input Ports'
+		length = 16
+		description = 'The number of Internal Input Ports used by this Audio Unit.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Base Internal Input Port'
+		length = 16
+		description = 'The index of the first input INTERNAL_JACK_INPUT and INTERNAL_PORT_INPUT descriptors.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Number Of Internal Output Ports'
+		length = 16
+		description = 'The number of Internal Output Ports used by this Audio Unit.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Base Internal Output Port'
+		length = 16
+		description = 'The index of the first output INTERNAL_JACK_OUTPUT and INTERNAL_PORT_OUTPUT descriptors.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'number_of_controls'
+		length = 16
+		description = 'The number of Controls within this Audio Unit.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Base Control'
+		length = 16
+		description = 'The index of the first CONTROL descriptor.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Number Of Signal Selectors'
+		length = 16
+		description = 'The number of Signal Selectors within this Audio Unit.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Base Signal Selector'
+		length = 16
+		description = 'The index of the first SIGNAL_SELECTOR descriptor.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Number Of Mixers'
+		length = 16
+		description = 'The number of Mixers within this Audio Unit.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Base Mixer'
+		length = 16
+		description = 'The index of the first MIXER descriptor.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Number Of Matrices'
+		length = 16
+		description = 'The number of matrices within this Audio Unit.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Base Matrix'
+		length = 16
+		description = 'The index of the first MATRIX descriptor.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Number Of Splitters'
+		length = 16
+		description = 'The number of Signal Splitters within this Audio Unit.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Base Splitter'
+		length = 16
+		description = 'The index of the first SIGNAL_SPLITTER descriptor.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Number Of Combiners'
+		length = 16
+		description = 'The number of Signal Combiners within this Audio Unit.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Base Combiner'
+		length = 16
+		description = 'The index of the first SIGNAL_COMBINER descriptor.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Number Of Demultiplexers'
+		length = 16
+		description = 'The number of Signal Demultiplexers within this Audio Unit.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Base Demultiplexer'
+		length = 16
+		description = 'The index of the first SIGNAL_DEMULTIPLEXER descriptor.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Number Of Multiplexers'
+		length = 16
+		description = 'The number of Signal Multiplexers within this Audio Unit.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Base Multiplexer'
+		length = 16
+		description = 'The index of the first SIGNAL_MULTIPLEXER descriptor.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Number Of Transcoders'
+		length = 16
+		description = 'The number of Signal Transcoders within this Audio Unit.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Base Transcoder'
+		length = 16
+		description = 'The index of the first SIGNAL_TRANSCODER descriptor.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Number Of Control Blocks'
+		length = 16
+		description = 'The number of Control Blocks within this Audio Unit.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Base Control Block'
+		length = 16
+		description = 'The index of the first CONTROL_BLOCK descriptor.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Current Sampling Rate'
+		length = 31
+		description = 'The current sample rate of this Audio Unit. See 7.3.1 for format.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Sampling Rates Offset'
+		length = 16
+		description = 'The offset to the sample_rates field from the start of the descriptor. This field is 144 for this version of AEM.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Sampling Rates Count'
+		tag = 'samplingratescount'
+		length = 16
+		description = 'The number of sample rates in the sampling_rates field. The value of this field is referred to as S. The maximum value is 91 for this version of AEM.'
+
+	[[AudioUnitDescriptor.fields]]
+		name = 'Samples Rates'
+		type = '#SamplingRates'
+		loop = '.samplingratescount'
+		length = 16
+		description = 'An array of 4-octet sample rates supported by this Audio Unit. See 7.3.1 for format.'
+
+
+[VideoUnitDescriptor]
+	[[VideoUnitDescriptor.fields]]
+		name = 'Descriptor Type'
+		length = 16
+		description = 'The type of the descriptor. Always set to VIDEO_UNIT.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Descriptor Index'
+		length = 16
+		description = 'The index of the descriptor. This is the index of the Video Unit.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Object Name'
+		length = 512
+		description = '64-octet UTF-8 string containing a Unit name.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Localized Description'
+		length = 16
+		description = 'The localized string reference pointing to the localized Unit name. See 7.3.6.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Clock Domain Index'
+		length = 16
+		description = 'The descriptor_index of the CLOCK_DOMAIN descriptor describing the Clock Domain for the Unit.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Number Of Stream Input Ports'
+		length = 16
+		description = 'The number of Input Stream Ports used by this Video Unit.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Base Stream Input Port'
+		length = 16
+		description = 'The index of the first STREAM_PORT_INPUT descriptor.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Number Of Stream Output Ports'
+		length = 16
+		description = 'The number of Output Stream Ports used by this Video Unit.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Base Stream Output Port'
+		length = 16
+		description = 'The index of the first STREAM_PORT_OUTPUT descriptors.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Number Of External Input Ports'
+		length = 16
+		description = 'The number of External Input Ports used by this Video Unit.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Base External Input Port'
+		length = 16
+		description = 'The index of the first input EXTERNAL_PORT_INPUT descriptors.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Number Of External Output Ports'
+		length = 16
+		description = 'The number of External Output Ports used by this Video Unit.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Base External Output Port'
+		length = 16
+		description = 'The index of the first output EXTERNAL_PORT_OUTPUT descriptors.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Number Of Internal Input Ports'
+		length = 16
+		description = 'The number of Internal Input Ports used by this Video Unit.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Base Internal Input Port'
+		length = 16
+		description = 'The index of the first input INTERNAL_JACK_INPUT and INTERNAL_PORT_INPUT descriptors.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Number Of Internal Output Ports'
+		length = 16
+		description = 'The number of Internal Output Ports used by this Video Unit.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Base Internal Output Port'
+		length = 16
+		description = 'The index of the first output INTERNAL_JACK_OUTPUT and INTERNAL_PORT_OUTPUT descriptors.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Number Of Controls'
+		length = 16
+		description = 'The number of Controls within this Video Unit.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Base Control'
+		length = 16
+		description = 'The index of the first CONTROL descriptor.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Number Of Signal Selectors'
+		length = 16
+		description = 'The number of Signal Selectors within this Video Unit.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Base Signal Selector'
+		length = 16
+		description = 'The index of the first SIGNAL_SELECTOR descriptor.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Number Of Mixers'
+		length = 16
+		description = 'The number of Mixers within this Video Unit.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Base Mixer'
+		length = 16
+		description = 'The index of the first MIXER descriptor.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Number Of Matrices'
+		length = 16
+		description = 'The number of matrices within this Video Unit.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Base Matrix'
+		length = 16
+		description = 'The index of the first MATRIX descriptor.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Number Of Splitters'
+		length = 16
+		description = 'The number of Signal Splitters within this Video Unit.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Base Splitter'
+		length = 16
+		description = 'The index of the first SIGNAL_SPLITTER descriptor.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Number Of Combiners'
+		length = 16
+		description = 'The number of Signal Combiners within this Video Unit.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Base Combiner'
+		length = 16
+		description = 'The index of the first SIGNAL_COMBINER descriptor.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Number Of Demultiplexers'
+		length = 16
+		description = 'The number of Signal Demultiplexers within this Video Unit.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Base Demultiplexer'
+		length = 16
+		description = 'The index of the first SIGNAL_DEMULTIPLEXER descriptor.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Number Of Multiplexers'
+		length = 16
+		description = 'The number of Signal Multiplexers within this Video Unit.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Base Multiplexer'
+		length = 16
+		description = 'The index of the first SIGNAL_MULTIPLEXER descriptor.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Number Of Transcoders'
+		length = 16
+		description = 'The number of Signal Transcoders within this Video Unit.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Base Transcoder'
+		length = 16
+		description = 'The index of the first SIGNAL_TRANSCODER descriptor.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Number Of Control Blocks'
+		length = 16
+		description = 'The number of Control Blocks within this Video Unit.'
+
+	[[VideoUnitDescriptor.fields]]
+		name = 'Base Control Block'
+		length = 16
+		description = 'The index of the first CONTROL_BLOCK descriptor.'
+
+
+[SensorUnitDescriptor]
+	type = 'subprotocol'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Descriptor Type'
+		description = 'The type of the descriptor. Always set to SENSOR_UNIT.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Descriptor Index'
+		description = 'The index of the descriptor. This is the index of the Sensor Unit.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 512
+		name = 'Object Name'
+		description = '64-octet UTF-8 string containing a Unit name.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Localized Description'
+		description = 'The localized string reference pointing to the localized Unit name. See 7.3.6.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Clock Domain Index'
+		description = 'The descriptor_index of the CLOCK_DOMAIN descriptor describing the Clock Domain for the Unit.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Number Of Stream Input Ports'
+		description = 'The number of Input Stream Ports used by this Sensor Unit.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Base Stream Input Port'
+		description = 'The index of the first STREAM_PORT_INPUT descriptor.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Number Of Stream Output Ports'
+		description = 'The number of Output Stream Ports used by this Sensor Unit.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Base Stream Output Port'
+		description = 'The index of the first STREAM_PORT_OUTPUT descriptors.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Number Of External Input Ports'
+		description = 'The number of External Input Ports used by this Sensor Unit.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Base External Input Port'
+		description = 'The index of the first input EXTERNAL_PORT_INPUT descriptors.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Number Of External Output Ports'
+		description = 'The number of External Output Ports used by this Sensor Unit.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Base External Output Port'
+		description = 'The index of the first output EXTERNAL_PORT_OUTPUT descriptors.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Number Of Internal Input Ports'
+		description = 'The number of Internal Input Ports used by this Sensor Unit.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Base Internal Input Port'
+		description = 'The index of the first input INTERNAL_JACK_INPUT and INTERNAL_PORT_INPUT descriptors.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Number Of Internal Output Ports'
+		description = 'The number of Internal Output Ports used by this Sensor Unit.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Base Internal Output Port'
+		description = 'The index of the first output INTERNAL_JACK_OUTPUT and INTERNAL_PORT_OUTPUT descriptors.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Number Of Controls'
+		description = 'The number of Controls within this Sensor Unit. '
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Base Control'
+		description = 'The index of the first CONTROL descriptor.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Number Of Signal Selectors'
+		description = 'The number of Signal Selectors within this Sensor Unit.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Base Signal Selector'
+		description = 'The index of the first SIGNAL_SELECTOR descriptor.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Number Of Mixers'
+		description = 'The number of Mixers within this Sensor Unit.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Base Mixer'
+		description = 'The index of the first MIXER descriptor.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Number Of Matrices'
+		description = 'The number of matrices within this Sensor Unit.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Base Matrix'
+		description = 'The index of the first MATRIX descriptor.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Number Of Splitters'
+		description = 'The number of Signal Splitters within this Sensor Unit.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Base Splitter'
+		description = 'The index of the first SIGNAL_SPLITTER descriptor.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Number Of Combiners'
+		description = 'The number of Signal Combiners within this Sensor Unit.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Base Combiner'
+		description = 'The index of the first SIGNAL_COMBINER descriptor.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Number Of Demultiplexers'
+		description = 'The number of Signal Demultiplexers within this Sensor Unit.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Base Demultiplexer'
+		description = 'The index of the first SIGNAL_DEMULTIPLEXER descriptor.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Number Of Multiplexers'
+		description = 'The number of Signal Multiplexers within this Sensor Unit.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Base Multiplexer'
+		description = 'The index of the first SIGNAL_MULTIPLEXER descriptor.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Number Of Transcoders'
+		description = 'The number of Signal Transcoders within this Sensor Unit.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Base Transcoder'
+		description = 'The index of the first SIGNAL_TRANSCODER descriptor.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Number Of Control Blocks'
+		description = 'The number of Control Blocks within this Sensor Unit.'
+
+	[[SensorUnitDescriptor.fields]]
+		length = 16
+		name = 'Base Control Block'
+		description = 'The index of the first CONTROL_BLOCK descriptor.'
+		
+
+[StreamInputOuputDescriptor]
+	type = 'subprotocol'
+
+	[[StreamInputOuputDescriptor.fields]]
+		name = 'Descriptor Type'
+		length = 16 
+		description = 'The type of the descriptor. Always set to STREAM_INPUT or STREAM_OUTPUT.'
+
+	[[StreamInputOuputDescriptor.fields]]
+		name = 'Descriptor Index'
+		length = 16 
+		description = 'The index of the descriptor. This is the index of the Stream.'
+
+	[[StreamInputOuputDescriptor.fields]]
+		name = 'Object Name'
+		length = 512 
+		description = '64-octet UTF-8 string containing a Stream name.'
+
+	[[StreamInputOuputDescriptor.fields]]
+		name = 'Localized Description'
+		length = 16 
+		description = 'The localized string reference pointing to the localized Stream name. See 7.3.6.'
+
+	[[StreamInputOuputDescriptor.fields]]
+		name = 'Clock Domain Index'
+		length = 16 
+		description = 'The descriptor_index of the Clock Domain providing the media clock for the Stream. See 7.2.9.'
+
+	[[StreamInputOuputDescriptor.fields]]
+		name = 'Stream Flags'
+		length = 16 
+		description = 'Flags describing capabilities or features of the Stream. See Table 7.9.'
+
+	[[StreamInputOuputDescriptor.fields]]
+		name = 'Current Format'
+		length = 64 
+		description = 'The Stream format of the current format, as defined in 7.3.2.'
+
+	[[StreamInputOuputDescriptor.fields]]
+		name = 'Formats Offset'
+		length = 16 
+		description = 'The offset from the start of the descriptor for the first octet of the formats. This field is 132 for this version of AEM.'
+
+	[[StreamInputOuputDescriptor.fields]]
+		name = 'Number Of Formats'
+		length = 16 
+		tag = 'numofformats'
+		description = 'The number of formats supported by this audio Stream. The value of this field is referred to as N. The maximum value for this field is 47 for this version of AEM.'
+
+	[[StreamInputOuputDescriptor.fields]]
+		name = 'Backup Talker Entity Id 0'
+		length = 64 
+		description = 'The primary backup AVDECC Talker’s Entity ID.'
+
+	[[StreamInputOuputDescriptor.fields]]
+		name = 'Backup Talker Unique Id 0'
+		length = 16 
+		description = 'The primary backup AVDECC Talker’s Unique ID.'
+
+	[[StreamInputOuputDescriptor.fields]]
+		name = 'Backup Talker Entity Id 1'
+		length = 64 
+		description = 'The secondary backup AVDECC Talker’s Entity ID.'
+
+	[[StreamInputOuputDescriptor.fields]]
+		name = 'Backup Talker Unique Id 1'
+		length = 16 
+		description = 'The secondary backup AVDECC Talker’s Unique ID.'
+
+	[[StreamInputOuputDescriptor.fields]]
+		name = 'Backup Talker Entity Id 2'
+		length = 64 
+		description = 'The tertiary backup AVDECC Talker’s Entity ID.'
+
+	[[StreamInputOuputDescriptor.fields]]
+		name = 'Backup Talker Unique Id 2'
+		length = 16 
+		description = 'The tertiary backup AVDECC Talker’s Unique ID.'
+
+	[[StreamInputOuputDescriptor.fields]]
+		name = 'Backedup Talker Entity Id'
+		length = 64 
+		description = 'The Entity ID of the AVDECC Talker that this Stream is backing up.'
+
+	[[StreamInputOuputDescriptor.fields]]
+		name = 'Backedup Talker Unique Id'
+		length = 16 
+		description = 'The Unique ID of the AVDECC Talker that this Stream is backing up.'
+
+	[[StreamInputOuputDescriptor.fields]]
+		name = 'Avb Interface Index'
+		length = 16 
+		description = 'The descriptor_index of the AVB_INTERFACE from which this Stream is sourced or to which it is sinked.'
+
+	[[StreamInputOuputDescriptor.fields]]
+		name = 'Buffer Length'
+		length = 42 
+		description = 'The length in nanoseconds of the MAC’s ingress or egress buffer as defined in Figure 5.4 of IEEE Std 1722-2011. For a STREAM_INPUT this is the MAC’s ingress buffer size, and for a STREAM_OUTPUT this is the MAC’s egress buffer size. This is the length of the buffer between the IEEE Std 1722-2011 reference plane and the MAC.'
+
+	[[StreamInputOuputDescriptor.fields]]
+		name = 'Formats'
+		loop = '.numofformats'
+		length = '8 * 8'
+		# TODO implement 7.3.2
+		description = 'formats Array of Stream formats of the supported formats, as defined in 7.3.2.'
+
+[JackInputOutputDescriptor]
+	type = 'subportocol'
+
+	[[JackInputOutputDescriptor.fields]]
+		name = 'Descriptor Type'
+		length = 16
+		description = 'The type of the descriptor. Always set to JACK_INPUT or JACK_OUTPUT.'
+
+	[[JackInputOutputDescriptor.fields]]
+		name = 'Descriptor Index'
+		length = 16
+		description = 'The index of the descriptor. This is the index of the Jack.'
+
+	[[JackInputOutputDescriptor.fields]]
+		name = 'Object Name'
+		length = 512
+		description = '64-octet UTF-8 string containing a Jack name.'
+
+	[[JackInputOutputDescriptor.fields]]
+		name = 'Localized Description'
+		length = 16
+		description = 'The localized string reference pointing to the localized Jack name. See 7.3.6.'
+
+	[[JackInputOutputDescriptor.fields]]
+		name = 'Jack Flags'
+		length = 16
+		description = 'Flags describing capabilities or features of the Jack. See Table 7.11 for possible flags.'
+
+		[JackInputOutputDescriptor.fields.type]
+			mask_type = 'all'
+
+			[[JackInputOutputDescriptor.fields.type.fields]]
+				name = 'Captive'
+				length = 1
+				description = 'Indicates that the Jack connection is hardwired, cannot be disconnected and may be physically within the device’s structure.'
+				
+			[[JackInputOutputDescriptor.fields.type.fields]]
+				name = 'Clock Sync Source'
+				length = 1
+				description = 'Indicates that the Jack can be used as a clock synchronization source.'
+				
+			[[JackInputOutputDescriptor.fields.type.fields]]
+				name = 'reserved'
+				length = 14
+				
+
+	[[JackInputOutputDescriptor.fields]]
+		name = 'Jack Type'
+		length = 16
+		description = 'The type of the Jack. See Table 7.12 for possible types.'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0000
+			name = 'SPEAKER'
+			description = 'Speaker'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0001
+			name = 'HEADPHONE'
+			description = 'Headphones'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0002
+			name = 'ANALOG_MICROPHONE'
+			description = 'Analog Microphone'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0003
+			name = 'SPDIF'
+			description = 'S/PDIF optical or coax'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0004
+			name = 'ADAT'
+			description = 'ADAT Optical Interface'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0005
+			name = 'TDIF'
+			description = 'TDIF digital'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0006
+			name = 'MADI'
+			description = 'MADI'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0007
+			name = 'UNBALANCED_ANALOG'
+			description = 'Generic Unbalanced Analog'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0008
+			name = 'BALANCED_ANALOG'
+			description = 'Generic Balanced Analog'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0009
+			name = 'DIGITAL'
+			description = 'Generic Digital'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x000a
+			name = 'MIDI'
+			description = 'MIDI'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x000b
+			name = 'AES_EBU'
+			description = 'AES/EBU'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x000c
+			name = 'COMPOSITE_VIDEO'
+			description = 'Composite Video'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x000d
+			name = 'S_VHS_VIDEO'
+			description = 'S-VHS Video'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x000e
+			name = 'COMPONENT_VIDEO'
+			description = 'Component Video'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x000f
+			name = 'DVI'
+			description = 'DVI'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0010
+			name = 'HDMI'
+			description = 'HDMI'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0011
+			name = 'UDI'
+			description = 'UDI'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0012
+			name = 'DISPLAYPORT'
+			description = 'DisplayPort'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0013
+			name = 'ANTENNA'
+			description = 'Antenna/Cable/RF connection'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0014
+			name = 'ANALOG_TUNER'
+			description = 'Analog tuner'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0015
+			name = 'ETHERNET'
+			description = 'Non-AVB Ethernet'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0016
+			name = 'WIFI'
+			description = 'Non-AVB Wi-Fi'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0017
+			name = 'USB'
+			description = 'USB'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0018
+			name = 'PCI'
+			description = 'PCI'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0019
+			name = 'PCI_E'
+			description = 'PCI-Express'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x001a
+			name = 'SCSI'
+			description = 'SCSI'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x001b
+			name = 'ATA'
+			description = 'ATA'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x001c
+			name = 'IMAGER'
+			description = 'Camera Imager (CCD, CMOS, etc.)'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x001d
+			name = 'IR'
+			description = 'Infra-Red'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x001e
+			name = 'THUNDERBOLT'
+			description = 'Thunderbolt'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x001f
+			name = 'SATA'
+			description = 'SATA 1/2/3'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0020
+			name = 'SMPTE_LTC'
+			description = 'SMPTE Linear Time Code'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0021
+			name = 'DIGITAL_MICROPHONE'
+			description = 'Digital Microphone'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0022
+			name = 'AUDIO_MEDIA_CLOCK'
+			description = 'Audio Media Clock'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0023
+			name = 'VIDEO_MEDIA_CLOCK'
+			description = 'Video Media Clock'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0024
+			name = 'GNSS_CLOCK'
+			description = 'Global Navigation Satellite System Clock (GPS, Galileo, GLONS, etc.)'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0x0025
+			name = 'PPS'
+			description = 'Pulse Per Second'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			name = 'resreved'
+			start = 0x0026
+			end = 0xfffe
+			description = 'Reserved for future use'
+
+		[[JackInputOutputDescriptor.fields.states]]
+			value = 0xffff
+			name = 'EXPANSION'
+			description = 'Reserved for future expansion'
+
+	[[JackInputOutputDescriptor.fields]]
+		name = 'Number Of Controls'
+		length = 16
+		description = 'The number of Controls within this Jack.'
+
+	[[JackInputOutputDescriptor.fields]]
+		name = 'Base Control'
+		length = 16
+		description = 'The index of the first CONTROL descriptor'
+
+#2 descriptor_type The type of the descriptor. Always set to AVB_INTERFACE.
+#2 descriptor_index The index of the descriptor. This is the index of the interface.
+#64 object_name 64-octet UTF-8 string containing an interface name.
+#2 localized_description The localized string reference pointing to the localized interface name. See 7.3.6.
+#6 mac_address The MAC address of the interface.
+#2 interface_flags The flags describing the features of the interface.
+#8 clock_identity The IEEE Std 802.1AS-2011 clock identity of the interface.
+#1 priority1 The priority1 field of the IEEE Std 802.1AS-2011 grandmaster functionality of the AVB Interface if supported, ff16 otherwise.
+#1 clock_class The clockClass field of the IEEE Std 802.1AS-2011 grandmaster functionality of the AVB Interface if supported, ff16 otherwise.
+#2 offset_scaled_log_variance The offsetScaledLogVariance field of the IEEE Std 802.1AS-2011 grandmaster functionality of the AVB Interface if supported, 000016 otherwise.
+#1 clock_accuracy The clockAccuracy field of the IEEE Std 802.1AS-2011 grandmaster functionality of the AVB Interface if supported, ff16 otherwise.
+#1 priority2 The priority2 field of the IEEE Std 802.1AS-2011 grandmaster functionality of the AVB Interface if supported, ff16 otherwise.
+#1 domain_number The domainNumber field of the IEEE Std 802.1AS-2011 grandmaster functionality of the AVB Interface if supported, zero (0) otherwise.
+#1 log_sync_interval The currentLogSyncInterval of the IEEE Std 802.1AS-2011 grandmaster functionality of the AVBInterface if supported, zero (0) otherwise.
+#1 log_announce_interval The currentLogAnnounceInterval of the IEEE Std 802.1AS-2011 grandmaster functionality of the AVBInterface if supported, zero (0) otherwise.
+#1 log_pdelay_interval The currentLogPDelayReqInterval of the IEEE Std 802.1AS-2011 grandmaster functionality of the AVBInterface if supported, zero (0) otherwise.
+#2 port_number The portNumber field of the interface as used by IEEE Std 802.1AS-2011 functionality of the AVB Interface if supported, 000016 otherwise.
+
+# ----------------------  Descriptior Field Value Types ------------------------------
+
+[SamplingRates]
+	 type = 'subprotocol'
+
+	[[SamplingRates.fields]]
+		naem = 'Pull'
+		length = 3
+	
+	[[SamplingRates.fields]]
+		naem = 'Base Frequency'
+		length = 13
+		# TODO  multiply frequency
+
+# ----------------------  Command And Responses ------------------------------
+
+
+[[CommandCodes.states]]
+	name = 'ACQUIRE_ENTITY'
+	value = 0x0000
+	description = 'Acquire the AVDECC Entity for single Controller access.'
+
+[[CommandCodes.states]]
+	name = 'LOCK_ENTITY'
+	value = 0x0001
+	description = 'Lock or unlock the AVDECC Entity for atomic access.'
+
+[[CommandCodes.states]]
+	name = 'ENTITY_AVAILABLE'
+	value = 0x0002
+	description = 'Verify that an AVDECC Entity is still available and responding to commands.'
+
+[[CommandCodes.states]]
+	name = 'CONTROLLER_AVAILABLE'
+	value = 0x0003
+	description = 'Verify that the AVDECC Controller is still there.'
+
+[[CommandCodes.states]]
+	name = 'READ_DESCRIPTOR'
+	value = 0x0004
+	description = 'Read a descriptor from the AVDECC Entity.'
+
+[[CommandCodes.states]]
+	name = 'WRITE_DESCRIPTOR'
+	value = 0x0005
+	description = 'Write a descriptor to the AVDECC Entity.'
+
+[[CommandCodes.states]]
+	name = 'SET_CONFIGURATION'
+	value = 0x0006
+	description = 'Set the Configuration of the AVDECC Entity.'
+
+[[CommandCodes.states]]
+	name = 'GET_CONFIGURATION'
+	value = 0x0007
+	description = 'Get the Configuration of the AVDECC Entity.'
+
+[[CommandCodes.states]]
+	name = 'SET_STREAM_FORMAT'
+	value = 0x0008
+	description = 'Set the format of a Stream.'
+
+[[CommandCodes.states]]
+	name = 'GET_STREAM_FORMAT'
+	value = 0x0009
+	description = 'Get the current format of a Stream.'
+
+[[CommandCodes.states]]
+	name = 'SET_VIDEO_FORMAT'
+	value = 0x000a
+	description = 'Set the format of a Video Cluster.'
+
+[[CommandCodes.states]]
+	name = 'GET_VIDEO_FORMAT'
+	value = 0x000b
+	description = 'Get the format of a Video Cluster.'
+
+[[CommandCodes.states]]
+	name = 'SET_SENSOR_FORMAT'
+	value = 0x000c
+	description = 'Set the format of a Sensor Cluster.'
+
+[[CommandCodes.states]]
+	name = 'GET_SENSOR_FORMAT'
+	value = 0x000d
+	description = 'Get the current format of a Sensor Cluster.'
+
+[[CommandCodes.states]]
+	name = 'SET_STREAM_INFO'
+	value = 0x000e
+	description = 'Set changeable parameters for a Stream.'
+
+[[CommandCodes.states]]
+	name = 'GET_STREAM_INFO'
+	value = 0x000f
+	description = 'Get the current info for a Stream.'
+
+[[CommandCodes.states]]
+	name = 'SET_NAME'
+	value = 0x0010
+	description = 'Set the value of a name within a descriptor.'
+
+[[CommandCodes.states]]
+	name = 'GET_NAME'
+	value = 0x0011
+	description = 'Get the value of a name within a descriptor.'
+
+[[CommandCodes.states]]
+	name = 'SET_ASSOCIATION_ID'
+	value = 0x0012
+	description = 'Set the association ID of the AVDECC Entity.'
+
+[[CommandCodes.states]]
+	name = 'GET_ASSOCIATION_ID'
+	value = 0x0013
+	description = 'Get the association ID of the AVDECC Entity.'
+
+[[CommandCodes.states]]
+	name = 'SET_SAMPLING_RATE'
+	value = 0x0014
+	description = 'Set the sampling rate of a Port or Unit.'
+
+[[CommandCodes.states]]
+	name = 'GET_SAMPLING_RATE'
+	value = 0x0015
+	description = 'Get the sampling rate of a Port or Unit.'
+
+[[CommandCodes.states]]
+	name = 'SET_CLOCK_SOURCE'
+	value = 0x0016
+	description = 'Set the Clock Source of a Clock Domain.'
+
+[[CommandCodes.states]]
+	name = 'GET_CLOCK_SOURCE'
+	value = 0x0017
+	description = 'Get the Clock Source of a Clock Domain.'
+
+[[CommandCodes.states]]
+	name = 'SET_CONTROL'
+	value = 0x0018
+	description = 'Set the values of a Control.'
+
+[[CommandCodes.states]]
+	name = 'GET_CONTROL'
+	value = 0x0019
+	description = 'Get the current values of a Control.'
+
+[[CommandCodes.states]]
+	name = 'INCREMENT_CONTROL'
+	value = 0x001a
+	description = 'Increment Control value.'
+
+[[CommandCodes.states]]
+	name = 'DECREMENT_CONTROL'
+	value = 0x001b
+	description = 'Decrement Control value.'
+
+[[CommandCodes.states]]
+	name = 'SET_SIGNAL_SELECTOR'
+	value = 0x001c
+	description = 'Set the source of a selector.'
+
+[[CommandCodes.states]]
+	name = 'GET_SIGNAL_SELECTOR'
+	value = 0x001d
+	description = 'Get the current source of a selector.'
+
+[[CommandCodes.states]]
+	name = 'SET_MIXER'
+	value = 0x001e
+	description = 'Set the parameters of a Mixer.'
+
+[[CommandCodes.states]]
+	name = 'GET_MIXER'
+	value = 0x001f
+	description = 'Get the parameters of a Mixer.'
+
+[[CommandCodes.states]]
+	name = 'SET_MATRIX'
+	value = 0x0020
+	description = 'Set the parameters of a Matrix.'
+
+[[CommandCodes.states]]
+	name = 'GET_MATRIX'
+	value = 0x0021
+	description = 'Get the parameters of a Matrix.'
+
+[[CommandCodes.states]]
+	name = 'START_STREAMING'
+	value = 0x0022
+	description = 'Start streaming on a previously connected Stream.'
+
+[[CommandCodes.states]]
+	name = 'STOP_STREAMING'
+	value = 0x0023
+	description = 'Stop streaming on a previously connected Stream.'
+
+[[CommandCodes.states]]
+	name = 'REGISTER_UNSOLICITED_NOTIFICATION'
+	value = 0x0024
+	description = 'Register for unsolicited notifications.'
+
+[[CommandCodes.states]]
+	name = 'DEREGISTER_UNSOLICITED_NOTIFICATION'
+	value = 0x0025
+	description = 'Deregister from unsolicited notifications.'
+
+[[CommandCodes.states]]
+	name = 'IDENTIFY_NOTIFICATION'
+	value = 0x0026
+	description = 'Identification notification message.'
+
+[[CommandCodes.states]]
+	name = 'GET_AVB_INFO'
+	value = 0x0027
+	description = 'Get the dynamic AVB Interface info.'
+
+[[CommandCodes.states]]
+	name = 'GET_AS_PATH'
+	value = 0x0028
+	description = 'Get the path sequence from the PathTrace TLV of IEEE Std 802.1AS-2011.'
+
+[[CommandCodes.states]]
+	name = 'GET_COUNTERS'
+	value = 0x0029
+	description = 'Get the performance counters of the AVDECC Entity.'
+
+[[CommandCodes.states]]
+	name = 'REBOOT'
+	value = 0x002a
+	description = 'Reboot the AVDECC Entity.'
+
+[[CommandCodes.states]]
+	name = 'GET_AUDIO_MAP'
+	value = 0x002b
+	description = 'Get all or part of a dynamic Audio Map.'
+
+[[CommandCodes.states]]
+	name = 'ADD_AUDIO_MAPPINGS'
+	value = 0x002c
+	description = 'Add mappings to a dynamic Audio Map.'
+
+[[CommandCodes.states]]
+	name = 'REMOVE_AUDIO_MAPPINGS'
+	value = 0x002d
+	description = 'Remove mappings from a dynamic Audio Map.'
+
+[[CommandCodes.states]]
+	name = 'GET_VIDEO_MAP'
+	value = 0x002e
+	description = 'Get all or part of a dynamic Video Map.'
+
+[[CommandCodes.states]]
+	name = 'ADD_VIDEO_MAPPINGS'
+	value = 0x002f
+	description = 'Add mappings to a dynamic Video Map.'
+
+[[CommandCodes.states]]
+	name = 'REMOVE_VIDEO_MAPPINGS'
+	value = 0x0030
+	description = 'Remove mappings from a dynamic Video Map.'
+
+[[CommandCodes.states]]
+	name = 'GET_SENSOR_MAP'
+	value = 0x0031
+	description = 'Get all or part of a dynamic Sensor Map.'
+
+[[CommandCodes.states]]
+	name = 'ADD_SENSOR_MAPPINGS'
+	value = 0x0032
+	description = 'Add mappings to a dynamic Sensor Map.'
+
+[[CommandCodes.states]]
+	name = 'REMOVE_SENSOR_MAPPINGS'
+	value = 0x0033
+	description = 'Remove mappings from a dynamic Sensor Map.'
+
+[[CommandCodes.states]]
+	name = 'START_OPERATION'
+	value = 0x0034
+	description = 'Start operation. 7.4.53'
+
+[[CommandCodes.states]]
+	name = 'ABORT_OPERATION'
+	value = 0x0035
+	description = 'Abort operation. 7.4.54'
+
+[[CommandCodes.states]]
+	name = 'OPERATION_STATUS'
+	value = 0x0036
+	description = 'Operation status report.'
+
+[[CommandCodes.states]]
+	name = 'AUTH_ADD_KEY'
+	value = 0x0037
+	description = 'Add key to the AVDECC Entity.'
+
+[[CommandCodes.states]]
+	name = 'AUTH_DELETE_KEY'
+	value = 0x0038
+	description = 'Delete a key from the AVDECC Entity.'
+
+[[CommandCodes.states]]
+	name = 'AUTH_GET_KEY_LIST'
+	value = 0x0039
+	description = 'Get a list of keys on the AVDECC Entity.'
+
+[[CommandCodes.states]]
+	name = 'AUTH_GET_KEY'
+	value = 0x003a
+	description = 'Get key from the AVDECC Entity.'
+
+[[CommandCodes.states]]
+	name = 'AUTH_ADD_KEY_TO_CHAIN'
+	value = 0x003b
+	description = 'Add key to a keychain.'
+
+[[CommandCodes.states]]
+	name = 'AUTH_DELETE_KEY_FROM_CHAIN'
+	value = 0x003c
+	description = 'Delete a key from a keychain.'
+
+[[CommandCodes.states]]
+	name = 'AUTH_GET_KEYCHAIN_LIST'
+	value = 0x003d
+	description = 'Get the list of keys in a keychain.'
+
+[[CommandCodes.states]]
+	name = 'AUTH_GET_IDENTITY'
+	value = 0x003e
+	description = 'Get the manufacturer signed Entity identity.'
+
+[[CommandCodes.states]]
+	name = 'AUTH_ADD_TOKEN'
+	value = 0x003f
+	description = 'Add or change the authentication token.'
+
+[[CommandCodes.states]]
+	name = 'AUTH_DELETE_TOKEN'
+	value = 0x0040
+	description = 'Delete the authentication token.'
+
+[[CommandCodes.states]]
+	name = 'AUTHENTICATE'
+	value = 0x0041
+	description = 'Authenticate with Entity.'
+
+[[CommandCodes.states]]
+	name = 'DEAUTHENTICATE'
+	value = 0x0042
+	description = 'Release authenticated permissions.'
+
+[[CommandCodes.states]]
+	name = 'ENABLE_TRANSPORT_SECURITY'
+	value = 0x0043
+	description = 'Enable transport security.'
+
+[[CommandCodes.states]]
+	name = 'DISABLE_TRANSPORT_SECURITY'
+	value = 0x0044
+	description = 'Disable transport security.'
+
+[[CommandCodes.states]]
+	name = 'ENABLE_STREAM_ENCRYPTION'
+	value = 0x0045
+	description = 'Enable transport encryption of a Stream.'
+
+[[CommandCodes.states]]
+	name = 'DISABLE_STREAM_ENCRYPTION'
+	value = 0x0046
+	description = 'Disable transport encryption of a Stream.'
+
+[[CommandCodes.states]]
+	name = 'SET_MEMORY_OBJECT_LENGTH'
+	value = 0x0047
+	description = 'Set the length of a Memory Object.'
+
+[[CommandCodes.states]]
+	name = 'GET_MEMORY_OBJECT_LENGTH'
+	value = 0x0048
+	description = 'Get the length of a Memory Object.'
+
+[[CommandCodes.states]]
+	name = 'SET_STREAM_BACKUP'
+	value = 0x0049
+	description = 'Set the backup information of a Stream.'
+
+[[CommandCodes.states]]
+	name = 'GET_STREAM_BACKUP'
+	value = 0x004a
+	description = 'Get the backup information of a Stream.'
+
+[[CommandCodes.states]]
+	name = 'reserved'
+	start = 0x004b
+	end = 0x7ffe
+	description = 'Reserved for future use.'
+
+[[CommandCodes.states]]
+	name = 'EXPANSION'
+	value = 0x7fff
+	description = 'Reserved for future use.'
+
+
+[ACQUIRE_ENTITY]
+	type = 'subprotocol'
+
+	[[ACQUIRE_ENTITY.fields]]
+		name = 'Flags'
+		length = 32
+		
+		[ACQUIRE_ENTITY.fields.type]
+			mask_type = 'all'
+
+			[[ACQUIRE_ENTITY.fields.type.fields]]
+				name = 'Release'
+				length = 1
+				description = 'Release the AVDECC Controller from the acquisition'
+
+			[[ACQUIRE_ENTITY.fields.type.fields]]
+				name = 'reserved'
+				length = 30
+
+			[[ACQUIRE_ENTITY.fields.type.fields]]
+				name = 'Persistent'
+				length = 1
+				description = 'Acquire the AVDECC Entity and disable the CONTROLLER_AVAILABLE test for future ACQUIRE_ENTITY commands until released. The AVDECC Entity returns an ENTITY_ACQUIRED response immediately to any other Controller'
+
+	[[ACQUIRE_ENTITY.fields]]
+		name = 'Owner ID'
+		length = 64
+
+	[[ACQUIRE_ENTITY.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[ACQUIRE_ENTITY.fields]]
+		name = 'Descriptor index'
+		length = 16
+
+
+
+[LOCK_ENTITY]
+	type = 'subprotocol'
+
+	[[LOCK_ENTITY.fields]]
+			name = 'Flags'
+			length = 32
+			
+			[LOCK_ENTITY.fields.type]
+				mask_type = 'all'
+
+				[[LOCK_ENTITY.fields.type.fields]]
+					name = 'reserved'
+					length = 31
+
+				[[LOCK_ENTITY.fields.type.fields]]
+					name = 'UNLOCK'
+					length = 1
+					description = 'Unlock the AVDECC Entity.'
+					
+		[[LOCK_ENTITY.fields]]
+			name = 'Locked ID'
+			length = 64
+
+		[[LOCK_ENTITY.fields]]
+			name = 'Descriptor Type'
+			length = 16
+
+		[[LOCK_ENTITY.fields]]
+			name = 'Descriptor index'
+			length = 16
+
+
+
+[ENTITY_AVAILABLE]
+	type = 'subprotocol'
+	fields = []
+
+[CONTROLLER_AVAILABLE]
+	type = 'subprotocol'
+	fields = []
+
+
+
+[READ_DESCRIPTOR_COMMAND]
+	type = 'subprotocol'
+
+	[[READ_DESCRIPTOR_COMMAND.fields]]
+		name = 'Configurateion Index'
+		length = 16
+
+	[[READ_DESCRIPTOR_COMMAND.fields]]
+		name = 'reserved'
+		length = 16
+
+	[[READ_DESCRIPTOR_COMMAND.fields]]
+		name = 'Descriptior Type'
+		length = 16
+
+	[[READ_DESCRIPTOR_COMMAND.fields]]
+		name = 'Descriptior Index'
+		length = 16
+
+
+[READ_DESCRIPTOR_RESPONSE]
+	type = 'subprotocol'
+
+	[[READ_DESCRIPTOR_RESPONSE.fields]]
+		name = 'Configureation Index'
+		length = 16
+
+	[[READ_DESCRIPTOR_RESPONSE.fields]]
+		name = 'reserved'
+		length = 16
+
+	[[READ_DESCRIPTOR_RESPONSE.fields]]
+		name = 'Descriptor'
+		length = '^.^.^.^.header.datalength - 192'
+
+
+[WRITE_DESCRIPTOR]
+	type = 'subprotocol'
+	fields = '#READ_DESCRIPTOR_RESPONSE.fields'
+
+
+
+[SET_CONFIGURATION]
+	type = 'subprotocol'
+
+	[[SET_CONFIGURATION.fields]]
+		name = 'reserved'
+		length = 8
+
+	[[SET_CONFIGURATION.fields]]
+		name = 'Configuration Index'
+		length = 8
+
+
+[GET_CONFIGURATION_COMMAND]
+	type = 'subprotocol'
+	fields = []
+
+[GET_CONFIGURATION_RESPONSE]
+	type = 'subprotocol'
+	fields = '#SET_CONFIGURATION.fields'
+
+
+[SET_STREAM_FORMAT]
+	type = 'subprotocol'
+
+	[[SET_STREAM_FORMAT.fields]]
+		name = 'descriptor Type'
+		length = 16
+
+	[[SET_STREAM_FORMAT.fields]]
+		name = 'descriptor index'
+		length = 16
+
+	[[SET_STREAM_FORMAT.fields]]
+		name = 'Stream Format'
+		length = 64
+
+
+[GET_STREAM_FORMAT_COMMAND]
+	type = 'subprotocol'
+
+	[[GET_STREAM_FORMAT_COMMAND.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[GET_STREAM_FORMAT_COMMAND.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+[GET_STREAM_FORMAT_RESPONSE]
+	type = 'subprotocol'
+	fields = []
+
+
+[SET_VIDEO_FORMAT]
+	type = 'subprotocol'
+
+	[[SET_VIDEO_FORMAT.fields]]
+		name = 'Descriptor Type'
+		length = 16
+	
+	[[SET_VIDEO_FORMAT.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+	[[SET_VIDEO_FORMAT.fields]]
+		name = 'Fomrat Specific'
+		length = 32
+
+	[[SET_VIDEO_FORMAT.fields]]
+		name = 'Aspect Ratio'
+		length = 16
+
+	[[SET_VIDEO_FORMAT.fields]]
+		name = 'Color Space'
+		length = 16
+
+	[[SET_VIDEO_FORMAT.fields]]
+		name = 'Frame Size'
+		length = 32
+
+
+[GET_VIDEO_FORMAT_COMMAND]
+	type = 'subprotocol'
+
+	[[GET_VIDEO_FORMAT_COMMAND.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[GET_VIDEO_FORMAT_COMMAND.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+
+[GET_VIDEO_FORMAT_RESPONSE]
+	type = 'subprotocol'
+	fields = '#SET_VIDEO_FORMAT.fields'
+
+
+[SET_SENSOR_FORMAT]
+	type = 'subprotocol'
+
+	[[SET_SENSOR_FORMAT.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[SET_SENSOR_FORMAT.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+	[[SET_SENSOR_FORMAT.fields]]
+		name = 'Sensor Format'
+		length = 64
+
+
+[GET_SENSOR_FORMAT_COMMAND]
+	type = 'subprotocol'
+
+	[[GET_SENSOR_FORMAT_COMMAND.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[GET_SENSOR_FORMAT_COMMAND.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+[GET_SENSOR_FORMAT_RESPONSE]
+	type = 'subprotocol'
+	fields = '#SET_SENSOR_FORMAT.fields'
+
+
+
+[SET_STREAM_INFO]
+	type = 'subprotocol'
+
+	[[SET_STREAM_INFO.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[SET_STREAM_INFO.fields]]
+		name = 'Descriptor Incex'
+		length = 16
+
+	[[SET_STREAM_INFO.fields]]
+		name = 'Flags'
+		length = 32
+
+		[SET_STREAM_INFO.fields.type]
+			mask_type = 'all'
+
+			[[SET_STREAM_INFO.fields.type.fields]]
+				name = 'STREAM_FORMAT_VALID'
+				description = 'The value in stream_format field is valid and is to be used to change the Stream format if it'
+				length = 1
+
+			[[SET_STREAM_INFO.fields.type.fields]]
+				name = 'STREAM_ID_VALID'
+				description = 'The value in the stream_id field is valid.'
+				length = 1
+
+			[[SET_STREAM_INFO.fields.type.fields]]
+				name = 'MSRP_ACC_LAT_VALID'
+				description = 'The value in the msrp_accumulated_latency field is valid.'
+				length = 1
+
+			[[SET_STREAM_INFO.fields.type.fields]]
+				name = 'STREAM_DEST_MAC_VALID'
+				description = 'The value in the stream_dest_mac field is valid.'
+				length = 1
+
+			[[SET_STREAM_INFO.fields.type.fields]]
+				name = 'MSRP_FAILURE_VALID'
+				description = 'The values in the msrp_failure_code and msrp_failure_bridge_id fields are valid.'
+				length = 1
+
+			[[SET_STREAM_INFO.fields.type.fields]]
+				name = 'CONNECTED'
+				description = 'The Stream has been connected with ACMP. This may only be set in a response.'
+				length = 1
+
+			[[SET_STREAM_INFO.fields.type.fields]]
+				name = 'STREAM_VLAN_ID_VALID'
+				description = 'Indicates that the stream_vlan_id field is valid.'
+				length = 1
+
+			[[SET_STREAM_INFO.fields.type.fields]]
+				name = 'reserved'
+				length = 21
+
+			[[SET_STREAM_INFO.fields.type.fields]]
+				name = 'ENCRYPTED_PDU'
+				description = 'Indicates that the Stream is using encrypted PDUs. '
+				length = 1
+
+			[[SET_STREAM_INFO.fields.type.fields]]
+				name = 'STREAMING_WAIT'
+				description = 'The Stream is presently in STREAMING_WAIT, either it was connected with STREAMING_WAIT flag set or it was stopped with STOP_STREAMING command.'
+				length = 1
+
+			[[SET_STREAM_INFO.fields.type.fields]]
+				name = 'SAVED_STATE'
+				description = 'Connection has saved ACMP state.'
+				length = 1
+
+			[[SET_STREAM_INFO.fields.type.fields]]
+				name = 'FAST_CONNECT'
+				description = 'Fast Connect Mode, the Stream was connected in Fast Connect Mode or is presently trying to connect in Fast Connect Mode.'
+				length = 1
+
+			[[SET_STREAM_INFO.fields.type.fields]]
+				name = 'CLASS_B'
+				description = 'Indicates that the Stream is Class B instead of Class A (default 0 is class A).'
+				length = 1
+
+
+	[[SET_STREAM_INFO.fields]]
+		name = 'Stream Format'
+		length = 64
+
+	[[SET_STREAM_INFO.fields]]
+		name = 'Stream ID'
+		length = 64
+
+	[[SET_STREAM_INFO.fields]]
+		name = 'MSRP Accumulated Latenct'
+		length = 32
+
+	[[SET_STREAM_INFO.fields]]
+		name = 'Stream Dest Mac'
+		type = '#MACAddress'
+
+	[[SET_STREAM_INFO.fields]]
+		name = 'MSRP Failure Code'
+		length = 8
+
+	[[SET_STREAM_INFO.fields]]
+		name = 'reserved'
+		length = 8
+
+	[[SET_STREAM_INFO.fields]]
+		name = 'MSRP Failure Bridge ID'
+		length = 68
+
+	[[SET_STREAM_INFO.fields]]
+		name = 'Stream VLan ID'
+		length = 16
+
+	[[SET_STREAM_INFO.fields]]
+		name = 'reserved'
+		length = 16
+
+
+
+[GET_STREAM_INFO_COMMAND]
+	type = 'subprotocol'
+
+	[[GET_STREAM_INFO_COMMAND.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[GET_STREAM_INFO_COMMAND.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+[GET_STREAM_INFO_RESPONSE]
+	type = 'subprotocol'
+	field = '#SET_STREAM_INFO.fields'
+
+
+[SET_NAME]
+	type = 'subprotocol'
+
+	[[SET_NAME.fields]]
+		name = 'Descriptior Type'
+		length = 16
+
+	[[SET_NAME.fields]]
+		name = 'Descriptior Index'
+		length = 16
+
+	[[SET_NAME.fields]]
+		name = 'name Index'
+		length = 16
+
+	[[SET_NAME.fields]]
+		name = 'Configuration Index'
+		length = 16
+
+	[[SET_NAME.fields]]
+		name = 'Name'
+		length = 512
+
+
+[GET_NAME_COMMAND]
+	type = 'subprotocol'
+
+	[[GET_NAME_COMMAND.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[GET_NAME_COMMAND.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+	[[GET_NAME_COMMAND.fields]]
+		name = 'name Index'
+		length = 16
+
+	[[GET_NAME_COMMAND.fields]]
+		name = 'Configuration Index'
+		length = 16
+
+
+[GET_NAME_RESPONSE]
+	type = 'subprotocol'
+	fields = '#SET_NAME.fields'
+
+
+
+[SET_ASSOCIATION_ID]
+	type = 'subprotocol'
+
+	[[SET_ASSOCIATION_ID.fields]]
+		name = 'Association ID'
+		length = 64
+
+
+[GET_ASSOCIATION_ID_COMMAND]
+	type = 'subprotocol'
+	fields = []
+
+[GET_ASSOCIATION_ID_RESPONSE]
+	type = 'subprotocol'
+	fields = '#SET_ASSOCIATION_ID.fields'
+
+[SET_SAMPLING_RATE]
+	type = 'subprotocol'
+
+	[[SET_SAMPLING_RATE.fields]]
+		name = 'Descriptor Type'
+		length = 16
+	
+	[[SET_SAMPLING_RATE.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+	[[SET_SAMPLING_RATE.fields]]
+		name = 'Sampling Rate'
+		length = 32
+
+
+[GET_SAMPLING_RATE_COMMAND]
+	type = 'subprotocol'
+
+	[[GET_SAMPLING_RATE.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[GET_SAMPLING_RATE.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+[GET_SAMPLING_RATE_RESPONSE]
+	type = 'subprotocol'
+	fields = '#SET_SAMPLING_RATE.fields'
+  
+[SET_CLOCK_SOURCE]
+	type = 'subprotocol'
+
+	[[SET_CLOCK_SOURCE.fields]]
+		name = 'Descriptor Type'
+		length = 16
+	
+	[[SET_CLOCK_SOURCE.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+	[[SET_CLOCK_SOURCE.fields]]
+		name = 'Clock Source Index'
+		length = 16
+
+	[[SET_CLOCK_SOURCE.fields]]
+		name = 'reserved'
+		length = 16
+
+
+[GET_CLOCK_SOURCE_COMMAND]
+	type = 'subprotocol'
+
+	[[GET_CLOCK_SOURCE_COMMAND.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[GET_CLOCK_SOURCE_COMMAND.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+
+[GET_CLOCK_SOURCE_RESPONSE]
+	type = 'subprotocol'
+	fields = '#SET_CLOCK_SOURCE.fields'
+
+
+[SET_CONTROL]
+	type = 'subprotocol'
+
+	[[SET_CONTROL.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[SET_CONTROL.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+	[[SET_CONTROL.fields]]
+		name = 'Values'
+		length = '^.^.^.header.datalength - 128'
+
+[GET_CONTROL_COMMAND]
+	type = 'subprotocol'
+
+	[[GET_CLOCK_SOURCE_COMMAND.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[GET_CLOCK_SOURCE_COMMAND.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+
+[GET_CONTROL_RESPONSE]
+	type = 'subprotocol'
+	fields = '#GET_CLOCK_SOURCE_COMMAND.fields'
+
+
+[INCREMENT_CONTROL_COMMAND]
+	type = 'subprotocol'
+
+	[[INCREMENT_CONTROL_COMMAND.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+	[[INCREMENT_CONTROL_COMMAND.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[INCREMENT_CONTROL_COMMAND.fields]]
+		name = 'Index Count'
+		length = 16
+
+	[[INCREMENT_CONTROL_COMMAND.fields]]
+		name = 'reserved'
+		length = 16
+
+	[[INCREMENT_CONTROL_COMMAND.fields]]
+		name = 'index list'
+		length = '^.^.^.header.datalength - 160'
+
+[INCREMENT_CONTROL_RESPONSE]
+	type = 'subprotocol'
+	fields = '#SET_CONTROL.fields'
+
+
+[DECREMENT_CONTROL_COMMAND]
+	type = 'subprotocol'
+	fields = '#INCREMENT_CONTROL_COMMAND.fields'
+
+[DECREMENT_CONTROL_RESPONSE]
+	type = 'subprotocol'
+	fields = '#SET_CONTROL.fields'
+
+
+[SET_SIGNAL_SELECTOR]
+	type = 'subprotocol'
+
+	[[SET_SIGNAL_SELECTOR.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[SET_SIGNAL_SELECTOR.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+	[[SET_SIGNAL_SELECTOR.fields]]
+		name = 'Signal Type'
+		length = 16
+
+	[[SET_SIGNAL_SELECTOR.fields]]
+		name = 'Signal Index'
+		length = 16
+
+	[[SET_SIGNAL_SELECTOR.fields]]
+		name = 'Signal Output'
+		length = 16
+
+	[[SET_SIGNAL_SELECTOR.fields]]
+		name = 'reserved'
+		length = 16
+
+
+[GET_SIGNAL_SELECTOR_COMMAND]
+	type = 'subprotocol'
+
+	[[GET_SIGNAL_SELECTOR_COMMAND.fields]]
+		name = 'Description Type'
+		length = 16
+
+	[[GET_SIGNAL_SELECTOR_COMMAND.fields]]
+		name = 'Description Index'
+		length = 16
+
+[GET_SIGNAL_SELECTOR_RESPONSE]
+	type = 'subprotocl'
+	fields = '#SET_SIGNAL_SELECTOR.fields'
+
+
+[SET_MIXER]
+	type = 'subprotocol'
+	[[SET_MIXER.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[SET_MIXER.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+[GET_MIXER_COMMAND]
+	type = 'subprotocol'
+
+	[[GET_MIXER_COMMAND.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[GET_MIXER_COMMAND.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+[GET_MIXER_RESPONSE]
+	type = 'subprotocol'
+	fields = '#SET_MIXER.fields'
+
+[SET_MATRIX]
+	type = 'subprotocol'
+
+	[[SET_MATRIX.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[SET_MATRIX.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+	[[SET_MATRIX.fields]]
+		name = 'Matrix Column'
+		length = 16
+
+	[[SET_MATRIX.fields]]
+		name = 'Matrix Row'
+		length = 16
+
+	[[SET_MATRIX.fields]]
+		name = 'Region Width'
+		length = 16
+
+	[[SET_MATRIX.fields]]
+		name = 'Region Height'
+		length = 16
+
+	[[SET_MATRIX.fields]]
+		name = 'rep'
+		length = 1
+
+	[[SET_MATRIX.fields]]
+		name = 'Direction'
+		length = 3
+
+		[[SET_MATRIX.fields.states]]
+			value = 0
+			name = 'HORIZONTAL'
+			description = 'Fill the subregion in the Matrix with the values horizontally'
+	
+		[[SET_MATRIX.fields.states]]
+			value = 0
+			name = 'VERTICAL'
+			description = 'Fill the subregion in the Matrix with the values vertically'
+
+	[[SET_MATRIX.fields]]
+		name = 'Value Count'
+		length = 12
+
+	[[SET_MATRIX.fields]]
+		name = 'Item offset'
+		length = 16
+
+	[[SET_MATRIX.fields]]
+		name = 'Values'
+		length = '^.^.^.header.datalength - 224'
+
+[GET_MATRIX_COMMAND]
+	type = 'subprotocol'
+
+	[[GET_MATRIX_COMMAND.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[GET_MATRIX_COMMAND.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+	[[GET_MATRIX_COMMAND.fields]]
+		name = 'Matrix Column'
+		length = 16
+
+	[[GET_MATRIX_COMMAND.fields]]
+		name = 'Matrix Row'
+		length = 16
+
+	[[GET_MATRIX_COMMAND.fields]]
+		name = 'Region Width'
+		length = 16
+
+	[[GET_MATRIX_COMMAND.fields]]
+		name = 'Region Height'
+		length = 16
+
+	[[GET_MATRIX_COMMAND.fields]]
+		name = 'res'
+		length = 1
+
+	[[GET_MATRIX_COMMAND.fields]]
+		name = 'Direction'
+		length = 3
+
+	[[GET_MATRIX_COMMAND.fields]]
+		name = 'Value Count'
+		length = 12
+
+	[[GET_MATRIX_COMMAND.fields]]
+		name = 'Iter Offset'
+		length = 16
+
+[GET_MATRIX_RESPONSE]
+	type = 'subprotocol'
+	fields = '#GET_MATRIX_COMMAND.fields'
+
+[START_STREAMING]
+	type = 'subprotocol'
+
+	[[START_STREAMING.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[START_STREAMING.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+[STOP_STREAMING]
+	type = 'subprotocol'
+	fields = '#START_STREAMING.fields'
+
+[REGISTER_UNSOLICITED_NOTIFICATION]
+	type = 'subprotocol'
+	fields = []
+
+[DEREGISTER_UNSOLICITED_NOTIFICATION]
+	type = 'subprotocol'
+	fields = []
+
+[IDENTIFY_NOTIFICATION]
+	type = 'subprotocol'
+	fields = [] 
+	# TODO UNSOLITED RESPONSE
+
+[GET_AVB_INFO_COMMAND]
+	type = 'subprotocol'
+
+	[[GET_AVB_INFO_COMMAND.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[GET_AVB_INFO_COMMAND.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+[GET_AVB_INFO_RESPONSE]
+	type = 'subprotocol'
+
+	[[GET_AVB_INFO_RESPONSE.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[GET_AVB_INFO_RESPONSE.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+	[[GET_AVB_INFO_RESPONSE.fields]]
+		name = 'gPTP Grandmaster ID'
+		length = 64
+
+	[[GET_AVB_INFO_RESPONSE.fields]]
+		name = 'Propagation Delay'
+		length = 32
+
+	[[GET_AVB_INFO_RESPONSE.fields]]
+		name = 'gPTP Domain Number'
+		length = 8
+
+	[[GET_AVB_INFO_RESPONSE.fields]]
+		name = 'Flags'
+		length = 8
+
+		[GET_AVB_INFO_RESPONSE.fields.type]
+			mask_type = 'all'
+
+			[[GET_AVB_INFO_RESPONSE.fields.type.fields]]
+				name = 'reserved'
+				length = 5
+
+			[[GET_AVB_INFO_RESPONSE.fields.type.fields]]
+				name = 'SRP_ENABLED'
+				length = 1
+				description = 'Indicates that the interface has the IEEE Std 802.1Q-2011 Clause 35, “Stream Reservation Protocol (SRP)” functionality enabled.'
+
+			[[GET_AVB_INFO_RESPONSE.fields.type.fields]]
+				name = 'GPTP_ENABLED'
+				length = 1
+				description = 'Indicates that the interface has the IEEE Std 802.1AS-2011 functionality enabled.'
+
+			[[GET_AVB_INFO_RESPONSE.fields.type.fields]]
+				name = 'AS_CAPABLE'
+				length = 1
+				description = 'The IEEE Std 802.1AS-2011 variable asCapable is set on this interface.'
+
+
+	[[GET_AVB_INFO_RESPONSE.fields]]
+		name = 'MSRP Mappings Count'
+		tag = 'msrpcount'
+		length = 16
+
+	[[GET_AVB_INFO_RESPONSE.fields]]
+		name = 'MSRP Mapping'
+		loop = '.msrpcount'
+		
+		[GET_AVB_INFO_RESPONSE.fields.type]
+			type = 'subprotocol'
+			name = 'MSRP Mapping'
+
+			[[GET_AVB_INFO_RESPONSE.fields.type.fields]]
+				name = 'traffic_class'
+				length = 8
+
+			[[GET_AVB_INFO_RESPONSE.fields.type.fields]]
+				name = 'Priority'
+				length = 8
+
+			[[GET_AVB_INFO_RESPONSE.fields.type.fields]]
+				name = 'Vlan_id'
+				length = 16
+
+
+[GET_AS_PATH_COMMAND]
+	type = 'subprotocol'
+
+	[[GET_AS_PATH_COMMAND.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+	[[GET_AS_PATH_COMMAND.fields]]
+		name = 'reserved'
+		length = 16
+
+[GET_AS_PATH_RESPONSE]
+	tpye = 'subprotocol'
+
+	[[GET_AS_PATH_RESPONSE.fields]]
+		name = 'descriptor Index'
+		length = 16
+
+	[[GET_AS_PATH_RESPONSE.fields]]
+		name = 'count'
+		length = 16
+
+	[[GET_AS_PATH_RESPONSE.fields]]
+		loop = '.count'
+		type = '#ClockIdentity'
+
+
+[GET_COUNTERS_COMMAND]
+	type = 'subprotocol'
+
+	[[GET_COUNTERS_COMMAND.fields]]
+		name = 'Descriptor Type'
+		lenth = 16
+
+	[[GET_COUNTERS_COMMAND.fields]]
+		name = 'Descriptor Index'
+		lenth = 16
+
+
+[GET_COUNTERS_RESPONSE]
+	type = 'subprotocol'
+	
+	[[GET_COUNTERS_RESPONSE.fields]]
+		name = 'Descriptor Type'
+		tag = 'descriptortype'
+		lenth = 16
+
+	[[GET_COUNTERS_RESPONSE.fields]]
+		name = 'Descriptor Index'
+		lenth = 16
+
+	[[GET_COUNTERS_RESPONSE.fields]]
+		name = 'Counters Valid'
+		lenth = 32
+
+		[GET_COUNTERS_RESPONSE.fields.type]
+			type = 'switch'
+
+			[[GET_COUNTERS_RESPONSE.fields.type.fields]]
+				enable = '^.descriptortype == #DescriptorTypes.states.$ENTITY.value'
+
+				[GET_COUNTERS_RESPONSE.fields.type.fields.type]
+					mask_type = 'all'
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_1'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_2'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_3'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_4'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_5'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_6'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_7'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_8'
+						length = 1
+					
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'reserved'
+						length = 24
+
+			[[GET_COUNTERS_RESPONSE.fields.type.fields]]
+				enable = '^.descriptortype == #DescriptorTypes.states.$AVB_INTERFACE.value'
+				
+				[GET_COUNTERS_RESPONSE.fields.type.fields.type]
+					mask_type = 'all'
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_1'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_2'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_3'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_4'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_5'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_6'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_7'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_8'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'reserved'
+						length = 18
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'GPTP_GM_CHANGED'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'RX_CRC_ERROR'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'FRAMES_RX'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'FRAMES_TX'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'LINK_DOWN'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'LINK_UP'
+						length = 1
+
+			[[GET_COUNTERS_RESPONSE.fields.type.fields]]
+				enable = '^.descriptortype == #DescriptorTypes.states.$CLOCK_DOMAIN.value'
+				
+				[GET_COUNTERS_RESPONSE.fields.type.fields.type]
+					mask_type = 'all'
+
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_1'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_2'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_3'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_4'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_5'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_6'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_7'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_8'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'reserved'
+						length = 22
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'UNLOCKED'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'LOCKED'
+						length = 1
+
+			[[GET_COUNTERS_RESPONSE.fields.type.fields]]
+				enable = '^.descriptortype == #DescriptorTypes.states.$STREAM_INPUT.value'
+				
+				[GET_COUNTERS_RESPONSE.fields.type.fields.type]
+					mask_type = 'all'
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_1'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_2'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_3'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_4'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_5'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_6'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_7'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'ENTITY_SPECIFIC_8'
+						length = 1
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'reserved'
+						length = 11
+
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'FRAMES_TX'
+						length = 1
+						
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'FRAMES_RX'
+						length = 1
+						
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'EARLY_TIMESTAMP'
+						length = 1
+						
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'LATE_TIMESTAMP'
+						length = 1
+						
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'UNSUPPORTED_FORMAT'
+						length = 1
+						
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'TIMESTAMP_NOT_VALID'
+						length = 1
+						
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'TIMESTAMP_VALID'
+						length = 1
+						
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'TIMESTAMP_UNCERTAIN'
+						length = 1
+						
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'MEDIA_RESET'
+						length = 1
+						
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'SEQ_NUM_MISMATCH'
+						length = 1
+						
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'STREAM_RESET'
+						length = 1
+						
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'MEDIA_UNLOCKED'
+						length = 1
+						
+					[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+						name = 'MEDIA_LOCKED'
+						length = 1
+
+		[[GET_COUNTERS_RESPONSE.fields]]
+			name = 'Counters Block'
+
+			[GET_COUNTERS_RESPONSE.fields.type]
+				type = 'switch'
+
+				[[GET_COUNTERS_RESPONSE.fields.type.fields]]
+					enable = '^.descriptortype == #DescriptorTypes.states.$ENTITY.value'
+
+					[GET_COUNTERS_RESPONSE.fields.type.fields.type]
+						name = 'Entity Descriptor'
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'reserved'
+							loop = 24
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 8'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 7'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 6'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 5'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 4'
+							length = 32
+						
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 3'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 2'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 1'
+							length = 32
+
+
+				[[GET_COUNTERS_RESPONSE.fields.type.fields]]
+					enable = '^.descriptortype == #DescriptorTypes.states.$AVB_INTERFACE.value'
+
+					[GET_COUNTERS_RESPONSE.fields.type.fields.type]
+						name = 'AVB Interface Descriptor'
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Link Up'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Link Down'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Frames Tx'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Frames Rx'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Rx CRC Error'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'gPTP GM Changed'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'reserved'
+							loop = 18
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 8'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 7'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 6'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 5'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 4'
+							length = 32
+						
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 3'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 2'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 1'
+							length = 32
+
+				[[GET_COUNTERS_RESPONSE.fields.type.fields]]
+					enable = '^.descriptortype == #DescriptorTypes.states.$CLOCK_DOMAIN.value'
+
+					[GET_COUNTERS_RESPONSE.fields.type.fields.type]
+						name = 'Clock Dommain Descriptor'
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'LOCKED'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'UNLOCKED'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'reserved'
+							loop = 22
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 8'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 7'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 6'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 5'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 4'
+							length = 32
+						
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 3'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 2'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 1'
+							length = 32
+
+				[[GET_COUNTERS_RESPONSE.fields.type.fields]]
+					enable = '^.descriptortype == #DescriptorTypes.states.$STREAM_INPUT.value'
+					
+					[GET_COUNTERS_RESPONSE.fields.type.fields.type]
+						mask_type = 'all'
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'MEDIA_LOCKED'
+							description = 'ncrements on a Stream media clock locking.'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'MEDIA_UNLOCKED'
+							description = 'ncrements on a Stream media clock unlocking.'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'STREAM_RESET'
+							description = 'ncrements whenever the Stream playback is reset.'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'SEQ_NUM_MISMATCH'
+							description = 'ncrements when a Stream data AVTPDU is received with a nonsequential sequence_num field.'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'MEDIA_RESET'
+							description = 'ncrements on a toggle of the mr bit in the Stream data AVTPDU.'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'TIMESTAMP_UNCERTAIN'
+							description = 'ncrements on a toggle of the tu bit in the Stream data AVTPDU.'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'TIMESTAMP_VALID'
+							description = 'ncrements on receipt of a Stream data AVTPDU with the tv bit set.'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'TIMESTAMP_NOT_VALID'
+							description = 'ncrements on receipt of a Stream data AVTPDU with tv bit cleared.'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'UNSUPPORTED_FORMAT'
+							description = 'ncrements on receipt of a Stream data AVTPDU that contains an unsupported media type.'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'LATE_TIMESTAMP'
+							description = 'ncrements on receipt of a Stream data AVTPDU with an avtp_timestamp field that is in the past.'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'EARLY_TIMESTAMP'
+							description = 'ncrements on receipt of a Stream data AVTPDU with an avtp_timestamp field that is too far in the future to process.'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'FRAMES_RX'
+							description = 'ncrements on each Stream data AVTPDU received.'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'FRAMES_TX'
+							description = 'ncrements on each Stream data AVTPDU transmitted.'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'reserved'
+							loop = 11
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 8'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 7'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 6'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 5'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 4'
+							length = 32
+						
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 3'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 2'
+							length = 32
+
+						[[GET_COUNTERS_RESPONSE.fields.type.fields.type.fields]]
+							name = 'Entity Specific 1'
+							length = 32
+
+[REBOOT]
+	type = 'subprotocol'
+
+	[[REBOOT.fields]]
+		name = 'Descriptor Type'
+		length = 16
+	
+	[[REBOOT.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+
+[GET_AUDIO_MAP_COMMAND]
+	type = 'subprotocol'
+
+	[[GET_AUDIO_MAP_COMMAND.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[GET_AUDIO_MAP_COMMAND.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+	[[GET_AUDIO_MAP_COMMAND.fields]]
+		name = 'Map Index'
+		length = 16
+
+	[[GET_AUDIO_MAP_COMMAND.fields]]
+		name = 'reserved'
+		length = 16
+
+[GET_AUDIO_MAP_RESPONSE]
+	type = 'subprotocol'
+
+	[[GET_AUDIO_MAP_RESPONSE.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[GET_AUDIO_MAP_RESPONSE.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+	[[GET_AUDIO_MAP_RESPONSE.fields]]
+		name = 'Map Index'
+		length = 16
+
+	[[GET_AUDIO_MAP_RESPONSE.fields]]
+		name = 'Number Of Maps'
+		length = 16	
+
+	[[GET_AUDIO_MAP_RESPONSE.fields]]
+		name = 'Number Of Mappings'
+		tag = 'nummappings'
+		length = 16
+
+	[[GET_AUDIO_MAP_RESPONSE.fields]]
+		name = 'reserved'
+		length = 16
+
+	[[GET_AUDIO_MAP_RESPONSE.fields]]
+		name = 'mappings'
+		loop = '.nummappings'
+
+		[GET_AUDIO_MAP_RESPONSE.fields.type]
+			type = 'subprotocol'
+
+			[[GET_AUDIO_MAP_RESPONSE.fields.type.fields]]
+				name = 'Mapping Stream Index'
+				length = 16
+
+			[[GET_AUDIO_MAP_RESPONSE.fields.type.fields]]
+				name = 'Mapping Stream Channel'
+				length = 16
+
+			[[GET_AUDIO_MAP_RESPONSE.fields.type.fields]]
+				name = 'Mapping Cluster Offset'
+				length = 16
+
+			[[GET_AUDIO_MAP_RESPONSE.fields.type.fields]]
+				name = 'Mapping Cluster Channel'
+				length = 16
+
+[ADD_AUDIO_MAPPINGS]
+	type = 'subprotocol'
+
+	[[ADD_AUDIO_MAPPINGS.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[ADD_AUDIO_MAPPINGS.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+	[[ADD_AUDIO_MAPPINGS.fields]]
+		name = 'Number Of mappings'
+		tag = 'nummappings'
+		length = 16
+
+	[[ADD_AUDIO_MAPPINGS.fields]]
+		name = 'reserved'
+		length = 16
+
+	[[ADD_AUDIO_MAPPINGS.fields]]
+		name = 'mappings'
+		loop = '.nummappings'
+		type = '#GET_AUDIO_MAP_RESPONSE.$mappings.type'
+
+[REMOVE_AUDIO_MAPPINGS]
+	type = 'subprotocol'
+	fields = '#ADD_AUDIO_MAPPINGS.fields'
+
+[GET_VIDEO_MAP_COMMAND]
+	type = 'subprotocol'
+	fields = '#GET_AUDIO_MAP_COMMAND.fields'
+
+[GET_VIDEO_MAP_RESPONSE]
+	type = 'subprotocol'
+	fields = '#GET_AUDIO_MAP_RESPONSE.fields'
+	# TODO use right mapping
+
+
+[ADD_VIDEO_MAPPINGS]
+	type = 'subprotocol'
+	fields = '#ADD_AUDIO_MAPPINGS.fields'
+
+[REMOVE_VIDEO_MAPPINGS]
+	type = 'subprotocol'
+	fields = '#ADD_AUDIO_MAPPINGS.fields'
+
+[GET_SENSOR_MAP_COMMAND]
+	type = 'subprotocol'
+	fields = '#GET_AUDIO_MAP_COMMAND.fields'
+
+[GET_SENSOR_MAP_RESPONSE]
+	type = 'subprotocol'
+	fields = '#GET_AUDIO_MAP_RESPONSE.fields'
+
+[ADD_SENSOR_MAPPINGS]
+	type = 'subprotocol'
+	fields = '#ADD_AUDIO_MAPPINGS.fields'
+	# TODO use right mapping
+
+[REMOVE_SENSOR_MAPPINGS]
+	type = 'subprotocol'
+	fields = '#ADD_AUDIO_MAPPINGS.fields'
+	# TODO use right mapping
+
+[START_OPERATION]
+	type = 'subprotocol'
+
+	[[START_OPERATION.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[START_OPERATION.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+	[[START_OPERATION.fields]]
+		name = 'Operation ID'
+		length = 16
+
+	[[START_OPERATION.fields]]
+		name = 'Operation Type'
+		length = 16
+
+	# TODO values
+
+[ABORT_OPERATION]
+	type = 'subprotocol'
+
+	[[ABORT_OPERATION.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[ABORT_OPERATION.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+	[[ABORT_OPERATION.fields]]
+		name = 'Operation ID'
+		length = 16
+
+	[[ABORT_OPERATION.fields]]
+		name = 'reserved'
+		length = 16
+
+
+[OPERATION_STATUS]
+	type = 'subprotocol'
+
+	[[OPERATION_STATUS.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[OPERATION_STATUS.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+	[[OPERATION_STATUS.fields]]
+		name = 'Operation ID'
+		length = 16
+
+	[[OPERATION_STATUS.fields]]
+		name = 'Percent Complete'
+		length = 16
+
+
+[AUTH_ADD_KEY_COMMAND]
+	type = 'subprotocol'
+
+	[[AUTH_ADD_KEY_COMMAND.fields]]
+		name = 'Key EUI'
+		length = 64
+
+	[[AUTH_ADD_KEY_COMMAND.fields]]
+		name = 'Key Type'
+		length = 4
+
+	[[AUTH_ADD_KEY_COMMAND.fields]]
+		name = 'Key Length'
+		tag = 'keylength'
+		length = 12
+
+	[[AUTH_ADD_KEY_COMMAND.fields]]
+		name = 'reserved'
+		length = 16
+
+	[[AUTH_ADD_KEY_COMMAND.fields]]
+		name = 'Key'
+		length = '.keylength * 8'
+
+[AUTH_ADD_KEY_RESPONSE]
+	type = 'subprotocol'
+
+	[[AUTH_ADD_KEY_RESPONSE.fields]]
+		name = 'Key EUI'
+		length = 64
+
+
+[AUTH_DELETE_KEY]
+	type = 'subprotocol'
+	fields = '#AUTH_ADD_KEY_RESPONSE.fields'
+
+[AUTH_GET_KEY_LIST_COMMAND]
+	type = 'subprotocol'
+
+	[[AUTH_GET_KEY_LIST_COMMAND.fields]]
+		name = 'Keychain ID'
+		length = 16
+
+	[[AUTH_GET_KEY_LIST_COMMAND.fields]]
+		name = 'reserved'
+		length = 16
+
+
+[AUTH_GET_KEY_LIST_RESPONSE]
+	type = 'subprotocol'
+
+	[[AUTH_GET_KEY_LIST_RESPONSE.fields]]
+		name = 'Keychain ID'
+		length = 16
+
+	[[AUTH_GET_KEY_LIST_RESPONSE.fields]]
+		name = 'Number Of Keys'
+		length = 16
+
+[AUTH_GET_KEY_COMMAND]
+	type = 'subprotocol'
+	fields = '#AUTH_ADD_KEY_RESPONSE.fields'
+
+[AUTH_GET_KEY_RESPONSE]
+	type = 'subprotocol'
+	fields = '#AUTH_ADD_KEY_COMMAND.fields'
+
+[AUTH_ADD_KEY_TO_CHAIN]
+	type = 'subprotocol'
+
+	[[AUTH_ADD_KEY_TO_CHAIN.fields]]
+		name = 'Keychain ID'
+		length = 16
+
+	[[AUTH_ADD_KEY_TO_CHAIN.fields]]
+		name = 'reserved'
+		length = 16
+
+	[[AUTH_ADD_KEY_TO_CHAIN.fields]]
+		name = 'Key EUI'
+		length = 64
+
+
+[AUTH_DELETE_KEY_FROM_CHAIN]
+	type = 'subprotocol'
+	fields = '#AUTH_ADD_KEY_TO_CHAIN.fields'
+
+[AUTH_GET_KEYCHAIN_LIST_COMMAND]
+	type = 'subprotocol'
+
+	[[AUTH_GET_KEYCHAIN_LIST_COMMAND.fields]]
+		name = 'KeyChain ID'
+		length = 16
+
+	[[AUTH_GET_KEYCHAIN_LIST_COMMAND.fields]]
+		name = 'List Index'
+		length = 16
+
+[AUTH_GET_KEYCHAIN_LIST_RESPONSE]
+	type = 'subprotocol'
+
+	[[AUTH_GET_KEYCHAIN_LIST_RESPONSE.fields]]
+		name = 'KeyChain ID'
+		length = 16
+
+	[[AUTH_GET_KEYCHAIN_LIST_RESPONSE.fields]]
+		name = 'List Index'
+		length = 16
+
+	[[AUTH_GET_KEYCHAIN_LIST_RESPONSE.fields]]
+		name = 'Number Of Lists'
+		length = 16
+
+	[[AUTH_GET_KEYCHAIN_LIST_RESPONSE.fields]]
+		name = 'Number Of Keys'
+		tag = 'numofkeys'
+		length = 16
+
+	[[AUTH_GET_KEYCHAIN_LIST_RESPONSE.fields]]
+		name = 'Keys'
+		length = 64
+		loop = '.numofkeys'
+
+
+[AUTH_GET_IDENTITY_COMMAND]
+	type = 'subprotocol'
+	fields = []
+
+[AUTH_GET_IDENTITY_RESPONSE]
+	type = 'subprotocol'
+	
+	[[AUTH_GET_IDENTITY_RESPONSE.fields]]
+		name = 'Key ID'
+		length = 64
+
+	[[AUTH_GET_IDENTITY_RESPONSE.fields]]
+		name = 'Ecdsa Signature C'
+		length = 256
+
+	[[AUTH_GET_IDENTITY_RESPONSE.fields]]
+		name = 'Ecdsa Signature D'
+		length = 256
+
+[AUTH_ADD_TOKEN_COMMAND]
+	type = 'subprotocol'
+
+	[[AUTH_ADD_TOKEN_COMMAND.fields]]
+		name = 'Token Length'
+		tag = 'tockenlength'
+		length = 16
+	
+	[[AUTH_ADD_TOKEN_COMMAND.fields]]
+		name = 'reserved'
+		length = 16
+
+	[[AUTH_ADD_TOKEN_COMMAND.fields]]
+		name = 'Authentication Token'
+		length = '.tokenlength * 8'
+
+[AUTH_ADD_TOKEN_RESPONSE]
+	type = 'subprotocol'
+	fields = []
+
+[AUTH_DELETE_TOKEN]
+	type = 'subprotocol'
+	fields = []
+
+[AUTHENTICATE_COMMAND]
+	type = 'subprotocol'
+
+	[[AUTHENTICATE_COMMAND.fields]]
+		name = 'Descriptor Type'
+		length = 16
+	
+	[[AUTHENTICATE_COMMAND.fiedls]]
+		name = 'Descriptor index'
+		length = 16
+
+	[[AUTHENTICATE_COMMAND.fields]]
+		name = 'Token Length'
+		tag = 'tokenlength'
+		length = 16
+
+	[[AUTHENTICATE_COMMAND.fields]]
+		name = 'reserved'
+		length = 16
+
+	[[AUTHENTICATE_COMMAND.fields]]
+		name = 'Authenticaion Tocken'
+		lenth = '.tokenlength * 8'
+
+[AUTHENTICATE_RESPONSE]
+	type = 'subprotocol'
+
+	[[AUTHENTICATE_RESPONSE.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[AUTHENTICATE_RESPONSE.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+[DEAUTHENTICATE]
+	type = 'subprotocol'
+
+	[[AUTHENTICATE_RESPONSE.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[AUTHENTICATE_RESPONSE.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+[ENABLE_TRANSPORT_SECURITY]
+	type = 'subprotocol'
+
+	[[ENABLE_TRANSPORT_SECURITY.fields]]
+		name = 'Key EUI'
+		length = 64
+
+[DISABLE_TRANSPORT_SECURITY]
+	type = 'subprotocol'
+	fields = []
+
+[ENABLE_STREAM_ENCRYPTION]
+	type = 'subprotocol'
+
+	[[ENABLE_STREAM_ENCRYPTION.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[ENABLE_STREAM_ENCRYPTION.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+	[[ENABLE_STREAM_ENCRYPTION.fields]]
+		name = 'Key ID'
+		length = 64
+
+[DISABLE_STREAM_ENCRYPTION]
+	type = 'subprotocol'
+
+	[[DISABLE_STREAM_ENCRYPTION.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[DISABLE_STREAM_ENCRYPTION.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+[SET_MEMORY_OBJECT_LENGTH]
+	type = 'subprotocol'
+
+	[[SET_MEMORY_OBJECT_LENGTH.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+	[[SET_MEMORY_OBJECT_LENGTH.fields]]
+		name = 'Configuration Index'
+		length = 16
+
+	[[SET_MEMORY_OBJECT_LENGTH.fields]]
+		name = 'Length'
+		length = 64
+
+[GET_MEMORY_OBJECT_LENGTH_COMMAND]
+	type = 'subprotocol'
+
+	[[GET_MEMORY_OBJECT_LENGTH_COMMAND.fields]]
+		name = 'Descriptor Index'
+		length = 16
+	
+	[[GET_MEMORY_OBJECT_LENGTH_COMMAND.fields]]
+		name = 'Configureation Index'
+		length = 16
+
+
+[GET_MEMORY_OBJECT_LENGTH_RESPONSE]
+	type = 'subprotocol'
+	fields = '#SET_MEMORY_OBJECT_LENGTH.fields'
+
+
+
+[SET_STREAM_BACKUP]
+	type = 'subprotocol'
+
+	[[SET_STREAM_BACKUP.fields]]
+		name = 'Descriptor Type'
+		length = 16
+
+	[[SET_STREAM_BACKUP.fields]]
+		name = 'Descriptor Index'
+		length = 16
+
+	[[SET_STREAM_BACKUP.fields]]
+		name = 'Backup Talker Entitly ID 0'
+		length = 64
+
+	[[SET_STREAM_BACKUP.fields]]
+		name = 'Backup Talker Unique ID 0'
+		length = 16
+
+	[[SET_STREAM_BACKUP.fields]]
+		name = 'reserved0'
+		length = 16
+
+	[[SET_STREAM_BACKUP.fields]]
+		name = 'Backup Talker Entitly ID 1'
+		length = 64
+
+	[[SET_STREAM_BACKUP.fields]]
+		name = 'Backup Talker Unique ID 1'
+		length = 16
+
+	[[SET_STREAM_BACKUP.fields]]
+		name = 'reserved1'
+		length = 16
+
+	[[SET_STREAM_BACKUP.fields]]
+		name = 'Backup Talker Entitly ID 2'
+		length = 64
+
+	[[SET_STREAM_BACKUP.fields]]
+		name = 'Backup Talker Unique ID 2'
+		length = 16
+
+	[[SET_STREAM_BACKUP.fields]]
+		name = 'reserved2'
+		length = 16
+
+	[[SET_STREAM_BACKUP.fields]]
+		name = 'Backup Talker Entitly ID'
+		length = 64
+
+	[[SET_STREAM_BACKUP.fields]]
+		name = 'Backup Talker Unique ID'
+		length = 16
+
+	[[SET_STREAM_BACKUP.fields]]
+		name = 'reserved3'
+		length = 16
+
+
+[GET_STREAM_BACKUP_COMMAND]
+	type = 'subprotocol'
+	fields = '#GET_STREAM_FORMAT_COMMAND.fields'
+
+[GET_STREAM_BACKUP_RESPONSE]
+	type = 'subprotocol'
+	fields = '#SET_STREAM_BACKUP.fields'
+
+#reserved
+#EXPANSION

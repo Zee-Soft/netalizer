@@ -1,0 +1,160 @@
+
+[IEEE1722IEC61883_IIDC_SUBTYPE]
+	type = 'structure'
+
+	[[IEEE1722IEC61883_IIDC_SUBTYPE.fields]]
+		name = 'sf'
+		length = 1
+
+	[[IEEE1722IEC61883_IIDC_SUBTYPE.fields]]
+		name = 'payload'
+		length = 55
+
+		[IEEE1722IEC61883_IIDC_SUBTYPE.fields.type]
+			type = 'switch'
+
+			[[IEEE1722IEC61883_IIDC_SUBTYPE.fields.type.fields]]
+				name = 'IIDC Stream Format'
+				enable = '^.sf == 0'
+
+				[IEEE1722IEC61883_IIDC_SUBTYPE.fields.type.fields.type]
+					type = 'structure'
+
+					[[IEEE1722IEC61883_IIDC_SUBTYPE.fields.type.fields.type.fields]]
+						name = 'reserved'
+						length = 31
+
+					[[IEEE1722IEC61883_IIDC_SUBTYPE.fields.type.fields.type.fields]]
+						name = 'IIDC Format'
+						length = 8
+
+					[[IEEE1722IEC61883_IIDC_SUBTYPE.fields.type.fields.type.fields]]
+						name = 'IIDC Mode'
+						length = 8
+
+					[[IEEE1722IEC61883_IIDC_SUBTYPE.fields.type.fields.type.fields]]
+						name = 'IIDC rate'
+						length = 8
+
+
+			[[IEEE1722IEC61883_IIDC_SUBTYPE.fields.type.fields]]
+				name = 'IEC Stream Format'
+				enable = '^.sf == 1'
+
+				[IEEE1722IEC61883_IIDC_SUBTYPE.fields.type.fields.type]
+					type = 'structure'
+
+					[[IEEE1722IEC61883_IIDC_SUBTYPE.fields.type.fields.type.fields]]
+						name = 'fmt'
+						length = 6
+
+					[[IEEE1722IEC61883_IIDC_SUBTYPE.fields.type.fields.type.fields]]
+						name = 'payload'
+						length = 49
+
+						[IEEE1722IEC61883_IIDC_SUBTYPE.fields.type.fields.type.fields.type]
+							type = 'switch'
+
+							[[IEEE1722IEC61883_IIDC_SUBTYPE.fields.type.fields.type.fields.type.fields]]
+								enable = '^.fmt == 0x20'
+								name = 'reserved'
+								length = 49
+								#IEC61883-4
+
+							[[IEEE1722IEC61883_IIDC_SUBTYPE.fields.type.fields.type.fields.type.fields]]
+								enable = '^.fmt == 0x10'
+								type = 'IEEE1722IEC61883_6'
+							
+							[[IEEE1722IEC61883_IIDC_SUBTYPE.fields.type.fields.type.fields.type.fields]]
+								enable = '^.fmt == 0x01'
+								type = 'IEEE1722IEC61883_8'
+
+
+[IEEE1722IEC61883_6]
+	type = 'structure'
+
+	[[IEEE1722IEC61883_6.fields]]
+		name = 'r'
+		length = 1
+
+	[[IEEE1722IEC61883_6.fields]]
+		name = 'FDF_evt'
+		length = 5
+
+	[[IEEE1722IEC61883_6.fields]]
+		name = 'FDF_sfc'
+		length = 3
+
+	[[IEEE1722IEC61883_6.fields]]
+		name = 'DBS'
+		length = 8
+
+	[[IEEE1722IEC61883_6.fields]]
+		name = 'b'
+		length = 1
+
+	[[IEEE1722IEC61883_6.fields]]
+		name = 'nb'
+		length = 1
+
+	[[IEEE1722IEC61883_6.fields]]
+		name = 'reserved'
+		length = 30
+		enable = '''
+			.FDF_evt == 6 ||
+			.FDF_evt == 4
+		'''
+
+	[[IEEE1722IEC61883_6.fields]]
+		name = 'reserved'
+		length = 6
+		enable = '''
+			.FDF_evt == 0
+		'''
+
+	[[IEEE1722IEC61883_6.fields]]
+		name = 'label IEC 60958 Cnt'
+		length = 8
+		enable = '''
+			.FDF_evt == 0
+		'''
+
+	[[IEEE1722IEC61883_6.fields]]
+		name = 'label MBLA Cnt'
+		length = 8
+		enable = '''
+			.FDF_evt == 0
+		'''
+
+	[[IEEE1722IEC61883_6.fields]]
+		name = 'label Midi Cnt'
+		length = 4
+		enable = '''
+			.FDF_evt == 0
+		'''
+
+	[[IEEE1722IEC61883_6.fields]]
+		name = 'label Smptecnt'
+		length = 4
+		enable = '''
+			.FDF_evt == 0
+		'''
+
+[IEEE1722IEC61883_8]
+	type = 'structure'
+
+	[[IEEE1722IEC61883_8.fields]]
+		name = 'reserved'
+		length = 25
+
+	[[IEEE1722IEC61883_8.fields]]
+		name = 'Video Mode'
+		length = 8
+
+	[[IEEE1722IEC61883_8.fields]]
+		name = 'Compress Mode'
+		length = 8
+	
+	[[IEEE1722IEC61883_8.fields]]
+		name = 'Color Space'
+		length = 8

@@ -1,0 +1,41 @@
+
+
+[JPEG2000Format]
+	type = 'structure'
+	required = ['length']
+
+	[[JPEG2000Format.fields]]
+		name = 'tp'
+		length = 2
+
+	[[JPEG2000Format.fields]]
+		name = 'MHF'
+		length = 2
+
+	[[JPEG2000Format.fields]]
+		name = 'mh_id'
+		length = 3
+
+	[[JPEG2000Format.fields]]
+		name = 'T'
+		length = 1
+
+	[[JPEG2000Format.fields]]
+		name = 'Priority'
+		length = 8
+
+	[[JPEG2000Format.fields]]
+		name = 'Tile number'
+		length = 16
+
+	[[JPEG2000Format.fields]]
+		name = 'reserved'
+		length = 8
+
+	[[JPEG2000Format.fields]]
+		name = 'Fragment Offset'
+		length = 24
+
+	[[JPEG2000Format.fields]]
+		name = 'Payload'
+		length = '#JPEG2000Format.length - 64'

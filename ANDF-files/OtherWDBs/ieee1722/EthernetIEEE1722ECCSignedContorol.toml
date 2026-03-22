@@ -1,0 +1,56 @@
+[setup]
+	version = '1.0.0'
+	main = 'ECCSigned'
+	network = 'Ethernet'
+	include = ['EthernetIEEE1722.toml']
+
+
+[ECCSigned]
+	long_name = 'ECC Signed'
+	name = 'ESCF'
+	bitmask_shift = 4
+	type = 'subprotocol'
+
+
+	[[ECCSigned.hooks]]
+		name = 'IEEE1722.subtype'
+		value = '#IEEE1722.$subtype.$ESCF.value'
+
+
+	[[ECCSigned.fields]]
+		name = 'sig'
+		length = 4
+
+
+	[[ECCSigned.fields]]
+		name = 'reserved'
+		length = 5
+
+	[[ECCSigned.fields]]
+		name = 'Encapsulated Length'
+		tag = 'length'
+		length = 11
+
+	[[ECCSigned.fields]]
+		name = 'Key ID'
+		length = 64
+
+	[[ECCSigned.fields]]
+		name = 'Signing Timestamp'
+		length = 64
+
+	[[ECCSigned.fields]]
+		name = 'ECDSA Signature C'
+		length = 256
+
+	[[ECCSigned.fields]]
+		name = 'ECDSA Signature D'
+		length = 256
+
+	[[ECCSigned.fields]]
+		name = 'ECDSA Signature C'
+		length = 256
+
+	[[ECCSigned.fields]]
+		name = 'payload'
+		length = '.length * 8'

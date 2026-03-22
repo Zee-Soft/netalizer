@@ -58,7 +58,7 @@
 			"program": "${workspaceFolder}/target/debug/raw_socket",
 			"preLaunchTask": "rust: cargo build raw_socker",
 			"env": {
-				"NETALIZER_FILE_ARCHIVE_LOCATION": "${workspaceFolder}/ANDF-files"
+				"NETALIZER_FILE_ARCHIVE_LOCATION": "${workspaceFolder\\ANDF-files"
 			},
 			"args": [],
 			"sourceMap": {},

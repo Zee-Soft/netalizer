@@ -1,0 +1,37 @@
+[setup]
+	version = '1.0.0'
+	main = 'AESEncrypted'
+	network = 'Ethernet'
+	include = ['EthernetIEEE1722.toml']
+
+
+[AESEncrypted]
+	long_name = 'AES Encrypted'
+	name = 'AESE'
+	bitmask_shift = 4
+	type = 'subprotocol'
+
+
+	[[AESEncrypted.hooks]]
+		name = 'IEEE1722.subtype'
+		value = '#IEEE1722.$subtype.$AEF_CONTINUOUS.value'
+
+	[[AESEncrypted.hooks]]
+		name = 'IEEE1722.subtype'
+		value = '#IEEE1722.$subtype.$AEF_DISCRETE.value'
+
+	[[AESEncrypted.fields]]
+		name = 'enc'
+		length = 4
+
+	[[AESEncrypted.fields]]
+		name = 'blocks'
+		length = 8
+
+	[[AESEncrypted.fields]]
+		name = 'Key ID'
+		length = 64
+
+	[[AESEncrypted.fields]]
+		name = 'payload'
+		length = '.blocks * 128'

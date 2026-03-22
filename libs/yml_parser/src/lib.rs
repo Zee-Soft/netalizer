@@ -25,7 +25,9 @@ mod tests {
   fn it_works() -> Result<(), Box<dyn std::error::Error>> {
     let path = env::current_dir()
       .unwrap()
-      .join("files")
+      .join("..")
+      .join("..")
+      .join("ANDF-files")
       .join("ethernet")
       .join("ethernet.yml");
     println!("reading file: {:#?}", path);

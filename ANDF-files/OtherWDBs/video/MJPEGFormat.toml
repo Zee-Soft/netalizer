@@ -1,0 +1,34 @@
+# requires you pass in size as the first parameter
+
+[MJPEGFormat]
+# RFC 2435 Spec for JPG
+	type = 'subprotocol'
+	required = ['length']
+
+	[[MJPEGFormat.fields]]
+		name = 'Type Specific'
+		length = 8
+
+	[[MJPEGFormat.fields]]
+		name = 'Fragment Offset'
+		length = 24
+
+	[[MJPEGFormat.fields]]
+		name = 'Type'
+		length = 8
+
+	[[MJPEGFormat.fields]]
+		name = 'Q'
+		length = 8
+
+	[[MJPEGFormat.fields]]
+		name = 'Width'
+		length = 8
+
+	[[MJPEGFormat.fields]]
+		name = 'Height'
+		length = 8
+
+	[[MJPEGFormat.fields]]
+		name = 'JPEG'
+		length = '#MJPEGFormat.length - 64'

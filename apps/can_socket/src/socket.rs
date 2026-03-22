@@ -7,6 +7,8 @@ use tokio::task::JoinHandle;
 use tokio::net::TcpStream;
 use tokio::sync::broadcast::Receiver;
 
+use anyhow::{Error, Result};
+
 pub async fn handle_connection(mut rx: Receiver<Vec<u8>>, raw_stream: TcpStream, addr: SocketAddr) {
   println!("Incoming TCP connection from: {}", addr);
 
@@ -27,21 +29,20 @@ pub async fn handle_connection(mut rx: Receiver<Vec<u8>>, raw_stream: TcpStream,
     future::ok(())
   });
 
-  let receive_from_others: JoinHandle<Result<(), tungstenite::Error>> = tokio::spawn(async move {
+  let receive_from_others: JoinHandle<Result<()>> = tokio::spawn(async move {
     loop {
       match rx.recv().await {
-        Ok(data) => {
-          outgoing
-            .send(tungstenite::Message::Text(
-              data.iter().fold(String::from("{ data: \""), |acc, x| {
-                acc + x.to_string().as_str()
-              }) + "\" }",
-            ))
-            .await?
-        }
+        Ok(data) => outgoing
+          .send(tokio_tungstenite::tungstenite::Message::Text(
+            data.iter().fold(String::from("{ data: \""), |acc, x| {
+              acc + x.to_string().as_str()
+            }) + "\" }",
+          ))
+          .await
+          .map_err(|e| Error::from(e))?,
         Err(e) => {
           println!("Error receiving data: {:?}", e);
-          return Err(tungstenite::Error::ConnectionClosed);
+          return Err(Error::from(tungstenite::Error::ConnectionClosed));
         }
       }
     }

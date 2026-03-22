@@ -1,0 +1,61 @@
+[setup]
+	version = '1.0.0'
+	main = 'VendorSpecific'
+	network = 'Ethernet'
+	include = ['EthernetIEEE1722.toml']
+
+
+[VendorSpecific]
+	long_name = 'Vendor Specific'
+	name = 'VSFormat'
+	bitmask_shift = 4
+	type = 'subprotocol'
+
+
+	[[VendorSpecific.hooks]]
+		name = 'IEEE1722.subtype'
+		value = '#IEEE1722.$subtype.$VSF_STREAM.value'
+
+	[[VendorSpecific.fields]]
+		name = 'Header'
+		tag = 'header'
+		type = '#IEEE1722_CommonStreamHeader'
+
+
+	[[VendorSpecific.fields]]
+		name = 'Payload'
+		length  = '.header.payloadlength * 8'
+
+
+[IEEE1722_FSD]
+	type = 'structure'
+
+	[[IEEE1722_FSD.fields]]
+		name = 'rsv'
+		long_name = 'reserved'
+		length = 2
+
+
+
+[IEEE1722_FSD1]
+	type = 'structure'
+
+	[[IEEE1722_FSD1.fields]]
+		name = 'reserved'
+		length = 7
+
+
+[IEEE1722_FSD2]
+	type = 'structure'
+
+	[[IEEE1722_FSD2.fields]]
+		name = 'Vender ID 1'
+		length = 32
+
+
+[IEEE1722_FSD3]
+	type = 'structure'
+
+	[[IEEE1722_FSD2.fields]]
+		name = 'vendor id 2'
+		length = 16

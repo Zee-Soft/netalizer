@@ -1,0 +1,621 @@
+[setup]
+	version = '1.0.0'
+	main = ['NTSCF', 'TSCF']
+	namespace = 'Control'
+	network = 'Ethernet'
+	include = ['EthernetIEEE1722.toml']
+
+[NTSCF]
+	long_name = 'Non-Time Synchronous Control Format'
+	name = 'NTSCF'
+	bitmask_shift = 4
+	type = 'subprotocol'
+
+	[[NTSCF.hooks]]
+		name = 'IEEE1722.subtype'
+		value = '#IEEE1722.$subtype.$NTSCF.value'
+
+	[[NTSCF.fields]]
+		name = 'r'
+		length = 1
+
+	[[NTSCF.fields]]
+		name = 'NTSCF Data Length'
+		tag = 'datalength'
+		length = 11
+
+	[[NTSCF.fields]]
+		name = 'Sequence Num'
+		length = 8
+
+	[[NTSCF.fields]]
+		name = 'Stream ID'
+		type = '#StreamID'
+
+	[[NTSCF.fields]]
+		name = 'Palyoad'
+		length = '.datalength'
+		type = '#ACFMessage'
+
+
+
+
+
+[TSCF]
+	long_name = 'Time Synchronous Control Format'
+	name = 'TSCF'
+	bitmask_shift = 4
+	type = 'subprotocol'
+
+	[[TSCF.hooks]]
+		name = 'IEEE1722.subtype'
+		value = '#IEEE1722.$subtype.$TSCF.value'
+
+	[[TSCF.fields]]
+		name = 'Header'
+		tag = 'header'
+		type = '#IEEE1722_CommonStreamHeader'
+
+	[[TSCF.fields]]
+		name = 'Palyoad'
+		length = '.header.payloadlength'
+		type = '#ACFMessage'
+
+
+
+[IEEE1722_FSD]
+	type = 'structure'
+
+	[[IEEE1722_FSD.fields]]
+		name = 'rsv'
+		long_name = 'reserved'
+		length = 2
+
+
+
+[IEEE1722_FSD1]
+	type = 'structure'
+
+	[[IEEE1722_FSD1.fields]]
+		name = 'reserved'
+		length = 7
+
+
+[IEEE1722_FSD2]
+	type = 'structure'
+
+	[[IEEE1722_FSD2.fields]]
+		name = 'reserved'
+		length = 32
+
+
+[IEEE1722_FSD3]
+		type = 'structure'
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'reserved'
+		length = 16
+
+
+[ACFMessage]
+	type = 'subprotocol'
+
+	[[ACFMessage.fields]]
+		name = 'Type'
+		length = 7
+
+		[[ACFMessage.fields.states]]
+			value = 0
+			name =  'ACF_FLEXRAY'
+			description = 'FlexRay™ message'
+
+		[[ACFMessage.fields.states]]
+			value = 1
+			name =  'ACF_CAN'
+			description = 'Controller Area Network (CAN)/CAN with Flexible Data-Rate (CAN FD) message'
+
+		[[ACFMessage.fields.states]]
+			value = 2
+			name =  'ACF_CAN_BRIEF'
+			description = 'Abbreviated CAN/CAN FD message'
+
+		[[ACFMessage.fields.states]]
+			value = 3
+			name =  'ACF_LIN'
+			description = 'LIN message'
+
+		[[ACFMessage.fields.states]]
+			value = 4
+			name =  'ACF_MOST'
+			description = 'MOST message'
+
+		[[ACFMessage.fields.states]]
+			value = 5
+			name =  'ACF_GPC'
+			description = 'General purpose control message'
+
+		[[ACFMessage.fields.states]]
+			value = 6
+			name =  'ACF_SERIAL'
+			description = 'Serial port message'
+
+		[[ACFMessage.fields.states]]
+			value = 7
+			name =  'ACF_PARALLEL'
+			description = 'Parallel port message'
+
+		[[ACFMessage.fields.states]]
+			value = 8
+			name =  'ACF_SENSOR'
+			description = 'Analog sensor message'
+
+		[[ACFMessage.fields.states]]
+			value = 9
+			name =  'ACF_SENSOR_BRIEF'
+			description = 'Abbreviated sensor message'
+
+		[[ACFMessage.fields.states]]
+			value = 0xA
+			name =  'ACF_AECP'
+			description = 'IEEE Std 1722.1 AECP message'
+
+		[[ACFMessage.fields.states]]
+			value = 0xB
+			name =  'ACF_ANCILLARY'
+			description = 'Video ancillary data message'
+
+		[[ACFMessage.fields.states]]
+			start = 0xC
+			end = 0x77
+			name = 'reserved'
+
+		[[ACFMessage.fields.states]]
+			start = 0x78
+			end = 0x7F
+			name = 'ACF_User'
+
+	[[ACFMessage.fields]]
+		name = 'Length'
+		length = 9
+
+	[[ACFMessage.fields]]
+		name = 'payload'
+
+	[ACFMessage.fields.type]
+		type = 'switch'
+
+		[[ACFMessage.fields.type.fields]]
+			enable = '^.Type == #ACFMessage.$Type.$ACF_FLEXRAY.value'
+			type = '#ACFFlexRay'
+
+		[[ACFMessage.fields.type.fields]]
+			enable = '''
+				^.Type == #ACFMessage.$Type.$ACF_CAN.value ||
+				^.Type == #ACFMessage.$Type.$ACF_CAN_BRIEF.value
+			'''
+			type = '#ACFCAN'
+
+		[[ACFMessage.fields.type.fields]]
+			enable = '^.Type == #ACFMessage.$Type.$ACF_LIN.value'
+			type = '#ACFLIN'
+
+		[[ACFMessage.fields.type.fields]]
+			enable = '^.Type == #ACFMessage.$Type.$ACF_MOST.value'
+			type = '#ACFMOST'
+
+		[[ACFMessage.fields.type.fields]]
+			enable = '^.Type == #ACFMessage.$Type.$ACF_GPC.value'
+			type = '#ACFGPC'
+
+		[[ACFMessage.fields.type.fields]]
+			enable = '^.Type == #ACFMessage.$Type.$ACF_SERIAL.value'
+			type = '#ACFSerial'
+
+		[[ACFMessage.fields.type.fields]]
+			enable = '^.Type == #ACFMessage.$Type.$ACF_PARALLEL.value'
+			type = '#ACFParalled'
+
+		[[ACFMessage.fields.type.fields]]
+			enable = '''
+				^.Type == #ACFMessage.$Type.$ACF_SENSOR.value ||
+				^.Type == #ACFMessage.$Type.$ACF_SENSOR_BRIEF.value
+	'''
+			type = '#ACFSensor'
+
+		[[ACFMessage.fields.type.fields]]
+			enable = '^.Type == #ACFMessage.$Type.$ACF_AECP.value'
+			type = '#ACFAECP'
+
+		[[ACFMessage.fields.type.fields]]
+			enable = '^.Type == #ACFMessage.$Type.$ACF_ANCILLARY.value'
+			type = '#ACFAncillary'
+
+
+
+
+[ACFFlexRay]
+	type = 'structure'
+
+	[[ACFFlexRay.fields]]
+		name = 'pad'
+		length = 2
+
+	[[ACFFlexRay.fields]]
+		name = 'mtv'
+		length = 1
+
+	[[ACFFlexRay.fields]]
+		name = 'FR Bus ID'
+		length = 5
+
+	[[ACFFlexRay.fields]]
+		name = 'rsv'
+		length = 2
+
+	[[ACFFlexRay.fields]]
+		name = 'chan'
+		length = 2
+
+	[[ACFFlexRay.fields]]
+		name = 'str'
+		length = 1
+
+	[[ACFFlexRay.fields]]
+		name = 'syn'
+		length = 1
+
+	[[ACFFlexRay.fields]]
+		name = 'pre'
+		length = 1
+
+	[[ACFFlexRay.fields]]
+		name = 'nfi'
+		length = 1
+
+	[[ACFFlexRay.fields]]
+		name = 'Timestamp'
+		length = 64
+
+	[[ACFFlexRay.fields]]
+		name = 'Frame ID'
+		length = 10
+
+	[[ACFFlexRay.fields]]
+		name = 'reserved'
+		length = 16
+
+	[[ACFFlexRay.fields]]
+		name = 'cycle'
+		length = 6
+
+	[[ACFFlexRay.fields]]
+		name = 'payload'
+		length = '( ^.^.Length - 4 ) * 32'
+
+
+
+
+[ACFCAN]
+	type = 'structure'
+
+	[[ACFCAN.fields]]
+		name = 'pad'
+		length = 2
+
+	[[ACFCAN.fields]]
+		name = 'mtv'
+		length = 1
+
+	[[ACFCAN.fields]]
+		name = 'rtr'
+		length = 1
+
+	[[ACFCAN.fields]]
+		name = 'eff'
+		length = 1
+
+	[[ACFCAN.fields]]
+		name = 'brs'
+		length = 1
+
+	[[ACFCAN.fields]]
+		name = 'fdf'
+		length = 1
+
+	[[ACFCAN.fields]]
+		name = 'esi'
+		length = 1
+
+	[[ACFCAN.fields]]
+		name = 'rsv'
+		length = 3
+
+	[[ACFCAN.fields]]
+		name = 'Can Bus ID'
+		length = 5
+
+	[[ACFCAN.fields]]
+		name = 'Timestamp'
+		length = 64
+		enable = '^.Type == #ACFMessage.$Type.$ACF_CAN.value'
+
+	[[ACFCAN.fields]]
+		name = 'rsv'
+		length = 3
+
+	[[ACFCAN.fields]]
+		name = 'CAN Identifier'
+		length = 29
+
+	[[ACFCAN.fields]]
+		name = 'payload'
+		enable = '^.Type == #ACFMessage.$Type.$ACF_CAN.value'
+		length = '( ^.^.Length - 4 ) * 32'
+
+	[[ACFCAN.fields]]
+		name = 'payload'
+		enable = '^.Type == #ACFMessage.$Type.$ACF_CAN_BRIEF.value'
+		length = '( ^.^.Length - 2 ) * 32'
+
+
+
+[ACFLIN]
+	type = 'structure'
+
+	[[ACFLIN.fields]]
+		name = 'pad'
+		length = 2
+
+	[[ACFLIN.fields]]
+		name = 'mtv'
+		length = 1
+
+	[[ACFLIN.fields]]
+		name = 'LIN Bus ID'
+		length = 5
+
+	[[ACFLIN.fields]]
+		name = 'LIN Identifier'
+		length = 8
+
+	[[ACFLIN.fields]]
+		name = 'Timestamp'
+		length = 64
+
+	[[ACFLIN.fields]]
+		name = 'Payload'
+		length = '( ^.^.Length - 3 ) * 32'
+
+
+
+[ACFMOST]
+	type = 'structure'
+
+	[[ACFMOST.fields]]
+		name = 'pad'
+		length = 2
+
+	[[ACFMOST.fields]]
+		name = 'mtv'
+		length = 1
+
+	[[ACFMOST.fields]]
+		name = 'Most Net ID'
+		length = 5
+
+	[[ACFMOST.fields]]
+		name = 'reserved'
+		length = 8
+
+	[[ACFMOST.fields]]
+		name = 'Timestamp'
+		length = 64
+
+	[[ACFMOST.fields]]
+		name = 'Device ID'
+		length = 16
+
+	[[ACFMOST.fields]]
+		name = 'FBlock ID'
+		length = 8
+
+	[[ACFMOST.fields]]
+		name = 'Inst ID'
+		length = 8
+
+	[[ACFMOST.fields]]
+		name = 'func ID'
+		length = 12
+
+	[[ACFMOST.fields]]
+		name = 'op Type'
+		length = 4
+
+	[[ACFMOST.fields]]
+		name = 'reserved1'
+		length = 16
+
+	[[ACFMOST.fields]]
+		name = 'Payload'
+		length = '( ^.^.Length - 5 ) * 32'
+
+
+
+
+[ACFGPC]
+	type = 'structure'
+
+	[[ACFGPC.fields]]
+		name = 'ID'
+		length = 48
+
+	[[ACFGPC.fields]]
+		name = 'Payload'
+		length = '( ^.^.Length - 2 ) * 32'
+
+
+
+
+[ACFSerial]
+	type = 'structure'
+
+	[[ACFSerial.fields]]
+		name = 'pad'
+		length = 2
+
+	[[ACFSerial.fields]]
+		name = 'reserved'
+		length = 8
+
+	[[ACFSerial.fields]]
+		name = 'dcd'
+		length = 1
+
+	[[ACFSerial.fields]]
+		name = 'dtr'
+		length = 1
+
+	[[ACFSerial.fields]]
+		name = 'dsr'
+		length = 1
+
+	[[ACFSerial.fields]]
+		name = 'rts'
+		length = 1
+
+	[[ACFSerial.fields]]
+		name = 'cts'
+		length = 1
+
+	[[ACFSerial.fields]]
+		name = 'ri'
+		length = 1
+
+	[[ACFSerial.fields]]
+		name = 'Payload'
+		length = '( ^.^.Length - 1 ) * 32'
+
+
+
+[ACFParalled]
+	type = 'structure'
+
+	[[ACFParalled.fields]]
+		name = 'reserved'
+		length = 8
+
+	[[ACFParalled.fields]]
+		name = 'bit width'
+		length = 8
+
+	[[ACFParalled.fields]]
+		name = 'Payload'
+		length = '( ^.^.Length - 1 ) * 32'
+
+
+
+
+[ACFSensor]
+	type = 'structure'
+
+	[[ACFSensor.fields]]
+		name = 'mtv'
+		length = 1
+
+	[[ACFSensor.fields]]
+		name = 'Num Sersors'
+		length = 7
+
+	[[ACFSensor.fields]]
+		name = 'sz'
+		length = 2
+
+	[[ACFSensor.fields]]
+		name = 'Sensor Group'
+		length = 6
+
+	[[ACFSensor.fields]]
+		name = 'Timestamp'
+		enable = '^.Type == #ACFMessage.$Type.$ACF_SENSOR.value'
+		length = 64
+
+	[[ACFSensor.fields]]
+		name = 'Payload'
+		enable = '^.Type == #ACFMessage.$Type.$ACF_SENSOR_BRIEF.value'
+		length = '( ^.^.Length - 1 ) * 32' 
+
+	[[ACFSensor.fields]]
+		name = 'Payload'
+		enable = '^.Type == #ACFMessage.$Type.$ACF_SENSOR.value'
+		length = '( ^.^.Length - 3 ) * 32' 
+
+
+
+[ACFAECP]
+	type = 'structure'
+
+	[[ACFAECP.fields]]
+		name = 'reserved'
+		length = 8
+
+	[[ACFAECP.fields]]
+		name = 'Payload'
+		length = '( ^.^.Length - 1 ) * 32' 
+
+
+
+
+[ACFAncillary]
+	type = 'structure'
+
+	[[ACFAncillary.fields]]
+		name = 'pad'
+		length = 2
+
+	[[ACFAncillary.fields]]
+		name = 'reserved'
+		length = 10
+
+	[[ACFAncillary.fields]]
+		name = 'mode'
+		length = 2
+
+		[[ACFAncillary.fields.states]]
+			name =  'ANC_8BIT'
+			value = 0
+			description = '8-bit mode'
+
+		[[ACFAncillary.fields.states]]
+			name =  'ANC_10BIT'
+			value = 1
+			description = '10-bit mode'
+
+		[[ACFAncillary.fields.states]]
+			name = 'Reserved'
+			start = 2
+			end = 3
+
+
+	[[ACFAncillary.fields]]
+		name = 'fp'
+		length = 1
+
+	[[ACFAncillary.fields]]
+		name = 'lp'
+		length = 1
+
+	[[ACFAncillary.fields]]
+		name = 'Line Number'
+		length = 16
+
+	[[ACFAncillary.fields]]
+		name = 'DID'
+		length = 8
+
+	[[ACFAncillary.fields]]
+		name = 'SDID/DBN'
+		length = 8
+
+	[[ACFAncillary.fields]]
+		name = 'Payload'
+		length = '( ^.^.Length - 2 ) * 32' 

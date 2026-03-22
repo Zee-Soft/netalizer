@@ -1,0 +1,13 @@
+
+[H264Format]
+# RFC 6184
+type = 'subprotocol'
+required = ['length']
+
+	[[H264Format.fields]]
+		name = 'H264 Timestamp'
+		length = 32
+
+	[[H264Format.fields]]
+		name = 'H264 payload'
+		length = '#H264Format.length - 32' 

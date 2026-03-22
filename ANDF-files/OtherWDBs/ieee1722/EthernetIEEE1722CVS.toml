@@ -1,0 +1,145 @@
+[setup]
+	version = '1.0.0'
+	main = 'IEEE1722CVS'
+	network = 'Ethernet'
+	include = ['EthernetIEEE1722.toml', 'MJPEGFormat.toml', 'H264Format.toml', 'JPEG2000Format.Toml']
+
+[IEEE1722CVS]
+	long_name = 'Compressed Video Stream'
+	name = 'CVS'
+	bitmask_shift = 4
+	type = 'subprotocol'
+
+	[[IEEE1722CVS.hooks]]
+		name = 'IEEE1722.subtype'
+		value = '#IEEE1722.$subtype.$CVF.value'
+
+	[[IEEE1722CVS.fields]]
+		name = 'Header'
+		tag = 'header'
+		type = '#IEEE1722_CommonStreamHeader'
+
+	[[IEEE1722CVS.fields]]
+		type = '#CVSPayload'
+
+
+
+
+[IEEE1722_FSD]
+	type = 'structure'
+
+	[[IEEE1722_FSD.fields]]
+		name = 'rsv'
+		long_name = 'reserved'
+		length = 2
+
+
+
+[IEEE1722_FSD1]
+	type = 'structure'
+
+	[[IEEE1722_FSD1.fields]]
+		name = 'reserved'
+		length = 7
+
+
+
+[IEEE1722_FSD2]
+	type = 'structure'
+
+	[[IEEE1722_FSD2.fields]]
+		name = 'Format'
+		length = 8
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = 'Reserved'
+			start = 0
+			end = 1
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = 'RFC'
+			value = 2
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = 'Reserved'
+			start = 3
+			end = 0xFF
+
+	[[IEEE1722_FSD2.fields]]
+		name = 'Format Type'
+		tag = 'formattype'
+		length = 8
+	
+		[[IEEE1722_FSD2.fields.states]]
+			name = 'MJPEG'
+			value = 0
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = 'H264'
+			value = 1
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = 'JPEG2000'
+			value = 2
+
+		[[IEEE1722_FSD2.fields.states]]
+			name = 'Reserved'
+			start = 3
+			end = 0xFF
+
+	[[IEEE1722_FSD2.fields]]
+		name = 'reserved'
+		length = 16
+
+
+
+
+[IEEE1722_FSD3]
+	type = 'structure'
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'rsv'
+		length = 3
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'M'
+		length = 1
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'evt'
+		length = 4
+
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'reserved'
+		length = 8
+
+
+
+[CVSPayload]
+	type = 'switch'
+
+	[[CVSPayload.fields]]
+		name = 'MJPEG Video Format'
+		enable = '''
+			^.header.ieee1722_fsd2.Format == #IEEE1722_FSD2.$Format.$RFC.value &&
+			^.header.ieee1722_fsd2.formattype == #IEEE1722_FSD2.$formattype.$MJPEG.value
+		'''
+		type = '#MJPEGFormat(length=^.header.payloadlength)'
+
+	[[CVSPayload.fields]]
+		name = 'H264 Video Format'
+		enable = '''
+			^.header.ieee1722_fsd2.Format == #IEEE1722_FSD2.$Format.$RFC.value &&
+			^.header.ieee1722_fsd2.formattype == #IEEE1722_FSD2.$formattype.$H264.value
+		'''
+		type = '#H264Format(length=^.header.payloadlength)'
+
+
+	[[CVSPayload.fields]]
+		name = 'JPEG2000 Video Format'
+		enable = '''
+			^.header.ieee1722_fsd2.Format == #IEEE1722_FSD2.$Format.$RFC.value &&
+			^.header.ieee1722_fsd2.formattype == #IEEE1722_FSD2.$formattype.$JPEG2000.value
+		'''
+		type = '#JPEG2000Format(length=^.header.payloadlength)'

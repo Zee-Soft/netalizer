@@ -1,0 +1,197 @@
+[setup]
+	version = '1.0.0'
+	main = 'IEEE1722IEC'
+	network = 'Ethernet'
+	include = ['EthernetIEEE1722.toml']
+
+[IEEE1722IEC]
+	long_name = 'IEC 61883/IIDC'
+	name = 'IEEE1722_IEC'
+	bitmask_shift = 4
+	type = 'subprotocol'
+
+	[[IEEE1722IEC.hooks]]
+		name = 'IEEE1722.subtype'
+		value = '#IEEE1722.$subtype.$61883_IIDC.value'
+
+
+
+	[[IEEE1722IEC.fields]]
+		name = 'Header'
+		tag = 'header'
+		type = '#IEEE1722_CommonStreamHeader'
+
+	[[IEEE1722IEC.fields]]
+		type = '#VideoDataPayload'
+
+
+
+[IEEE1722_FSD]
+	type = 'structure'
+
+	[[IEEE1722_FSD.fields]]
+		name = 'reserved'
+		length = 1
+
+	[[IEEE1722_FSD.fields]]
+		name = 'Gateway Info'
+		tag = 'gv'
+		length = 1
+
+
+[IEEE1722_FSD1]
+	type = 'structure'
+
+	[[IEEE1722_FSD1.fields]]
+		name = 'reserved'
+		length = 7
+
+
+
+[IEEE1722_FSD2]
+	type = 'structure'
+
+	[[IEEE1722_FSD2.fields]]
+		name = 'Gateway Info'
+		length = 32
+
+
+
+[IEEE1722_FSD3]
+	type = 'structure'
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'tag'
+		length = 2
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'channel'
+		length = 6
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'tcode'
+		length = 4
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'sy'
+		length = 4
+
+
+
+[VideoDataPayload]
+	type = 'structure'
+	enable = '^.header.tag == 1'
+
+		[[VideoDataPayload.fields]]
+			name = 'qi_1'
+			long_name = 'quadlet indicator'
+			length = 2
+
+		[[VideoDataPayload.fields]]
+			name = 'SID'
+			long_name = 'source identifier'
+			length = 6
+
+		[[VideoDataPayload.fields]]
+			name = 'DBS'
+			long_name = 'data block size'
+			length = 8
+
+		[[VideoDataPayload.fields]]
+			name = 'FN'
+			long_name = 'fraction number'
+			length = 2
+
+		[[VideoDataPayload.fields]]
+			name = 'QPC'
+			long_name = 'quadlet padding count'
+			length = 3
+
+		[[VideoDataPayload.fields]]
+			name = 'SPH'
+			long_name = 'source packet header'
+			length = 1
+
+		[[VideoDataPayload.fields]]
+			name = 'rsv'
+			long_name = 'reserved'
+			length = 2
+
+		[[VideoDataPayload.fields]]
+			name = 'DBC'
+			long_name = 'data block count'
+			length = 8
+
+		[[VideoDataPayload.fields]]
+			name = 'qi_2'
+			long_name = 'quadlet indicator'
+			length = 2
+
+		[[VideoDataPayload.fields]]
+			name = 'FMT'
+			long_name = 'stream format'
+			length = 6
+
+		[[VideoDataPayload.fields]]
+			name = 'FDF'
+			long_name = 'Format Dependent Field'
+			length = 8
+			enable = '.SPH == 0'
+
+		[[VideoDataPayload.fields]]
+			name = 'SYT'
+			long_name = 'Synchronization Timing'
+			length = 8
+			enable = '.SPH == 0'
+
+		[[VideoDataPayload.fields]]
+			name = 'Payload'
+			length = '^.header.payloadlength - 64'
+			enable = '.SPH == 0'
+
+		[[VideoDataPayload.fields]]
+			name = 'FDF'
+			long_name = 'Format Dependent Field'
+			type = '#IEC61883_4FDF'
+			enable = '.SPH == 1 && .FMT == 32'
+
+		[[VideoDataPayload.fields]]
+			name = 'Payload'
+			type = '#IEC61883_4Payload'
+			enable = '.SPH == 1 && .FMT == 32'
+
+
+[IEC61883_4FDF]
+	length = 24
+
+	[[IEC61883_4FDF.fields]]
+		name = 'TSF'
+		long_name = 'Time Shift Flag'
+		length = 1
+
+	[[IEC61883_4FDF.fields]]
+		name = 'reserved'
+		length = 23
+
+
+
+[IEC61883_4Payload]
+
+	[[IEC61883_4Payload.fields]]
+		length = '( ^.^.header.payloadlength - 64 ) * 8'
+		type = '#IEC61883_4PayloadPDU'
+
+
+
+[IEC61883_4PayloadPDU]
+	type = 'structure'
+
+	[[IEC61883_4PayloadPDU.fields]]
+		name = 'timestamp'
+		tag = 'tsf'
+		length = 32
+
+	[[IEC61883_4PayloadPDU.fields]]
+		name = 'Video data'
+		tag = 'TSP'
+		length = 1504

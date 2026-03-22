@@ -1,0 +1,109 @@
+[setup]
+	version = '1.0.0'
+	main = 'ClockReferencePDU'
+	network = 'Ethernet'
+	include = ['EthernetIEEE1722.toml']
+
+[ClockReferencePDU]
+	long_name = 'Clock Reference PDU Format'
+	name = 'CRF'
+	bitmask_shift = 4
+	type = 'subprotocol'
+
+	[[ClockReferencePDU.hooks]]
+		name = 'IEEE1722.subtype'
+		value = '#IEEE1722.$subtype.$CRF.value'
+
+
+	[[ClockReferencePDU.fields]]
+		long_name = 'Media Clock Rest'
+		name = 'MR'
+		length = 1
+
+	[[ClockReferencePDU.fields]]
+		long_name = 'reserved'
+		name = 'R'
+		length = 1
+
+	[[ClockReferencePDU.fields]]
+		name = 'fs'
+		long_name = 'Frame sync'
+		length = 1
+
+	[[ClockReferencePDU.fields]]
+		long_name = 'Timestamp uncertain'
+		name = 'tu'
+		length = 1
+
+	[[ClockReferencePDU.fields]]
+		name = 'Sequence Num'
+		length = 8
+
+	[[ClockReferencePDU.fields]]
+		name = 'Type'
+		length = 8
+
+		[[ClockReferencePDU.fields.states]]
+			name = 'CRF_USER' 
+			value = 0
+			description = 'User specified'
+	
+		[[ClockReferencePDU.fields.states]]
+			name = 'CRF_AUDIO_SAMPLE' 
+			value = 1
+			description = 'Audio sample timestamp'
+	
+		[[ClockReferencePDU.fields.states]]
+			name = 'CRF_VIDEO_FRAME' 
+			value = 2
+			description = 'Video frame sync timestamp'
+	
+		[[ClockReferencePDU.fields.states]]
+			name = 'CRF_VIDEO_LINE' 
+			value = 3
+			description = 'Video line sync timestamp'
+	
+		[[ClockReferencePDU.fields.states]]
+			name = 'CRF_MACHINE_CYCLE' 
+			value = 4
+			description = 'Machine cycle timestamp'
+
+		[[ClockReferencePDU.fields.states]]
+			name = 'reserved'
+			start = 5
+			end = 0xff
+
+	[[ClockReferencePDU.fields]]
+		name = 'Stream ID'
+		type = '#StreamID'
+
+	[[ClockReferencePDU.fields]]
+		name = 'Pull'
+		length = 3
+
+	[[ClockReferencePDU.fields]]
+		name = 'Base Frequency'
+		length = 29
+
+	[[ClockReferencePDU.fields]]
+		name = 'CRF Data Length'
+		tag = 'length'
+		length = 16
+
+	[[ClockReferencePDU.fields]]
+		name = 'Timestamp Interval'
+		length = 16
+
+	[[ClockReferencePDU.fields]]
+		name = 'payload'
+		length = '.length * 8'
+		type = '#Timestamps'
+
+
+[Timestamps]
+	type = 'structure'
+
+	[[Timestamps.fields]]
+		name = 'Timestamp'
+		length = 64
+

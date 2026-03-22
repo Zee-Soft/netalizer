@@ -1,0 +1,256 @@
+[setup]
+	version = '1.0.0'
+	main = 'IEEE17221_Discovery'
+	network = 'Ethernet'
+	include = ['EthernetIEEE1722.toml']
+
+
+[IEEE17221_Discovery]
+	long_name = 'IEEE 1722.1 Discovery'
+	name = 'ADP'
+	bitmask_shift = 4
+	type = 'subprotocol'
+
+
+	[[IEEE17221_Discovery.hooks]]
+		name = 'IEEE1722.subtype'
+		value = '#IEEE1722.$subtype.$ADP.value'
+
+
+	[[IEEE17221_Discovery.fields]]
+		type = '#IEEE1722_CommonControlHeader(name=Entity_ID)'
+		name = 'Header'
+
+	[[IEEE17221_Discovery.fields]]
+		name = 'ADPDU'
+		type = '#ADPDU'
+
+
+[IEEE1722_CCH_FSD]
+	type = 'structure'
+
+	[[IEEE1722_CCH_FSD.fields]]
+		name = 'Message Type'
+		length = 4
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'ENTITY_AVAILABLE'
+			value = 0
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'ENTITY_DEPARTING'
+			value = 1
+
+		[[IEEE1722_CCH_FSD.fields.states]]
+			name = 'ENTITY_DISCOVER'
+			value = 2
+
+	[[IEEE1722_CCH_FSD.fields]]
+		name = 'status'
+		length = 5
+
+
+[ADPDU]
+	type = 'structure'
+
+	[[ADPDU.fields]]
+		name = 'Entity Model ID'
+		length = 64
+
+	[[ADPDU.fields]]
+		name = 'Entitiy Capabilities'
+		length = 32
+		type = '#EntityCapabilities'
+
+	[[ADPDU.fields]]
+		name = 'Talker Stream Sources'
+		length = 16
+
+	[[ADPDU.fields]]
+		name = 'Talker Capabilities'
+		length = 16
+		type = '#TLCapabilities'
+
+	[[ADPDU.fields]]
+		name = 'Listener Stream Sinks'
+		length = 16
+
+	[[ADPDU.fields]]
+		name = 'Listener Capabilities'
+		length = 16
+		type = '#TLCapabilities'
+
+	[[ADPDU.fields]]
+		name = 'Controller Capabilites'
+		length = 32
+
+	[[ADPDU.fields]]
+		name = 'Available Index'
+		length = 32
+
+	[[ADPDU.fields]]
+		name = 'GPTP Grandmaster ID'
+		length = 64
+
+	[[ADPDU.fields]]
+		name = 'GPTP Domain Number'
+		length = 8
+
+	[[ADPDU.fields]]
+		name = 'reserved0'
+		length = 24
+
+	[[ADPDU.fields]]
+		name = 'Identifey Control Index'
+		length = 16
+
+	[[ADPDU.fields]]
+		name = 'Interface Index'
+		length = 16
+
+	[[ADPDU.fields]]
+		name = 'Association ID'
+		length = 64
+
+	[[ADPDU.fields]]
+		name = 'reserved1'
+		length = 32
+
+
+
+[EntityCapabilities]
+	mask_type = 'all'
+	length = 32
+
+	[[EntityCapabilities.fields]]
+		name = 'reserved'
+		length = 14
+
+	[[EntityCapabilities.fields]]
+		name = 'ENTITY_NOT_READY'
+		length = 1
+
+	[[EntityCapabilities.fields]]
+		name = 'GENERAL_CONTROLLER_IGNORE'
+		length = 1
+
+	[[EntityCapabilities.fields]]
+		name = 'AEM_INTERFACE_INDEX_VALID'
+		length = 1
+
+	[[EntityCapabilities.fields]]
+		name = 'AEM_IDENTIFY_CONTROL_INDEX_VALID'
+		length = 1
+
+	[[EntityCapabilities.fields]]
+		name = 'AEM_PERSISTENT_ACQUIRE_SUPPORTED'
+		length = 1
+
+	[[EntityCapabilities.fields]]
+		name = 'AEM_AUTHENTICATION_REQUIRED'
+		length = 1
+
+	[[EntityCapabilities.fields]]
+		name = 'AEM_AUTHENTICATION_SUPPORTED'
+		length = 1
+
+	[[EntityCapabilities.fields]]
+		name = 'GPTP_SUPPORTED'
+		length = 1
+
+	[[EntityCapabilities.fields]]
+		name = 'CLASS_B_SUPPORTED'
+		length = 1
+
+	[[EntityCapabilities.fields]]
+		name = 'CLASS_A_SUPPORTED'
+		length = 1
+
+	[[EntityCapabilities.fields]]
+		name = 'VENDOR_UNIQUE_SUPPORTED'
+		length = 1
+
+	[[EntityCapabilities.fields]]
+		name = 'ASSOCIATION_ID_VALID'
+		length = 1
+
+	[[EntityCapabilities.fields]]
+		name = 'ASSOCIATION_ID_SUPPORTED'
+		length = 1
+
+	[[EntityCapabilities.fields]]
+		name = 'LEGACY_AVC'
+		length = 1
+
+	[[EntityCapabilities.fields]]
+		name = 'AEM_SUPPORTED'
+		length = 1
+
+	[[EntityCapabilities.fields]]
+		name = 'GATEWAY_ENTITY'
+		length = 1
+
+	[[EntityCapabilities.fields]]
+		name = 'ADDRESS_ACCESS_SUPPORTED'
+		length = 1
+
+	[[EntityCapabilities.fields]]
+		name = 'EFU_MODE'
+		length = 1
+
+
+
+
+[TLCapabilities]
+	mask_type = 'all'
+	length = 16
+
+	[[TLCapabilities.fields]]
+		name = 'VIDEO_SOURCE'
+		length = 1
+
+	[[TLCapabilities.fields]]
+		name = 'AUDIO_SOURCE'
+		length = 1
+
+	[[TLCapabilities.fields]]
+		name = 'MIDI_SOURCE'
+		length = 1
+
+	[[TLCapabilities.fields]]
+		name = 'SMPTE_SOURCE'
+		length = 1
+
+	[[TLCapabilities.fields]]
+		name = 'MEDIA_CLOCK_SOURCE'
+		length = 1
+
+	[[TLCapabilities.fields]]
+		name = 'CONTROL_SOURCE'
+		length = 1
+
+	[[TLCapabilities.fields]]
+		name = 'OTHER_SOURCE'
+		length = 1
+
+	[[TLCapabilities.fields]]
+		name = 'reserved'
+		length = 8
+
+	[[TLCapabilities.fields]]
+		name = 'IMPLEMENTED'
+		length = 1
+
+
+
+[ControllerCapabilities]
+	mask_type = 'all'
+	length = 16
+
+	[[ControllerCapabilities.fields]]
+		name = 'reserved'
+		length = 15
+
+	[[ControllerCapabilities.fields]]
+		name = 'IMPLEMENTED'
+		length = 1

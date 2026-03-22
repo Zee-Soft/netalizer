@@ -1,0 +1,393 @@
+[setup]
+	version = '1.0.0'
+	main = 'RawVideoStream'
+	network = 'Ethernet'
+	include = ['EthernetIEEE1722.toml']
+
+[RawVideoStream]
+	long_name = 'Raw Video Stream'
+	name = 'RVS'
+	bitmask_shift = 4
+	type = 'subprotocol'
+
+
+	[[RawVideoStream.hooks]]
+		name = 'IEEE1722.subtype'
+		value = '#IEEE1722.$subtype.$RVF.value'
+
+	[[RawVideoStream.fields]]
+		name = 'Header'
+		tag = 'header'
+		type = '#IEEE1722_CommonStreamHeader'
+
+	[[RawVideoStream.fields]]
+		name = 'Raw Header'
+		tag = 'rawheader'
+		type = '#RawHeader'
+
+	[[RawVideoStream.fields]]
+		name = 'Payload'
+		length  = '( .header.payloadlength * 8 ) - 64'
+		type = '#RawHeader'
+
+
+[IEEE1722_FSD]
+	type = 'structure'
+
+	[[IEEE1722_FSD.fields]]
+		name = 'rsv'
+		long_name = 'reserved'
+		length = 2
+
+
+
+[IEEE1722_FSD1]
+	type = 'structure'
+
+	[[IEEE1722_FSD1.fields]]
+		name = 'reserved'
+		length = 7
+
+
+
+[IEEE1722_FSD2]
+	type = 'structure'
+
+	[[IEEE1722_FSD2.fields]]
+		name = 'Active Pixels'
+		length = 16
+
+	[[IEEE1722_FSD2.fields]]
+		name = 'Total Lines'
+		length = 16
+
+
+
+
+[IEEE1722_FSD3]
+	type = 'structure'
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'ap'
+		long_name = 'active pixels'
+		length = 1
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'r'
+		length = 1
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'f'
+		long_name = 'Field'
+		length = 1
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'ef'
+		long_name = 'End Frame'
+		length = 1
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'evt'
+		length = 4
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'pd'
+		long_name = 'Pull Down'
+		length = 1
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'i'
+		long_name = 'Interlaced'
+		length = 1
+
+	[[IEEE1722_FSD3.fields]]
+		name = 'reserved'
+		length = 6
+
+
+
+
+[RawHeader]
+	type = 'structure'
+
+
+	[[RawHeader.fields]]
+		name = 'reserved'
+		length = 8
+
+	[[RawHeader.fields]]
+		name = 'Pixel Depth'
+		length = 4
+
+		[[RawHeader.fields.states]]
+			name = 'Reserved'
+			value = 0x0
+
+		[[RawHeader.fields.states]]
+			name = '8'
+			value = 0x1
+
+		[[RawHeader.fields.states]]
+			name = '10'
+			value = 0x2
+
+		[[RawHeader.fields.states]]
+			name = '12'
+			value = 0x3
+
+		[[RawHeader.fields.states]]
+			name = '16'
+			value = 0x4
+
+		[[RawHeader.fields.states]]
+			name = 'Reserved'
+			start = 0x5
+			end = 0xE
+
+		[[RawHeader.fields.states]]
+			name = 'User defined'
+			value = 0xF
+
+
+	[[RawHeader.fields]]
+		name = 'Pixel Format'
+		length = 4
+
+		[[RawHeader.fields.states]]
+			name = 'Monochrome'
+			value = 0x0
+
+		[[RawHeader.fields.states]]
+			name = '4:1:1'
+			value = 0x1
+
+		[[RawHeader.fields.states]]
+			name = '4:2:0'
+			value = 0x2
+
+		[[RawHeader.fields.states]]
+			name = '4:2:2'
+			value = 0x3
+
+		[[RawHeader.fields.states]]
+			name = '4:4:4'
+			value = 0x4
+
+		[[RawHeader.fields.states]]
+			name = 'Reserved'
+			value = 0x5
+
+		[[RawHeader.fields.states]]
+			name = '4:2:2:4'
+			value = 0x6
+
+		[[RawHeader.fields.states]]
+			name = '4:4:4:4'
+			value = 0x7
+
+		[[RawHeader.fields.states]]
+			name = 'Bayer grbg'
+			value = 0x8
+
+		[[RawHeader.fields.states]]
+			name = 'Bayer rggb'
+			value = 0x9
+
+		[[RawHeader.fields.states]]
+			name = 'Bayer bggr'
+			value = 0xA
+
+		[[RawHeader.fields.states]]
+			name = 'Bayer gbrg'
+			value = 0xB
+
+		[[RawHeader.fields.states]]
+			name = 'to E Reserved'
+			start = 0xC
+			end = 0xE
+
+		[[RawHeader.fields.states]]
+			name = 'User defined'
+			value = 0xF
+
+
+	[[RawHeader.fields]]
+		name = 'Frame Rate'
+		length = 8
+
+		[[RawHeader.fields.states]]
+			name = 'Reserved'
+			value = 0x0
+
+		[[RawHeader.fields.states]]
+			name = '1'
+			value = 0x1
+
+		[[RawHeader.fields.states]]
+			name = '2'
+			value = 0x2
+
+		[[RawHeader.fields.states]]
+			name = '5'
+			value = 0x3
+
+		[[RawHeader.fields.states]]
+			name = 'Reserved'
+			start = 0x4
+			end = 0xF
+
+		[[RawHeader.fields.states]]
+			name = '10'
+			value = 0x10
+
+		[[RawHeader.fields.states]]
+			name = '15'
+			value = 0x11
+
+		[[RawHeader.fields.states]]
+			name = '20'
+			value = 0x12
+
+		[[RawHeader.fields.states]]
+			name = '24'
+			value = 0x13
+
+		[[RawHeader.fields.states]]
+			name = '25'
+			value = 0x14
+
+		[[RawHeader.fields.states]]
+			name = '30'
+			value = 0x15
+
+		[[RawHeader.fields.states]]
+			name = '48'
+			value = 0x16
+
+		[[RawHeader.fields.states]]
+			name = '50'
+			value = 0x17
+
+		[[RawHeader.fields.states]]
+			name = '60'
+			value = 0x18
+
+		[[RawHeader.fields.states]]
+			name = '72'
+			value = 0x19
+
+		[[RawHeader.fields.states]]
+			name = '85'
+			value = 0x1A
+
+		[[RawHeader.fields.states]]
+			name = 'Reserved'
+			start = 0x1B
+			end = 0x2f
+
+		[[RawHeader.fields.states]]
+			name = '100'
+			value = 0x30
+
+		[[RawHeader.fields.states]]
+			name = '120'
+			value = 0x31
+
+		[[RawHeader.fields.states]]
+			name = '150'
+			value = 0x32
+
+		[[RawHeader.fields.states]]
+			name = '200'
+			value = 0x33
+
+		[[RawHeader.fields.states]]
+			name = '240'
+			value = 0x34
+
+		[[RawHeader.fields.states]]
+			name = '300'
+			value = 0x35
+
+		[[RawHeader.fields.states]]
+			name = 'Reserved'
+			start = 0x36
+			end = 0xFE
+
+		[[RawHeader.fields.states]]
+			name = 'User defined'
+			value = 0xFF
+
+
+	[[RawHeader.fields]]
+		name = 'Colorspace'
+		length = 4
+
+		[[RawHeader.fields.states]]
+			name = 'Reserved'
+			value = 0
+
+		[[RawHeader.fields.states]]
+			name = 'YCbCr [B19], [B21], [B22]'
+			value = 1
+
+		[[RawHeader.fields.states]]
+			name = 'sRGB [B10]'
+			value = 2
+
+		[[RawHeader.fields.states]]
+			name = 'YCgCo'
+			value = 3
+
+		[[RawHeader.fields.states]]
+			name = 'Grayscale'
+			value = 4
+
+		[[RawHeader.fields.states]]
+			name = 'XYZ [B14]'
+			value = 5
+
+		[[RawHeader.fields.states]]
+			name = 'YCM'
+			value = 6
+
+		[[RawHeader.fields.states]]
+			name = 'BT Rec.601 [B19]'
+			value = 7
+
+		[[RawHeader.fields.states]]
+			name = 'BT Rec.709 [B21]'
+			value = 8
+
+		[[RawHeader.fields.states]]
+			name = 'ITU BT 2020 [B22]'
+			value = 9
+
+		[[RawHeader.fields.states]]
+			name = 'Reserved'
+			start = 0xA
+			end = 0xE
+
+		[[RawHeader.fields.states]]
+			name = 'User defined'
+			value = 0xF
+
+
+
+	[[RawHeader.fields]]
+		name = 'Num Lines'
+		length = 4
+
+	[[RawHeader.fields]]
+		name = 'reserved1'
+		length = 8
+
+	[[RawHeader.fields]]
+		name = 'I Seq num'
+		length = 8
+
+	[[RawHeader.fields]]
+		name = 'Line Number'
+		length = 16
+
+

@@ -1,0 +1,314 @@
+[setup]
+	version = '1.0.0'
+	main = 'IEEE1722'
+	network = 'Ethernet'
+	include = ['EthernetEthernet.toml']
+
+[IEEE1722]
+	name = 'IEEE1722'
+	length = 12
+	endin = 'big'
+	format = 'hex'
+	type = 'subprotocol'
+
+	[[IEEE1722.hooks]]
+		name = 'eth.type'
+		value = 0x22f0
+
+	[[IEEE1722AVTP.hooks]]
+		name ='tcp.srcport'
+		value= 17221
+
+	[[IEEE1722.fields]]
+		name = 'Subtype'
+		tag = 'subtype'
+		length = 8
+
+		[[IEEE1722.fields.states]]
+			name = '61883_IIDC'
+			description = 'IEC 61883/IIDC over AVTP'
+			value = 0
+			group = 'stream'
+
+		[[IEEE1722.fields.states]]
+			name = 'MMA_STREAM'
+			description = 'MMA payload over AVTP'
+			value = 1
+			group = 'stream'
+
+		[[IEEE1722.fields.states]]
+			name = 'AAF'
+			description = 'AVTP Audio Format'
+			value = 2
+			group = 'stream'
+
+		[[IEEE1722.fields.states]]
+			name = 'CVF'
+			description = 'Compressed Video Format'
+			value = 3
+			group = 'stream'
+	
+		[[IEEE1722.fields.states]]
+			name = 'CRF'
+			description = 'Clock Reference Format'
+			value = 4
+			group = 'alternative'
+	
+		[[IEEE1722.fields.states]]
+			name = 'TSCF'
+			description = 'Time-Synchronous Control Format'
+			value = 5
+			group = 'stream'
+
+		[[IEEE1722.fields.states]]
+			name = 'SVF'
+			description = 'SDI Video Format'
+			value = 6
+			group = 'stream'
+
+		[[IEEE1722.fields.states]]
+			name = 'RVF'
+			description = 'Raw Video Format'
+			value = 7
+			group = 'stream'
+
+		[[IEEE1722.fields.states]]
+			name = 'reserved'
+			start = 8
+			end = 0x6d
+
+		[[IEEE1722.fields.states]]
+			name = 'AEF_CONTINUOUS'
+			description = 'AES Encrypted Format Continuous'
+			value = 0x6e
+			group = 'alternative'
+
+		[[IEEE1722.fields.states]]
+			name = 'VSF_STREAM'
+			description = 'Vendor Specific Format Stream'
+			value = 0x6f
+			group = 'stream'
+
+		[[IEEE1722.fields.states]]
+			name = 'reserved'
+			start = 0x70
+			end = 0x7e
+
+		[[IEEE1722.fields.states]]
+			name = 'EF_STREAM'
+			description = 'Experimental Format Stream'
+			value = 0x7f
+			group = 'stream'
+
+		[[IEEE1722.fields.states]]
+			name = 'reserved'
+			start = 0x80
+			end = 0x81
+
+		[[IEEE1722.fields.states]]
+			name = 'NTSCF'
+			description = 'Non-Time-Synchronous Control Format'
+			value = 0x82
+			group = 'alternative'
+
+		[[IEEE1722.fields.states]]
+			name = 'reserved'
+			start = 0x83
+			end = 0xed
+
+		[[IEEE1722.fields.states]]
+			name = 'ESCF'
+			description = 'ECC Signed Control Format'
+			value = 0xec
+			group = 'alternative'
+
+		[[IEEE1722.fields.states]]
+			name = 'EECF'
+			description = 'ECC Enctypted Control Format'
+			value = 0xed
+			group = 'alternative'
+
+		[[IEEE1722.fields.states]]
+			name = 'AEF_DISCRETE'
+			description = 'AES Encrypted Format Disrecte'
+			value = 0xee
+			group = 'alternative'
+
+		[[IEEE1722.fields.states]]
+			name = 'reserved'
+			start = 0xef
+			end = 0xf9
+
+		[[IEEE1722.fields.states]]
+			name = 'ADP'
+			description = 'AVDECC Discovery Protocol'
+			value = 0xfa
+			group = 'control'
+
+		[[IEEE1722.fields.states]]
+			name = 'AECP'
+			description = 'AVDECC Enumeration and Control Protocol'
+			value = 0xfb
+			group = 'control'
+
+		[[IEEE1722.fields.states]]
+			name = 'ACMP'
+			description = 'AVDECC Connection Management Protocol'
+			value = 0xfc
+			group = 'control'
+
+		[[IEEE1722.fields.states]]
+			name = 'reserved'
+			value = 0xfd
+
+		[[IEEE1722.fields.states]]
+			name = 'MAAP'
+			description = 'MAAP Protocol'
+			value = 0xfe
+			group = 'control'
+	
+		[[IEEE1722.fields.states]]
+			name = 'EF_CONTROL'
+			description = 'Experimental Format Control'
+			value = 0xff
+			group = 'control'
+
+
+	[[IEEE1722.fields]]
+		name = 'Stream Id Valid'
+		tag = 'sv'
+		length = 1
+		#enable = '''
+		#	.subtype == #IEEE1722.$subtype.$61883_IIDC ||
+		#	.subtype == #IEEE1722.$subtype.$MMA_STREAM ||
+		#	.subtype == #IEEE1722.$subtype.$AAF ||
+		#	.subtype == #IEEE1722.$subtype.$CVF ||
+		#	.subtype == #IEEE1722.$subtype.$TSCF ||
+		#	.subtype == #IEEE1722.$subtype.$SVF ||
+		#	.subtype == #IEEE1722.$subtype.$RVF ||
+		#	.subtype == #IEEE1722.$subtype.$VSF_STREAM ||
+		#	.subtype == #IEEE1722.$subtype.$EF_STREAM ||
+		#	.subtype == #IEEE1722.$subtype.$61883_IIDC
+		#'''
+
+	[[IEEE1722.fields]]
+		name = 'Version'
+		length = 3
+		format = 'dec'
+
+
+
+[IEEE1722_HeaderSpecificBit]
+	fields = []
+
+#---------------- IEEE1722_CommonStreamHeader ----------------
+
+[IEEE1722_CommonStreamHeader]
+	name = 'Common Stream Header'
+	tag = 'commonStream'
+	type = 'structure'
+
+	[[IEEE1722_CommonStreamHeader.fields]]
+		name = 'mr'
+		long_name = 'Media Clock Restart'
+		length = 1
+
+	[[IEEE1722_CommonStreamHeader.fields]]
+		name = 'f_s_d'
+		long_name = 'Format Specific Data'
+		length = 2
+		type = '#IEEE1722_FSD'
+
+	[[IEEE1722_CommonStreamHeader.fields]]
+		name = 'tv'
+		long_name = 'AVTP Timestamp Valid'
+		length = 1
+
+	[[IEEE1722_CommonStreamHeader.fields]]
+		name = 'Sequence Num'
+		long_name = 'Sequence Number'
+		length = 8
+
+	[[IEEE1722_CommonStreamHeader.fields]]
+		name = 'Format Specific Data 1'
+		tag = 'ieee1722_fsd1'
+		length = 7
+		type = '#IEEE1722_FSD1'
+
+	[[IEEE1722_CommonStreamHeader.fields]]
+		name = 'tu'
+		long_name = 'Timestamp Uncertain'
+		length = 1
+
+	[[IEEE1722_CommonStreamHeader.fields]]
+		name = 'Stream ID'
+		type = '#StreamID'
+
+	[[IEEE1722_CommonStreamHeader.fields]]
+		name = 'AVTP timestamp'
+		length = 32
+
+	[[IEEE1722_CommonStreamHeader.fields]]
+		name = 'Format Specific Data 2'
+		tag = 'ieee1722_fsd2'
+		length = 32
+		type = '#IEEE1722_FSD2'
+
+	[[IEEE1722_CommonStreamHeader.fields]]
+		name = 'Stream Data length'
+		tag = 'payloadlength'
+		length = 16
+
+	[[IEEE1722_CommonStreamHeader.fields]]
+		name = 'Format Specific Data 3'
+		length = 16
+		type = '#IEEE1722_FSD3'
+
+
+
+
+[IEEE1722_FSD]
+	fields = []
+
+[IEEE1722_FSD1]
+	fields = []
+
+[IEEE1722_FSD2]
+	fields = []
+
+[IEEE1722_FSD3]
+	fields = []
+
+
+
+[StreamID]
+
+	[[StreamID.fields]]
+		name = 'MAC address'
+		type = '#MACAddress'
+
+	[[StreamID.fields]]
+		name = 'Unique ID'
+		length = 16
+
+# ------------- Common Control ---------------
+
+
+
+[IEEE1722_CommonControlHeader]
+	type = 'structure'
+
+	[[IEEE1722_CommonControlHeader.fields]]
+		name = 'Format Specific Data'
+		tag = 'ieee1722_cch_fsd'
+		type = '#IEEE1722_CCH_FSD'
+		length = 9
+
+	[[IEEE1722_CommonControlHeader.fields]]
+		name = 'Control Data Length'
+		tag = 'datalength'
+		length = 11
+
+	[[IEEE1722_CommonControlHeader.fields]]
+		name = '#IEEE1722_CommonControlHeader.name'
+		type = '#StreamID'
