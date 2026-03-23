@@ -48,16 +48,12 @@ impl VariableInstance for Instance {
   }
 
   fn get_raw_value(&self) -> Option<Number> {
-    self.state.read().unwrap().get_value_range(
+    let state = self.state.read().unwrap();
+    let length = state.solve(&self.variable.get_length()).unwrap_or(0.0) as u64;
+    state.get_value_range(
       self.location,
-      self.location
-        + self
-          .state
-          .read()
-          .unwrap()
-          .solve(&self.variable.as_ref().get_length())
-          .unwrap_or(0.0) as u64,
-      self.variable.as_ref().get_endianess() == Endianess::BigEndian,
+      self.location + length,
+      self.variable.get_endianess() == Endianess::BigEndian,
     )
   }
 

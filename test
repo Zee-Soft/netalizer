@@ -1,0 +1,2 @@
+RUST_LOG=info cargo run --bin file_reader -- --input ../data/dhcp.pcap --protocol ../ANDF-files/frame.yml --protocol ../ANDF-fi
+les/ethernet/ 2>&1 | grep "^VariableInstance" | head -70

@@ -45,7 +45,7 @@ impl Expression {
     G: Fn(&std::sync::Arc<Tag>) -> Option<Number>,
   {
     match self {
-      Expression::Constant(x) => Some(x.clone()),
+      Expression::Constant(x) => Some(*x),
       Expression::Variable(rpn) => {
         reverse_polish::reverse_polish_solver(rpn, variable_callback, state_callback)
       }

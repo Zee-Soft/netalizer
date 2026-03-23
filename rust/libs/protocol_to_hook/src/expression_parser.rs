@@ -13,11 +13,53 @@
 //! ```
 
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use regex::Regex;
 
 use crate::serde_decoding::ExpressionValue;
 use binary_parser::{Expression, FunctionType, OperatorType, Tag, Token, VariableType};
+
+static TOKENIZER_RE: LazyLock<Regex> = LazyLock::new(|| {
+  Regex::new(&format!(
+    "({})",
+    [
+      r"0x[0-9a-fA-F]+",
+      r"0b[01]+",
+      r"0o[0-7]+",
+      r"-?\d+(\.\d+)?",
+      r"==",
+      r"!=",
+      r">=",
+      r"<=",
+      r"\*\*",
+      r"&&",
+      r"\|\|",
+      r">>",
+      r"<<",
+      r"min",
+      r"max",
+      r",",
+      r"\^",
+      r"\|",
+      r"&",
+      r"!",
+      r"\(",
+      r"\)",
+      r"\+",
+      r"\-",
+      r"\*",
+      r"/",
+      r"%",
+      r">",
+      r"<",
+      r"#[a-zA-Z_\d-]+",
+      r"(?:\^\.)*[a-zA-Z_][a-zA-Z_\d\.]*(?::[a-zA-Z]+)?",
+    ]
+    .join("|")
+  ))
+  .unwrap()
+});
 
 /// Compiles an optional expression, returning `Constant(0.0)` if `None`.
 pub fn gen_expression_option(
@@ -59,48 +101,7 @@ fn expression_from_str(
   states: &HashMap<String, u64>,
   variable_tag: &str,
 ) -> Expression {
-  let re = Regex::new(
-    format!(
-      "({})",
-      [
-        r"0x[0-9a-fA-F]+",  // Hex literals (must be before decimal)
-        r"0b[01]+",          // Binary literals
-        r"0o[0-7]+",         // Octal literals
-        r"-?\d+(\.\d+)?",   // Decimal integers and floats
-        r"==",
-        r"!=",
-        r">=",
-        r"<=",
-        r"\*\*",
-        r"&&",
-        r"\|\|",
-        r">>",
-        r"<<",
-        r"min",
-        r"max",
-        r",",
-        r"\^",
-        r"\|",
-        r"&",
-        r"!",
-        r"\(",
-        r"\)",
-        r"\+",
-        r"\-",
-        r"\*",
-        r"/",
-        r">",
-        r"<",
-        r"#[a-zA-Z_\d-]+",                                   // State tag refs (#Ethercat_CMD_APRD)
-        r"(?:\^\.)*[a-zA-Z_][a-zA-Z_\d\.]*(?::[a-zA-Z]+)?",  // Variable refs (eth.type, ^.hdr_len, var:length)
-      ]
-      .join("|")
-    )
-    .as_str(),
-  )
-  .unwrap();
-
-  let tokens = re
+  let tokens = TOKENIZER_RE
     .find_iter(value)
     .map(|mat| mat.as_str())
     .collect::<Vec<&str>>();
@@ -144,6 +145,7 @@ fn token_from_str(value: &str, states: &HashMap<String, u64>, variable_tag: &str
     "-" => Token::Operator(OperatorType::Subtract),
     "*" => Token::Operator(OperatorType::Multiply),
     "/" => Token::Operator(OperatorType::Divide),
+    "%" => Token::Operator(OperatorType::Modulo),
     "**" => Token::Operator(OperatorType::Power),
     "==" => Token::Operator(OperatorType::Equal),
     "!=" => Token::Operator(OperatorType::NotEqual),
@@ -163,24 +165,17 @@ fn token_from_str(value: &str, states: &HashMap<String, u64>, variable_tag: &str
     "max" => Token::Function(FunctionType::Max),
     "min" => Token::Function(FunctionType::Min),
     _ => {
-      let hex = Regex::new(r"^0x[0-9a-fA-F]+").unwrap();
-      if hex.is_match(value) {
+      if value.starts_with("0x") {
         return Token::Constant(i64::from_str_radix(&value[2..], 16).unwrap() as f64);
       }
-
-      let binary = Regex::new(r"^0b[01]+").unwrap();
-      if binary.is_match(value) {
+      if value.starts_with("0b") {
         return Token::Constant(i64::from_str_radix(&value[2..], 2).unwrap() as f64);
       }
-
-      let octal = Regex::new(r"^0o[0-7]+").unwrap();
-      if octal.is_match(value) {
+      if value.starts_with("0o") {
         return Token::Constant(i64::from_str_radix(&value[2..], 8).unwrap() as f64);
       }
-
-      let number = Regex::new(r"^-?\d+(\.\d+)?").unwrap();
-      if number.is_match(value) {
-        return Token::Constant(value.parse::<f64>().unwrap());
+      if let Ok(n) = value.parse::<f64>() {
+        return Token::Constant(n);
       }
 
       // State tag reference: #Ethercat_CMD_APRD → look up numeric value in states map
@@ -190,7 +185,7 @@ fn token_from_str(value: &str, states: &HashMap<String, u64>, variable_tag: &str
 
       // Variable reference with optional :suffix (e.g. "eth.type", "var:length", "^.hdr_len:start")
       let mut split = value.split(':');
-      let mut first = split.next().unwrap();    // Variable path
+      let mut first = split.next().unwrap(); // Variable path
       let second = split.next().unwrap_or("value"); // Property suffix (default: value)
 
       // Resolve caret notation: each ^. pops one segment from the current tag path.
@@ -206,12 +201,9 @@ fn token_from_str(value: &str, states: &HashMap<String, u64>, variable_tag: &str
       }
 
       let a = if pop_count > 0 {
-        let tag = variable_tag
-          .split(".")
-          .take(variable_tag.split(".").count() - pop_count)
-          .collect::<Vec<&str>>();
-
-        format!("{}.{}", tag.join("."), first)
+        let mut parts: Vec<&str> = variable_tag.split('.').collect();
+        parts.truncate(parts.len().saturating_sub(pop_count));
+        format!("{}.{}", parts.join("."), first)
       } else {
         first.to_string()
       };

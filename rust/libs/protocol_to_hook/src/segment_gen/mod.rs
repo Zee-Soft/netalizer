@@ -30,7 +30,7 @@ use binary_parser::{
   Endianess, Expression, LoopState, NextSegment, Number, OperatorType, Tag, Token, VariableType,
 };
 use segment_builder::{
-  build_segment_to_next_segment, get_length_of_schema, BuildNextSegment, SchemaVar,
+  BuildNextSegment, SchemaVar, build_segment_to_next_segment, get_length_of_schema,
 };
 
 /// Entry point: convert a DecodingSchema into an immutable NextSegment chain.
@@ -39,12 +39,10 @@ pub fn gen_schema_from_protocol(
   decoding: &Arc<DecodingSchema>,
   states: &HashMap<String, u64>,
 ) -> Option<Arc<NextSegment>> {
-  match get_segment_recur_single(decoding.clone(), &None, states, &"".to_string())
-  { Some(next_segment) => {
-    Some(build_segment_to_next_segment(&next_segment))
-  } _ => {
-    None
-  }}
+  match get_segment_recur_single(decoding.clone(), &None, states, &"".to_string()) {
+    Some(next_segment) => Some(build_segment_to_next_segment(&next_segment)),
+    _ => None,
+  }
 }
 
 /// Processes a single DecodingSchema node into a BuildNextSegment.
@@ -94,14 +92,14 @@ pub fn get_segment_recur_single(
               condition: Arc::new(gen_expression(&expression, states, tag_path)),
               if_continue_segment: temp_if_continue_segment,
               if_break_segment: next_segment.clone(),
-              loop_states: loop_states.iter().fold(Vec::new(), |mut acc, state| {
-                acc.push(LoopState {
+              loop_states: loop_states
+                .iter()
+                .map(|state| LoopState {
                   key: get_full_path_tag(&state.key, tag_path),
                   initial: Arc::new(gen_expression(&state.initial, states, tag_path)),
                   increment: Arc::new(gen_expression(&state.increment, states, tag_path)),
-                });
-                acc
-              }),
+                })
+                .collect(),
             },
             Loop::While { expression } => BuildNextSegment::Loop {
               condition: Arc::new(gen_expression(&expression, states, tag_path)),
@@ -175,9 +173,10 @@ pub fn get_segment_recur_single(
       }
       Field::Hook(hook) => {
         let tag = get_full_path_tag_from_name_as_string(&hook.tag, &hook.name, tag_path);
-        let aliases: Vec<Arc<Tag>> = hook.aliases.as_ref().map_or(vec![], |x| {
-          x.iter().map(|x| Tag::get_tag(x)).collect()
-        });
+        let aliases: Vec<Arc<Tag>> = hook
+          .aliases
+          .as_ref()
+          .map_or(vec![], |x| x.iter().map(|x| Tag::get_tag(x)).collect());
 
         Some(Arc::new(RwLock::new(BuildNextSegment::Hook {
           hook: get_full_path_tag_from_name(&hook.tag, &hook.name, tag_path),
@@ -298,10 +297,7 @@ fn get_group_variable(
       &states,
       tag,
     )),
-    Arc::new(
-      gen_expression(&ExpressionValue::Integer(0), &states, tag)
-        .add(&Expression::Constant(length.clone())),
-    ),
+    Arc::new(Expression::Constant(*length)),
   ))
 }
 

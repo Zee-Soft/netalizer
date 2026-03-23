@@ -36,10 +36,12 @@ pub fn get_tag_string(tag: &Option<String>, name: &Option<String>) -> String {
     tag.clone()
   } else {
     name
-      .clone()
+      .as_deref()
       .unwrap_or_default()
-      .to_lowercase()
-      .replace(" ", "")
+      .chars()
+      .filter(|c| *c != ' ')
+      .flat_map(|c| c.to_lowercase())
+      .collect()
   }
 }
 

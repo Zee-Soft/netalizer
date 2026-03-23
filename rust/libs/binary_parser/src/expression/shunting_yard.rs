@@ -11,6 +11,7 @@ fn get_operator_precedence(token: &Token) -> u32 {
 
       OperatorType::Divide => 3,
       OperatorType::Multiply => 3,
+      OperatorType::Modulo => 3,
 
       OperatorType::Add => 4,
       OperatorType::Subtract => 4,
@@ -59,6 +60,7 @@ fn is_left_associativity(operator: &OperatorType) -> bool {
     OperatorType::Subtract => true,
     OperatorType::Divide => true,
     OperatorType::Multiply => true,
+    OperatorType::Modulo => true,
 
     OperatorType::BitShiftLeft => true,
     OperatorType::BitShiftRight => true,

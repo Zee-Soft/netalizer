@@ -32,8 +32,7 @@ where
   F: Fn(&std::sync::Arc<Tag>, &VariableType) -> Option<Number>,
   G: Fn(&std::sync::Arc<Tag>) -> Option<Number>,
 {
-  let mut stack: Vec<Number> = Vec::new();
-  stack.reserve((tokens.len() / 2) + 1);
+  let mut stack: Vec<Number> = Vec::with_capacity((tokens.len() / 2) + 1);
 
   for token in tokens {
     match token {
@@ -69,6 +68,8 @@ where
           OperatorType::BitShiftLeft => stack.push(((lhs? as u64) << (rhs? as u64)) as f64),
           OperatorType::BitShiftRight => stack.push(((lhs? as u64) >> (rhs? as u64)) as f64),
 
+          OperatorType::Modulo => stack.push(lhs? % rhs?),
+
           OperatorType::Comma => {}
         }
       }
@@ -84,7 +85,7 @@ where
           stack.push(val1?.min(val2?))
         }
       },
-      Token::Constant(value) => stack.push(value.clone()),
+      Token::Constant(value) => stack.push(*value),
       Token::Variable { tag, var_type } => match variable_callback(tag, var_type) {
         Some(val) => stack.push(val),
         None => return None,

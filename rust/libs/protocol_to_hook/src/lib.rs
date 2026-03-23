@@ -44,9 +44,9 @@ pub fn gen_hook_from_protocol(protocol: Protocol) -> Result<Vec<Hook>> {
   // Phase 1: Walk the entire protocol tree to collect state tag→value mappings.
   // These are used to resolve #StateName references in expressions (e.g. #Ethercat_CMD_APRD → 1).
   let states = extract_state_from_file(&protocol);
-  let hooks = protocol.hooks.clone();
   Ok(
-    hooks
+    protocol
+      .hooks
       .iter()
       .map(|x| -> Result<Hook> {
         // Phase 2: Convert the DecodingSchema tree into a NextSegment chain

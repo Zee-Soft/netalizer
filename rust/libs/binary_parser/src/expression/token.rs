@@ -26,6 +26,8 @@ pub enum OperatorType {
   Power,
   Subtract,
 
+  Modulo,
+
   BitwiseAnd,
   BitwiseOr,
   BitwiseXor,
