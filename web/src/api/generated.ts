@@ -67,6 +67,9 @@ export interface components {
             index: number;
             protocol: string;
             rawHex: string;
+            signalFormats?: {
+                [key: string]: string;
+            };
             signalTree: components["schemas"]["SignalNodeDto"][];
             sizeBytes: number;
             summary: string;
@@ -78,6 +81,7 @@ export interface components {
         };
         SignalNodeDto: {
             children?: components["schemas"]["SignalNodeDto"][];
+            format?: string | null;
             id: string;
             name: string;
             path: string;

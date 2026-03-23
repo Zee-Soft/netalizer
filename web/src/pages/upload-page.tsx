@@ -68,11 +68,7 @@ export default function UploadPage() {
         <p className="mt-1 text-[11px] text-muted-foreground">
           PCAP &middot; PCAPNG &middot; BLF &middot; VSB
         </p>
-        <Button
-          size="sm"
-          className="mt-5 h-7 px-4 text-xs"
-          disabled={loading}
-        >
+        <Button size="sm" className="mt-5 h-7 px-4 text-xs" disabled={loading}>
           {loading ? "Parsing…" : "Browse"}
         </Button>
         <input

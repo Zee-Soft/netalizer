@@ -28,8 +28,8 @@ pub fn parse_pcap_frames(data: &[u8]) -> Result<Vec<CapturedFrame>> {
 
             let mut frame = Vec::with_capacity(19 + pkt.data.len());
             frame.push(1);
-            frame.extend_from_slice(&(ts_secs as u64).to_le_bytes());
-            frame.extend_from_slice(&ts_sub.to_le_bytes());
+            frame.extend_from_slice(&(ts_secs as u64).to_be_bytes());
+            frame.extend_from_slice(&ts_sub.to_be_bytes());
             frame.push(frame_type);
             frame.push(0);
             frame.extend_from_slice(&pkt.data);

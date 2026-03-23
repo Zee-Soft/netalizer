@@ -2,9 +2,7 @@ import { Activity, FileUp, Filter, Network, Rows3, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { ExpressionDialog } from "@/components/analysis/expression-dialog";
-import {
-  FilterPanel,
-} from "@/components/analysis/filter-panel";
+import { FilterPanel } from "@/components/analysis/filter-panel";
 import { EMPTY_FILTERS, type Filters } from "@/lib/analysis-filters";
 import { MessageGrid } from "@/components/analysis/message-grid";
 import { SignalView } from "@/components/analysis/overview-charts";
@@ -16,8 +14,12 @@ import {
   evaluateCaptureExpression,
   loadCaptureSession,
 } from "@/lib/parser-client";
-import { createExpressionModel, getExpressionModelExpression, type ExpressionModel } from "@/lib/expression-builder";
-import { formatSignalValue } from "@/lib/signal-format";
+import {
+  createExpressionModel,
+  getExpressionModelExpression,
+  type ExpressionModel,
+} from "@/lib/expression-builder";
+import { formatSignalValue, getSignalFormat } from "@/lib/signal-format";
 import type { ParsedCapture, ParsedMessage } from "@/types/analysis";
 
 function formatHexDump(hex: string): string {
@@ -45,12 +47,17 @@ export default function AnalysisPage() {
   const [capture, setCapture] = useState<ParsedCapture | null>(() =>
     loadCaptureSession(),
   );
-  const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null);
+  const [selectedMessageId, setSelectedMessageId] = useState<string | null>(
+    null,
+  );
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [activeTab, setActiveTab] = useState("messages");
   const [signalColumns, setSignalColumns] = useState<string[]>([]);
-  const [expressionMatchingIds, setExpressionMatchingIds] = useState<Set<string> | null>(null);
-  const [expressionMatchedCount, setExpressionMatchedCount] = useState<number | null>(null);
+  const [expressionMatchingIds, setExpressionMatchingIds] =
+    useState<Set<string> | null>(null);
+  const [expressionMatchedCount, setExpressionMatchedCount] = useState<
+    number | null
+  >(null);
   const [expressionError, setExpressionError] = useState<string | null>(null);
   const [expressionPending, setExpressionPending] = useState(false);
   const [expressionDialogOpen, setExpressionDialogOpen] = useState(false);
@@ -65,18 +72,36 @@ export default function AnalysisPage() {
       if (filters.protocol !== null && m.protocol !== filters.protocol)
         return false;
       if (filters.sources.size > 0) {
-        const sourceKey = m.flattenedSignals["ipv4.src"] == null ? "eth.source" : "ipv4.src";
+        const sourceKey =
+          m.flattenedSignals["ipv4.src"] == null ? "eth.source" : "ipv4.src";
         const src = formatSignalValue(
+          m.flattenedSignals[sourceKey] ?? "",
+          getSignalFormat(
+            m.signalFormats,
+            sourceKey,
+            m.flattenedSignals[sourceKey] ?? "",
+            m.flattenedSignals,
+          ),
           sourceKey,
-          m.flattenedSignals["ipv4.src"] ?? m.flattenedSignals["eth.source"] ?? "",
+          m.flattenedSignals,
         );
         if (!filters.sources.has(src)) return false;
       }
       if (filters.destinations.size > 0) {
-        const destinationKey = m.flattenedSignals["ipv4.dst"] == null ? "eth.destination" : "ipv4.dst";
+        const destinationKey =
+          m.flattenedSignals["ipv4.dst"] == null
+            ? "eth.destination"
+            : "ipv4.dst";
         const dst = formatSignalValue(
+          m.flattenedSignals[destinationKey] ?? "",
+          getSignalFormat(
+            m.signalFormats,
+            destinationKey,
+            m.flattenedSignals[destinationKey] ?? "",
+            m.flattenedSignals,
+          ),
           destinationKey,
-          m.flattenedSignals["ipv4.dst"] ?? m.flattenedSignals["eth.destination"] ?? "",
+          m.flattenedSignals,
         );
         if (!filters.destinations.has(dst)) return false;
       }
@@ -108,7 +133,11 @@ export default function AnalysisPage() {
         if (cancelled) return;
         setExpressionMatchingIds(new Set());
         setExpressionMatchedCount(0);
-        setExpressionError(error instanceof Error ? error.message : "Failed to evaluate expression");
+        setExpressionError(
+          error instanceof Error
+            ? error.message
+            : "Failed to evaluate expression",
+        );
       })
       .finally(() => {
         if (!cancelled) {
@@ -124,13 +153,18 @@ export default function AnalysisPage() {
   const filteredMessages = useMemo(() => {
     if (!expressionText.trim()) return candidateMessages;
     if (expressionMatchingIds == null) return candidateMessages;
-    return candidateMessages.filter((message) => expressionMatchingIds.has(message.id));
+    return candidateMessages.filter((message) =>
+      expressionMatchingIds.has(message.id),
+    );
   }, [candidateMessages, expressionMatchingIds, expressionText]);
 
   const selectedMessage: ParsedMessage | null = useMemo(() => {
     if (!filteredMessages.length) return null;
     if (!selectedMessageId) return filteredMessages[0];
-    return filteredMessages.find((m) => m.id === selectedMessageId) ?? filteredMessages[0];
+    return (
+      filteredMessages.find((m) => m.id === selectedMessageId) ??
+      filteredMessages[0]
+    );
   }, [filteredMessages, selectedMessageId]);
 
   const selectedSignalColumnSet = useMemo(
@@ -147,7 +181,9 @@ export default function AnalysisPage() {
   }
 
   function removeSignalColumn(signalPath: string) {
-    setSignalColumns((current) => current.filter((item) => item !== signalPath));
+    setSignalColumns((current) =>
+      current.filter((item) => item !== signalPath),
+    );
   }
 
   if (!capture) return <Navigate to="/upload" replace />;
@@ -209,7 +245,9 @@ export default function AnalysisPage() {
               className="inline-flex h-6 items-center gap-1.5 rounded border border-border bg-background/60 px-2 text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
             >
               <Filter className="h-3 w-3" />
-              {expressionText.trim() ? "Edit Expression" : "Add Expression Filter"}
+              {expressionText.trim()
+                ? "Edit Expression"
+                : "Add Expression Filter"}
             </button>
             {expressionText.trim() && (
               <>
@@ -217,7 +255,9 @@ export default function AnalysisPage() {
                   {expressionText}
                 </div>
                 {expressionPending && (
-                  <span className="shrink-0 text-[10px] text-primary">Evaluating…</span>
+                  <span className="shrink-0 text-[10px] text-primary">
+                    Evaluating…
+                  </span>
                 )}
                 {!expressionPending && expressionMatchedCount != null && (
                   <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
@@ -225,7 +265,9 @@ export default function AnalysisPage() {
                   </span>
                 )}
                 {expressionError && (
-                  <span className="shrink-0 text-[10px] text-destructive">Error</span>
+                  <span className="shrink-0 text-[10px] text-destructive">
+                    Error
+                  </span>
                 )}
                 <button
                   type="button"
@@ -244,14 +286,24 @@ export default function AnalysisPage() {
             )}
           </div>
 
-          <Tabs value={activeTab} onValueChange={setActiveTab} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <Tabs
+            value={activeTab}
+            onValueChange={setActiveTab}
+            className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          >
             <div className="flex h-8 shrink-0 items-center justify-between border-b border-border px-2">
               <TabsList className="h-6 bg-transparent">
-                <TabsTrigger value="messages" className="h-5 gap-1 px-2 text-[11px]">
+                <TabsTrigger
+                  value="messages"
+                  className="h-5 gap-1 px-2 text-[11px]"
+                >
                   <Rows3 className="h-3 w-3" />
                   Messages
                 </TabsTrigger>
-                <TabsTrigger value="signals" className="h-5 gap-1 px-2 text-[11px]">
+                <TabsTrigger
+                  value="signals"
+                  className="h-5 gap-1 px-2 text-[11px]"
+                >
                   <Activity className="h-3 w-3" />
                   Signals
                 </TabsTrigger>
@@ -261,7 +313,10 @@ export default function AnalysisPage() {
               </span>
             </div>
 
-            <TabsContent value="messages" className="min-h-0 flex-1 p-0 data-[state=inactive]:hidden">
+            <TabsContent
+              value="messages"
+              className="min-h-0 flex-1 p-0 data-[state=inactive]:hidden"
+            >
               <div className="grid min-h-0 h-full grid-cols-[minmax(0,1fr)_320px] overflow-hidden">
                 <div className="min-h-0 overflow-hidden border-r border-border">
                   <div className="flex min-h-0 h-full flex-col">
@@ -277,7 +332,9 @@ export default function AnalysisPage() {
                             onClick={() => removeSignalColumn(signalPath)}
                             className="inline-flex shrink-0 items-center gap-1 rounded border border-border bg-background/70 px-1.5 py-0.5 text-[10px] text-foreground transition-colors hover:border-primary/30 hover:text-primary"
                           >
-                            <span className="max-w-40 truncate">{signalPath}</span>
+                            <span className="max-w-40 truncate">
+                              {signalPath}
+                            </span>
                             <X className="h-2.5 w-2.5" />
                           </button>
                         ))}
@@ -285,13 +342,13 @@ export default function AnalysisPage() {
                     ) : null}
 
                     <div className="min-h-0 flex-1 overflow-hidden">
-                  <MessageGrid
-                    messages={filteredMessages}
-                    selectedMessageId={selectedMessage?.id ?? null}
-                    onSelectMessage={(m) => setSelectedMessageId(m.id)}
-                    quickFilter={filters.quickFilter}
-                    signalColumns={signalColumns}
-                  />
+                      <MessageGrid
+                        messages={filteredMessages}
+                        selectedMessageId={selectedMessage?.id ?? null}
+                        onSelectMessage={(m) => setSelectedMessageId(m.id)}
+                        quickFilter={filters.quickFilter}
+                        signalColumns={signalColumns}
+                      />
                     </div>
                   </div>
                 </div>
@@ -321,14 +378,22 @@ export default function AnalysisPage() {
                     {selectedMessage ? (
                       <div className="flex-1 space-y-2 overflow-y-auto px-2 py-2 text-[11px]">
                         <div className="grid grid-cols-[72px_1fr] gap-x-2 gap-y-0.5">
-                          <span className="text-muted-foreground">Protocol</span>
+                          <span className="text-muted-foreground">
+                            Protocol
+                          </span>
                           <span>{selectedMessage.protocol}</span>
                           <span className="text-muted-foreground">Time</span>
-                          <span className="font-mono text-[10px]">{selectedMessage.timestamp}</span>
+                          <span className="font-mono text-[10px]">
+                            {selectedMessage.timestamp}
+                          </span>
                           <span className="text-muted-foreground">Summary</span>
-                          <span className="truncate">{selectedMessage.summary}</span>
+                          <span className="truncate">
+                            {selectedMessage.summary}
+                          </span>
                           <span className="text-muted-foreground">Size</span>
-                          <span className="tabular-nums">{selectedMessage.sizeBytes} B</span>
+                          <span className="tabular-nums">
+                            {selectedMessage.sizeBytes} B
+                          </span>
                         </div>
 
                         <div>
@@ -345,32 +410,55 @@ export default function AnalysisPage() {
                             Signals
                           </div>
                           <div className="grid grid-cols-[1fr_auto] gap-x-2 gap-y-px rounded border border-border bg-background/40 p-1.5">
-                            {Object.entries(selectedMessage.flattenedSignals).map(
-                              ([key, value]) => (
-                                <div key={key} className="group contents text-[10px]">
-                                  <span className="truncate text-muted-foreground">{key}</span>
-                                  <div className="flex items-center justify-end gap-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => toggleSignalColumn(key)}
-                                      className={`inline-flex h-4 w-4 items-center justify-center rounded border transition-colors ${
-                                        selectedSignalColumnSet.has(key)
-                                          ? "border-primary/30 bg-primary/12 text-primary opacity-100"
-                                          : "border-border text-muted-foreground opacity-0 hover:border-primary/30 hover:text-primary group-hover:opacity-100 focus-visible:opacity-100"
-                                      }`}
-                                      aria-label={selectedSignalColumnSet.has(key) ? `Remove ${key} column` : `Add ${key} column`}
-                                    >
-                                      {selectedSignalColumnSet.has(key) ? (
-                                        <X className="h-2.5 w-2.5" />
-                                      ) : (
-                                        <span className="text-[10px] leading-none">+</span>
-                                      )}
-                                    </button>
-                                    <span className="text-right font-mono">{formatSignalValue(key, value)}</span>
-                                  </div>
+                            {Object.entries(
+                              selectedMessage.flattenedSignals,
+                            ).map(([key, value]) => (
+                              <div
+                                key={key}
+                                className="group contents text-[10px]"
+                              >
+                                <span className="truncate text-muted-foreground">
+                                  {key}
+                                </span>
+                                <div className="flex items-center justify-end gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleSignalColumn(key)}
+                                    className={`inline-flex h-4 w-4 items-center justify-center rounded border transition-colors ${
+                                      selectedSignalColumnSet.has(key)
+                                        ? "border-primary/30 bg-primary/12 text-primary opacity-100"
+                                        : "border-border text-muted-foreground opacity-0 hover:border-primary/30 hover:text-primary group-hover:opacity-100 focus-visible:opacity-100"
+                                    }`}
+                                    aria-label={
+                                      selectedSignalColumnSet.has(key)
+                                        ? `Remove ${key} column`
+                                        : `Add ${key} column`
+                                    }
+                                  >
+                                    {selectedSignalColumnSet.has(key) ? (
+                                      <X className="h-2.5 w-2.5" />
+                                    ) : (
+                                      <span className="text-[10px] leading-none">
+                                        +
+                                      </span>
+                                    )}
+                                  </button>
+                                  <span className="text-right font-mono">
+                                    {formatSignalValue(
+                                      value,
+                                      getSignalFormat(
+                                        selectedMessage?.signalFormats,
+                                        key,
+                                        value,
+                                        selectedMessage?.flattenedSignals,
+                                      ),
+                                      key,
+                                      selectedMessage?.flattenedSignals,
+                                    )}
+                                  </span>
                                 </div>
-                              ),
-                            )}
+                              </div>
+                            ))}
                           </div>
                         </div>
                       </div>
@@ -384,7 +472,10 @@ export default function AnalysisPage() {
               </div>
             </TabsContent>
 
-            <TabsContent value="signals" className="min-h-0 flex-1 p-2 data-[state=inactive]:hidden">
+            <TabsContent
+              value="signals"
+              className="min-h-0 flex-1 p-2 data-[state=inactive]:hidden"
+            >
               <SignalView
                 messages={filteredMessages}
                 selectedMessageId={selectedMessage?.id ?? null}

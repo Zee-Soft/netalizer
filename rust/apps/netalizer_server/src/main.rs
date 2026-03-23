@@ -10,7 +10,6 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use indexmap::IndexMap;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Multipart, State},
@@ -20,6 +19,7 @@ use axum::{
 };
 use binary_parser::{Buffer, ProcessedState};
 use chrono::Utc;
+use indexmap::IndexMap;
 use message_parser::MessageParser;
 use protocol_to_hook::{ExpressionValue, gen_expression};
 use response::{
@@ -254,9 +254,9 @@ fn load_protocol_dir(dir: &Path, parser: &mut MessageParser) -> Result<()> {
         };
 
         if matches!(ext, "yml" | "dbc" | "vsdb") {
-                if let Err(error) = parser.load_file(path.clone()) {
-                    log::warn!("Skipping protocol file {}: {error:#}", path.display());
-                }
+            if let Err(error) = parser.load_file(path.clone()) {
+                log::warn!("Skipping protocol file {}: {error:#}", path.display());
+            }
         }
     }
 
@@ -312,9 +312,11 @@ fn build_message_response(
     state: &dyn ProcessedState,
 ) -> ParsedMessageDto {
     let mut ordered_signals = IndexMap::new();
+    let mut signal_formats = BTreeMap::<String, String>::new();
 
     for inst in state.get_variable_instances() {
-        let tags = inst.get_variable().get_tags();
+        let variable = inst.get_variable();
+        let tags = variable.get_tags();
         let Some(primary_tag) = tags.last() else {
             continue;
         };
@@ -323,12 +325,18 @@ fn build_message_response(
             continue;
         }
 
+        if let Some(fmt) = variable.get_format() {
+            signal_formats.insert(tag_name.to_string(), fmt.to_string());
+        }
+
         if let Some(value) = inst.get_value() {
             ordered_signals.insert(tag_name.to_string(), SignalValueDto::Number(value));
         }
     }
 
-    let signal_tree = build_signal_tree(&ordered_signals);
+    signal_formats = expand_signal_formats(&ordered_signals, &signal_formats);
+
+    let signal_tree = build_signal_tree(&ordered_signals, &signal_formats);
     let protocol = infer_protocol(ordered_signals.keys().map(|key| key.as_str()));
     let flattened_signals: BTreeMap<String, SignalValueDto> = ordered_signals.into_iter().collect();
     let signal_count = flattened_signals.len();
@@ -346,6 +354,7 @@ fn build_message_response(
             .collect::<Vec<_>>()
             .join(" "),
         flattened_signals,
+        signal_formats,
         signal_tree,
     }
 }
@@ -375,10 +384,14 @@ fn infer_protocol<'a>(tags: impl Iterator<Item = &'a str>) -> String {
 #[derive(Default)]
 struct SignalTreeBuilder {
     value: Option<SignalValueDto>,
+    format: Option<String>,
     children: IndexMap<String, SignalTreeBuilder>,
 }
 
-fn build_signal_tree(flattened: &IndexMap<String, SignalValueDto>) -> Vec<SignalNodeDto> {
+fn build_signal_tree(
+    flattened: &IndexMap<String, SignalValueDto>,
+    formats: &BTreeMap<String, String>,
+) -> Vec<SignalNodeDto> {
     let mut root = IndexMap::<String, SignalTreeBuilder>::new();
 
     for (path, value) in flattened {
@@ -389,6 +402,7 @@ fn build_signal_tree(flattened: &IndexMap<String, SignalValueDto>) -> Vec<Signal
             let node = current.entry((*part).to_string()).or_default();
             if index == parts.len() - 1 {
                 node.value = Some(value.clone());
+                node.format = resolve_signal_format(formats, path);
             }
             current = &mut node.children;
         }
@@ -414,8 +428,40 @@ fn finalize_signal_node(path: String, name: String, builder: SignalTreeBuilder) 
         name,
         path,
         value: builder.value,
+        format: builder.format,
         children,
     }
+}
+
+fn expand_signal_formats(
+    flattened: &IndexMap<String, SignalValueDto>,
+    formats: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let mut expanded = formats.clone();
+
+    for path in flattened.keys() {
+        if expanded.contains_key(path) {
+            continue;
+        }
+
+        if let Some(format) = resolve_signal_format(formats, path) {
+            expanded.insert(path.clone(), format);
+        }
+    }
+
+    expanded
+}
+
+fn resolve_signal_format(formats: &BTreeMap<String, String>, path: &str) -> Option<String> {
+    if let Some(format) = formats.get(path) {
+        return Some(format.clone());
+    }
+
+    let prefix = format!("{path}.");
+    formats
+        .iter()
+        .find(|(candidate, _)| candidate.starts_with(&prefix))
+        .map(|(_, format)| format.clone())
 }
 
 fn internal_error(error: impl std::fmt::Display) -> (StatusCode, Json<ErrorResponseDto>) {

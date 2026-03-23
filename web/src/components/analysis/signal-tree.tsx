@@ -4,6 +4,37 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { formatSignalValue } from "@/lib/signal-format";
 import type { SignalNode } from "@/types/analysis";
 
+function getNodeFormat(node: SignalNode): string | undefined {
+  if (node.format) return node.format;
+
+  const hasSeconds = (node.children ?? []).some((child) => child.name === "seconds");
+  const hasNanoseconds = (node.children ?? []).some(
+    (child) => child.name === "nanoseconds",
+  );
+  if (hasSeconds && hasNanoseconds) return "unix_timespec";
+
+  for (const child of node.children ?? []) {
+    if (child.value === node.value) {
+      const format = getNodeFormat(child);
+      if (format) return format;
+    }
+  }
+
+  return undefined;
+}
+
+function collectNodeSignals(node: SignalNode, signals: Record<string, unknown> = {}) {
+  if (node.value !== undefined) {
+    signals[node.path] = node.value;
+  }
+
+  for (const child of node.children ?? []) {
+    collectNodeSignals(child, signals);
+  }
+
+  return signals;
+}
+
 interface SignalTreeProps {
   nodes: SignalNode[];
   activeColumnPaths?: Set<string>;
@@ -34,9 +65,15 @@ function renderColumnToggle(
           ? "border-primary/30 bg-primary/12 text-primary opacity-100"
           : "border-border text-muted-foreground opacity-0 hover:border-primary/30 hover:text-primary group-hover:opacity-100 focus-visible:opacity-100"
       }`}
-      aria-label={isActiveColumn ? `Remove ${path} column` : `Add ${path} column`}
+      aria-label={
+        isActiveColumn ? `Remove ${path} column` : `Add ${path} column`
+      }
     >
-      {isActiveColumn ? <Minus className="h-2.5 w-2.5" /> : <Plus className="h-2.5 w-2.5" />}
+      {isActiveColumn ? (
+        <Minus className="h-2.5 w-2.5" />
+      ) : (
+        <Plus className="h-2.5 w-2.5" />
+      )}
     </button>
   );
 }
@@ -83,7 +120,12 @@ function TreeRow({
         {columnToggle}
         {node.value === undefined ? null : (
           <span className="font-mono text-[10px] text-muted-foreground">
-            {formatSignalValue(node.path, node.value)}
+            {formatSignalValue(
+              node.value,
+              getNodeFormat(node),
+              node.path,
+              collectNodeSignals(node),
+            )}
           </span>
         )}
       </div>

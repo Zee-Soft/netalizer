@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use binary_parser::{Endianess, Expression, Tag, Variable, VariableInstance};
+use binary_parser::{Endianess, Expression, SignalFormat, Tag, Variable, VariableInstance};
 
 use crate::traits::EditableVariable;
 
@@ -12,6 +12,7 @@ pub struct RawEditableVariable {
 
   start: Arc<Mutex<Expression>>,
   length: Arc<Expression>,
+  format: Option<SignalFormat>,
 }
 
 impl RawEditableVariable {
@@ -21,6 +22,7 @@ impl RawEditableVariable {
     endianess: Endianess,
     start: Arc<Expression>,
     length: Arc<Expression>,
+    format: Option<SignalFormat>,
   ) -> RawEditableVariable {
     let mut tags = (*aliases).clone();
     tags.push(tag.clone());
@@ -29,6 +31,7 @@ impl RawEditableVariable {
       endianess,
       start: Arc::new(Mutex::new(start.as_ref().clone())),
       length,
+      format,
     }
   }
 }
@@ -44,6 +47,7 @@ impl EditableVariable for RawEditableVariable {
       endianess: self.endianess,
       start: Arc::new(self.start.lock().unwrap().clone().add(&add_to_start)),
       length: self.length.clone(),
+      format: self.format,
     })
   }
 }
@@ -55,6 +59,7 @@ pub struct RawVariable {
 
   start: Arc<Expression>,
   length: Arc<Expression>,
+  format: Option<SignalFormat>,
 }
 
 impl Variable for RawVariable {
@@ -76,6 +81,10 @@ impl Variable for RawVariable {
 
   fn get_length(&self) -> Arc<Expression> {
     self.length.clone()
+  }
+
+  fn get_format(&self) -> Option<SignalFormat> {
+    self.format
   }
 
   fn get_value(&self, inst: &dyn VariableInstance) -> Option<f64> {

@@ -1,53 +1,149 @@
 function formatIpv4(value: number): string {
-  const normalized = Math.trunc(value);
-  if (!Number.isFinite(normalized) || normalized < 0 || normalized > 0xffffffff) {
-    return `${value}`;
-  }
+	const normalized = Math.trunc(value);
+	if (!Number.isFinite(normalized) || normalized < 0 || normalized > 0xffffffff) {
+		return `${value}`;
+	}
 
-  const uint32 = normalized >>> 0;
-  return [
-    (uint32 >>> 24) & 0xff,
-    (uint32 >>> 16) & 0xff,
-    (uint32 >>> 8) & 0xff,
-    uint32 & 0xff,
-  ].join(".");
+	const uint32 = normalized >>> 0;
+	return [
+		(uint32 >>> 24) & 0xff,
+		(uint32 >>> 16) & 0xff,
+		(uint32 >>> 8) & 0xff,
+		uint32 & 0xff,
+	].join(".");
 }
 
 function formatMac(value: number): string {
-  const normalized = Math.trunc(value);
-  if (!Number.isFinite(normalized) || normalized < 0 || normalized > 0xffffffffffff) {
-    return `${value}`;
-  }
+	const normalized = Math.trunc(value);
+	if (!Number.isFinite(normalized) || normalized < 0 || normalized > 0xffffffffffff) {
+		return `${value}`;
+	}
 
-  const mac = BigInt(normalized);
-  const parts: string[] = [];
-  for (let shift = 40n; shift >= 0n; shift -= 8n) {
-    parts.push(Number((mac >> shift) & 0xffn).toString(16).padStart(2, "0"));
-  }
-  return parts.join(":");
+	const mac = BigInt(normalized);
+	const parts: string[] = [];
+	for (let shift = 40n; shift >= 0n; shift -= 8n) {
+		parts.push(Number((mac >> shift) & 0xffn).toString(16).padStart(2, "0"));
+	}
+	return parts.join(":");
 }
 
-const IPV4_ADDRESS_PATHS = new Set(["ipv4.src", "ipv4.dst"]);
-
-function isIpv4Path(path: string): boolean {
-  return IPV4_ADDRESS_PATHS.has(path);
+function formatTimestamp(value: number, divisor: number): string {
+	const ms = Math.trunc(value / divisor);
+	return new Date(ms).toISOString();
 }
 
-function isMacPath(path: string): boolean {
-  return path === "eth.source" || path === "eth.destination" || path === "eth.addr";
+function formatUnixTimespec(
+	path: string | undefined,
+	signals: Record<string, unknown> | null | undefined,
+): string | null {
+	if (!path || !signals) return null;
+
+	const seconds = signals[`${path}.seconds`];
+	const nanoseconds = signals[`${path}.nanoseconds`];
+	if (typeof seconds !== "number" || typeof nanoseconds !== "number") {
+		return null;
+	}
+
+	if (!Number.isFinite(seconds) || !Number.isFinite(nanoseconds)) {
+		return null;
+	}
+
+	const wholeSeconds = Math.trunc(seconds);
+	const fractionalNanoseconds = Math.trunc(nanoseconds);
+	if (fractionalNanoseconds < 0 || fractionalNanoseconds >= 1_000_000_000) {
+		return null;
+	}
+
+	const millis = wholeSeconds * 1000 + Math.trunc(fractionalNanoseconds / 1_000_000);
+	const iso = new Date(millis).toISOString();
+	const dotIndex = iso.indexOf(".");
+	if (dotIndex === -1) {
+		return iso.replace("Z", `.${fractionalNanoseconds.toString().padStart(9, "0")}Z`);
+	}
+
+	return `${iso.slice(0, dotIndex)}.${fractionalNanoseconds.toString().padStart(9, "0")}Z`;
 }
 
-export function formatSignalValue(path: string, value: unknown): string {
-  if (value == null) return "";
-  if (typeof value === "string") return value;
-  if (typeof value === "boolean") return value ? "true" : "false";
+function formatByType(
+	value: number,
+	format: string,
+	path?: string,
+	signals?: Record<string, unknown> | null,
+): string | null {
+	switch (format) {
+		case "ipv4_address":
+			return formatIpv4(value);
+		case "mac_address":
+			return formatMac(value);
+		case "unix_timespec":
+			return formatUnixTimespec(path, signals);
+		case "unix_timestamp":
+			return formatTimestamp(value, 0.001);
+		case "unix_timestamp_ms":
+			return formatTimestamp(value, 1);
+		case "unix_timestamp_us":
+			return formatTimestamp(value, 1_000);
+		case "unix_timestamp_ns":
+			return formatTimestamp(value, 1_000_000);
+		case "ntp_timestamp":
+			return formatTimestamp(value, 0.001);
+		case "hex":
+			return `0x${Math.trunc(value).toString(16)}`;
+		case "hex_decimal":
+			return `${value} (0x${Math.trunc(value).toString(16)})`;
+		default:
+			return null;
+	}
+}
 
-  if (typeof value === "number") {
-    if (isIpv4Path(path)) return formatIpv4(value);
-    if (isMacPath(path)) return formatMac(value);
-    return `${value}`;
-  }
+export function getSignalFormat(
+	formats: Record<string, string> | null | undefined,
+	path: string,
+	value?: unknown,
+	signals?: Record<string, unknown> | null | undefined,
+): string | undefined {
+	if (!formats) return undefined;
+	const exact = formats[path];
+	if (exact) return exact;
 
-  if (typeof value === "bigint") return `${value}`;
-  return JSON.stringify(value);
+	if (
+		signals &&
+		`${path}.seconds` in signals &&
+		`${path}.nanoseconds` in signals
+	) {
+		return "unix_timespec";
+	}
+
+	if (value == null || !signals) return undefined;
+
+	const prefix = `${path}.`;
+	for (const [candidate, format] of Object.entries(formats)) {
+		if (candidate.startsWith(prefix) && signals[candidate] === value) {
+			return format;
+		}
+	}
+
+	return undefined;
+}
+
+export function formatSignalValue(
+	value: unknown,
+	format?: string | null,
+	path?: string,
+	signals?: Record<string, unknown> | null,
+): string {
+	if (value == null) return "";
+	if (typeof value === "string") return value;
+	if (typeof value === "boolean") return value ? "true" : "false";
+
+	if (typeof value === "number") {
+		if (format) {
+			const formatted = formatByType(value, format, path, signals);
+			if (formatted !== null) return formatted;
+		}
+		return `${value}`;
+	}
+
+	if (typeof value === "bigint") return `${value}`;
+	return JSON.stringify(value);
 }

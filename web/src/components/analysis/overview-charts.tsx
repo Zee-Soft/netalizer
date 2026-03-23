@@ -164,8 +164,18 @@ export function SignalView({
               margin={{ left: 8, right: 8, top: 6, bottom: 4 }}
             >
               <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-              <XAxis dataKey="index" tick={{ fontSize: 9 }} tickLine={false} axisLine={false} />
-              <YAxis tick={{ fontSize: 9 }} tickLine={false} axisLine={false} width={40} />
+              <XAxis
+                dataKey="index"
+                tick={{ fontSize: 9 }}
+                tickLine={false}
+                axisLine={false}
+              />
+              <YAxis
+                tick={{ fontSize: 9 }}
+                tickLine={false}
+                axisLine={false}
+                width={40}
+              />
               <Tooltip
                 contentStyle={{
                   background: "rgba(18,18,18,0.96)",
@@ -186,8 +196,26 @@ export function SignalView({
                   strokeDasharray="3 3"
                 />
               ) : null}
-              <Area type="monotone" dataKey="value" stroke="oklch(0.72 0.14 85)" fill="oklch(0.72 0.14 85 / 0.12)" strokeWidth={1.5} />
-              <Line type="monotone" dataKey="value" stroke="oklch(0.72 0.14 85)" strokeWidth={1.5} dot={false} activeDot={{ r: 4, fill: "#f8fafc", stroke: "oklch(0.72 0.14 85)", strokeWidth: 2 }} />
+              <Area
+                type="monotone"
+                dataKey="value"
+                stroke="oklch(0.72 0.14 85)"
+                fill="oklch(0.72 0.14 85 / 0.12)"
+                strokeWidth={1.5}
+              />
+              <Line
+                type="monotone"
+                dataKey="value"
+                stroke="oklch(0.72 0.14 85)"
+                strokeWidth={1.5}
+                dot={false}
+                activeDot={{
+                  r: 4,
+                  fill: "#f8fafc",
+                  stroke: "oklch(0.72 0.14 85)",
+                  strokeWidth: 2,
+                }}
+              />
             </AreaChart>
           </ResponsiveContainer>
         </div>
@@ -205,24 +233,38 @@ export function SignalView({
                 {[
                   { label: "Samples", value: `${stats.samples}` },
                   { label: "Latest", value: formatSignalNumber(stats.latest) },
-                  { label: "Min / Max", value: `${formatSignalNumber(stats.min)} / ${formatSignalNumber(stats.max)}` },
+                  {
+                    label: "Min / Max",
+                    value: `${formatSignalNumber(stats.min)} / ${formatSignalNumber(stats.max)}`,
+                  },
                   { label: "Delta", value: formatSignalNumber(stats.delta) },
                 ].map((s) => (
-                  <div key={s.label} className="rounded border border-border bg-background/40 px-2 py-1.5">
-                    <div className="text-[9px] uppercase tracking-[0.14em] text-muted-foreground">{s.label}</div>
-                    <div className="mt-0.5 font-mono text-[11px] text-foreground">{s.value}</div>
+                  <div
+                    key={s.label}
+                    className="rounded border border-border bg-background/40 px-2 py-1.5"
+                  >
+                    <div className="text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
+                      {s.label}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[11px] text-foreground">
+                      {s.value}
+                    </div>
                   </div>
                 ))}
               </div>
 
               {selectedPoint ? (
                 <div className="rounded border border-border bg-background/40 p-2 text-[11px]">
-                  <div className="mb-1 text-[9px] uppercase tracking-[0.14em] text-muted-foreground">Selected</div>
+                  <div className="mb-1 text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
+                    Selected
+                  </div>
                   <div className="grid grid-cols-[56px_1fr] gap-x-2 gap-y-px">
                     <span className="text-muted-foreground">Index</span>
                     <span className="font-mono">{selectedPoint.index}</span>
                     <span className="text-muted-foreground">Value</span>
-                    <span className="font-mono">{formatSignalNumber(selectedPoint.value)}</span>
+                    <span className="font-mono">
+                      {formatSignalNumber(selectedPoint.value)}
+                    </span>
                     <span className="text-muted-foreground">Protocol</span>
                     <span>{selectedPoint.protocol}</span>
                   </div>
@@ -230,16 +272,24 @@ export function SignalView({
               ) : null}
 
               <div className="rounded border border-border bg-background/40 p-2">
-                <div className="mb-1 text-[9px] uppercase tracking-[0.14em] text-muted-foreground">Recent</div>
+                <div className="mb-1 text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
+                  Recent
+                </div>
                 <div className="space-y-px text-[10px]">
                   {recentPoints.map((point) => (
                     <div
                       key={point.messageId}
                       className={`grid grid-cols-[32px_72px_1fr] gap-1.5 rounded px-1 py-0.5 ${point.messageId === selectedMessageId ? "bg-primary/10" : ""}`}
                     >
-                      <span className="font-mono text-muted-foreground">{point.index}</span>
-                      <span className="font-mono text-foreground">{formatSignalNumber(point.value)}</span>
-                      <span className="truncate text-muted-foreground">{point.summary}</span>
+                      <span className="font-mono text-muted-foreground">
+                        {point.index}
+                      </span>
+                      <span className="font-mono text-foreground">
+                        {formatSignalNumber(point.value)}
+                      </span>
+                      <span className="truncate text-muted-foreground">
+                        {point.summary}
+                      </span>
                     </div>
                   ))}
                 </div>

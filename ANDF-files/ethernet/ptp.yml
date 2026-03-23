@@ -616,6 +616,7 @@ decodings:
         length: 48
         summary: true
         unit: s
+        format: unix_timestamp
       - name: Nanoseconds
         length: 32
         summary: true

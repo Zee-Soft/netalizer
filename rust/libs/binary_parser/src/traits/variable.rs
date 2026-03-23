@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
 use core::fmt::Debug;
+use core::fmt;
+use core::str::FromStr;
 
 use crate::expression::Number;
 use crate::tags::Tag;
@@ -12,6 +14,54 @@ pub enum Endianess {
   LittleEndian,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignalFormat {
+  Decimal,
+  Hex,
+  HexDecimal,
+  MacAddress,
+  Ipv4Address,
+  Ipv6Address,
+  TrueFalse,
+  UnixTimestamp,
+  UnixTimespec,
+}
+
+impl fmt::Display for SignalFormat {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self {
+      SignalFormat::Decimal => write!(f, "decimal"),
+      SignalFormat::Hex => write!(f, "hex"),
+      SignalFormat::HexDecimal => write!(f, "hex_decimal"),
+      SignalFormat::MacAddress => write!(f, "mac_address"),
+      SignalFormat::Ipv4Address => write!(f, "ipv4_address"),
+      SignalFormat::Ipv6Address => write!(f, "ipv6_address"),
+      SignalFormat::TrueFalse => write!(f, "tf"),
+      SignalFormat::UnixTimestamp => write!(f, "unix_timestamp"),
+      SignalFormat::UnixTimespec => write!(f, "unix_timespec"),
+    }
+  }
+}
+
+impl FromStr for SignalFormat {
+  type Err = String;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    match s {
+      "decimal" => Ok(SignalFormat::Decimal),
+      "hex" => Ok(SignalFormat::Hex),
+      "hex_decimal" => Ok(SignalFormat::HexDecimal),
+      "mac_address" => Ok(SignalFormat::MacAddress),
+      "ipv4_address" => Ok(SignalFormat::Ipv4Address),
+      "ipv6_address" => Ok(SignalFormat::Ipv6Address),
+      "tf" => Ok(SignalFormat::TrueFalse),
+      "unix_timestamp" => Ok(SignalFormat::UnixTimestamp),
+      "unix_timespec" => Ok(SignalFormat::UnixTimespec),
+      _ => Err(format!("unknown signal format: {s}")),
+    }
+  }
+}
+
 pub trait Variable: Send + Sync {
   fn is_using_tag(&self, tag: &Arc<Tag>) -> bool;
   fn get_tags(&self) -> Arc<Vec<Arc<Tag>>>;
@@ -19,6 +69,10 @@ pub trait Variable: Send + Sync {
   fn get_start(&self) -> Arc<Expression>;
   fn get_length(&self) -> Arc<Expression>;
   fn get_endianess(&self) -> Endianess;
+
+  fn get_format(&self) -> Option<SignalFormat> {
+    None
+  }
 
   fn get_value(&self, inst: &dyn VariableInstance) -> Option<Number>;
   fn get_value_as_string(&self, inst: &dyn VariableInstance) -> Option<String> {

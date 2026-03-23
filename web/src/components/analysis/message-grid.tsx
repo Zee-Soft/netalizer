@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { AgGridReact } from "ag-grid-react";
 import type { ColDef } from "ag-grid-community";
-import { formatSignalValue } from "@/lib/signal-format";
+import { formatSignalValue, getSignalFormat } from "@/lib/signal-format";
 import type { ParsedMessage } from "@/types/analysis";
 
 import "ag-grid-community/styles/ag-grid.css";
@@ -16,8 +16,16 @@ interface MessageGridProps {
 }
 
 function signalGetter(key: string) {
-  return (params: { data?: ParsedMessage }) =>
-    formatSignalValue(key, params.data?.flattenedSignals[key]);
+  return (params: { data?: ParsedMessage }) => {
+    const signals = params.data?.flattenedSignals;
+    const value = signals?.[key];
+    return formatSignalValue(
+      value,
+      getSignalFormat(params.data?.signalFormats, key, value, signals),
+      key,
+      signals,
+    );
+  };
 }
 
 export function MessageGrid({
@@ -40,10 +48,14 @@ export function MessageGrid({
         valueGetter: (params) => {
           const s = params.data?.flattenedSignals;
           if (!s) return "";
+          const f = params.data?.signalFormats;
           const sourceKey = s["ipv4.src"] == null ? "eth.source" : "ipv4.src";
+          const value = s[sourceKey] ?? "";
           return formatSignalValue(
+            value,
+            getSignalFormat(f, sourceKey, value, s),
             sourceKey,
-            s["ipv4.src"] ?? s["eth.source"] ?? "",
+            s,
           );
         },
       },
@@ -55,10 +67,15 @@ export function MessageGrid({
         valueGetter: (params) => {
           const s = params.data?.flattenedSignals;
           if (!s) return "";
-          const destinationKey = s["ipv4.dst"] == null ? "eth.destination" : "ipv4.dst";
+          const f = params.data?.signalFormats;
+          const destinationKey =
+            s["ipv4.dst"] == null ? "eth.destination" : "ipv4.dst";
+          const value = s[destinationKey] ?? "";
           return formatSignalValue(
+            value,
+            getSignalFormat(f, destinationKey, value, s),
             destinationKey,
-            s["ipv4.dst"] ?? s["eth.destination"] ?? "",
+            s,
           );
         },
       },

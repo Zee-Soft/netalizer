@@ -520,6 +520,7 @@ decodings:
   MACAddress:
     length: 48
     type: group
+    format: mac_address
     fields:
       - name: MAC Address
         length: 48

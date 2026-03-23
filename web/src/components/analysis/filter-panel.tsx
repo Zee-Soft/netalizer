@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { EMPTY_FILTERS, type Filters } from "@/lib/analysis-filters";
 import { getExpressionModelExpression } from "@/lib/expression-builder";
-import { formatSignalValue } from "@/lib/signal-format";
+import { formatSignalValue, getSignalFormat } from "@/lib/signal-format";
 import type { ParsedCapture } from "@/types/analysis";
 
 interface FilterPanelProps {
@@ -25,15 +25,17 @@ function toggleSet(current: Set<string>, value: string): Set<string> {
   return next;
 }
 
-function extractFacet(
-  capture: ParsedCapture,
-  ...keys: string[]
-): FacetEntry[] {
+function extractFacet(capture: ParsedCapture, ...keys: string[]): FacetEntry[] {
   const counts = new Map<string, number>();
   for (const msg of capture.messages) {
     for (const key of keys) {
       const val = msg.flattenedSignals[key];
-      const formatted = formatSignalValue(key, val);
+      const formatted = formatSignalValue(
+        val,
+        getSignalFormat(msg.signalFormats, key, val, msg.flattenedSignals),
+        key,
+        msg.flattenedSignals,
+      );
       if (formatted) {
         counts.set(formatted, (counts.get(formatted) ?? 0) + 1);
         break;
@@ -231,9 +233,7 @@ export function FilterPanel({
               sources: toggleSet(filters.sources, v),
             })
           }
-          onClear={() =>
-            onFiltersChange({ ...filters, sources: new Set() })
-          }
+          onClear={() => onFiltersChange({ ...filters, sources: new Set() })}
         />
 
         {/* Destination addresses */}
@@ -255,3 +255,4 @@ export function FilterPanel({
     </aside>
   );
 }
+

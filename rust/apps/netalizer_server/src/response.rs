@@ -9,6 +9,8 @@ pub struct SignalNodeDto {
     pub path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<SignalValueDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
     #[schema(no_recursion)]
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub children: Vec<SignalNodeDto>,
@@ -54,6 +56,8 @@ pub struct ParsedMessageDto {
     pub size_bytes: usize,
     pub raw_hex: String,
     pub flattened_signals: std::collections::BTreeMap<String, SignalValueDto>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty", default)]
+    pub signal_formats: std::collections::BTreeMap<String, String>,
     pub signal_tree: Vec<SignalNodeDto>,
 }
 

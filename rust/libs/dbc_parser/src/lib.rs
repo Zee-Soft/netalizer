@@ -77,6 +77,7 @@ pub fn gen_hook_from_dbc_string(dbc_string: &str) -> Result<Protocol> {
           enable: None,
           extend: None,
           fields: signals,
+          format: None,
           long_name: None,
           name: Some(name.to_string()),
           recursion: None,

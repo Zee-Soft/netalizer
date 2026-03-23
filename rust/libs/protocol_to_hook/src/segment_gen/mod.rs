@@ -27,7 +27,8 @@ use crate::{
   variables::RawEditableVariable,
 };
 use binary_parser::{
-  Endianess, Expression, LoopState, NextSegment, Number, OperatorType, Tag, Token, VariableType,
+  Endianess, Expression, LoopState, NextSegment, Number, OperatorType, SignalFormat, Tag, Token,
+  VariableType,
 };
 use segment_builder::{
   BuildNextSegment, SchemaVar, build_segment_to_next_segment, get_length_of_schema,
@@ -187,6 +188,7 @@ pub fn get_segment_recur_single(
             Endianess::BigEndian,
             Arc::new(Expression::Constant(0.0)),
             Arc::new(gen_expression_option(&hook.length, &states, &tag)),
+            None,
           )),
           next_segment: next_segment.clone(),
         })))
@@ -298,6 +300,10 @@ fn get_group_variable(
       tag,
     )),
     Arc::new(Expression::Constant(*length)),
+    group
+      .format
+      .as_deref()
+      .and_then(|value| value.parse::<SignalFormat>().ok()),
   ))
 }
 

@@ -8,11 +8,11 @@ export default function NotFoundPage() {
         <p className="text-[10px] uppercase tracking-[0.24em] text-muted-foreground">
           404
         </p>
-        <h1 className="text-lg font-semibold tracking-tight">
-          Page not found
-        </h1>
+        <h1 className="text-lg font-semibold tracking-tight">Page not found</h1>
         <Link to="/upload">
-          <Button size="sm" className="mt-1">Upload</Button>
+          <Button size="sm" className="mt-1">
+            Upload
+          </Button>
         </Link>
       </div>
     </main>

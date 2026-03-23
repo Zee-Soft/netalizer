@@ -9,6 +9,8 @@
 
 use std::{collections::HashMap, sync::Arc};
 
+use binary_parser::SignalFormat;
+
 use crate::serde_decoding::Variable;
 use crate::variables::RawEditableVariable;
 use crate::{expression_parser::gen_expression_option, traits::EditableVariable};
@@ -92,5 +94,9 @@ pub fn get_variable(
       states,
       tag.as_str(),
     )),
+    variable
+      .format
+      .as_deref()
+      .and_then(|s| s.parse::<SignalFormat>().ok()),
   ))
 }

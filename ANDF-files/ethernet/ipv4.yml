@@ -589,7 +589,5 @@ decodings:
         tag: mf
         length: 1
   IPV4Address:
-    type: group
-    fields:
-      - name: ipv4 address
-        length: 32
+    length: 32
+    format: ipv4_address

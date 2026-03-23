@@ -113,6 +113,7 @@ pub fn gen_hook_from_vsdb_file(file: &Path) -> Result<Protocol> {
           enable: None,
           extend: None,
           fields: signals,
+          format: None,
           long_name: None,
           name: Some(msg.description.clone()),
           recursion: None,

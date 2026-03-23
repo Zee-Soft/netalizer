@@ -556,6 +556,8 @@ decodings:
           - name: Congestion Experienced
             value: 3
   IPV6Address:
+    type: group
     fields:
       - name: ipv6 address
         length: 128
+        format: ipv6_address

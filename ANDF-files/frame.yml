@@ -9,7 +9,14 @@ hooks:
         - name: version
           length: 8
         - name: timestamp
-          length: 128
+          type: group
+          format: unix_timespec
+          fields:
+            - name: seconds
+              length: 64
+              format: unix_timestamp
+            - name: nanoseconds
+              length: 64
         - name: type
           length: 8
           states:

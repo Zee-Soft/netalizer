@@ -99,6 +99,8 @@ pub struct Group {
   pub tag: Option<String>,
   /// Reference to a named decoding to inline (type reuse).
   pub extend: Option<String>,
+  /// Display format applied to the synthetic group value.
+  pub format: Option<String>,
   /// Alternative absolute tag paths for cross-protocol references.
   pub aliases: Option<Vec<String>>,
   /// Explicit bit offset — makes this an overlay group (does not advance buffer).

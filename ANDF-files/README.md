@@ -348,7 +348,14 @@ This is also used in state ranges to define value ranges (see [States](#states-e
 | `hex` | Hexadecimal display | `0x2A` |
 | `hex_decimal` | Both hex and decimal | `0x2A (42)` |
 | `mac_address` | MAC address colon notation | `00:1A:2B:3C:4D:5E` |
+| `ipv4_address` | IPv4 dotted-quad notation | `192.168.1.1` |
+| `ipv6_address` | IPv6 colon-hex notation | `2001:0db8::1` |
 | `tf` | True/False boolean display | `True` / `False` |
+| `unix_timestamp` | Seconds since 1970-01-01 UTC | `2024-03-23 12:34:56` |
+| `unix_timestamp_ms` | Milliseconds since 1970-01-01 UTC | `2024-03-23 12:34:56.789` |
+| `unix_timestamp_us` | Microseconds since 1970-01-01 UTC | `2024-03-23 12:34:56.789012` |
+| `unix_timestamp_ns` | Nanoseconds since 1970-01-01 UTC | `2024-03-23 12:34:56.789012345` |
+| `ntp_timestamp` | Seconds since 1900-01-01 (NTP epoch) | `2024-03-23 12:34:56` |
 
 ### Structure
 
