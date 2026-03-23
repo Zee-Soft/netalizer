@@ -1,8 +1,8 @@
 #![cfg(feature = "can")]
 
 use anyhow::Result;
-use socketcan::tokio::CanFdSocket;
 use socketcan::EmbeddedFrame;
+use socketcan::tokio::CanFdSocket;
 use socketcan::{CanAnyFrame, Id};
 
 use futures::stream::StreamExt;

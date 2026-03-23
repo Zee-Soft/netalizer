@@ -1,6 +1,6 @@
 use anyhow::Result;
 use futures_util::SinkExt;
-use futures_util::{future, pin_mut, stream::TryStreamExt, StreamExt};
+use futures_util::{StreamExt, future, pin_mut, stream::TryStreamExt};
 use std::net::SocketAddr;
 
 use tokio::task::JoinHandle;

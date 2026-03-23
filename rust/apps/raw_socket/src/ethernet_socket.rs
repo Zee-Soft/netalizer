@@ -1,8 +1,8 @@
 use anyhow::{Context, Result};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
-use tokio::sync::mpsc::Sender;
 use tokio::sync::Mutex;
+use tokio::sync::mpsc::Sender;
 
 pub async fn subscribe_to_ethernet_socket(
   device: pcap::Device,

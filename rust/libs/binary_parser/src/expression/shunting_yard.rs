@@ -1,6 +1,6 @@
+use super::Token;
 use super::reverse_polish::reverse_polish_compressor;
 use super::token::OperatorType;
-use super::Token;
 
 // https://en.wikipedia.org/wiki/Order_of_operations#Programming_languages
 fn get_operator_precedence(token: &Token) -> u32 {
@@ -148,8 +148,8 @@ mod tests {
   use crate::expression::token::FunctionType;
 
   use super::super::token::OperatorType;
-  use super::shunting_yard_rec;
   use super::Token;
+  use super::shunting_yard_rec;
   #[test]
   fn multiple_then_subtract_token() {
     let val = shunting_yard_rec(vec![

@@ -27,7 +27,9 @@ impl FileFormat {
 pub enum FrameSource {
   Pcap(Vec<pcap_parser::Packet>),
   #[cfg(feature = "vsb")]
-  Vsb { path: std::ffi::CString },
+  Vsb {
+    path: std::ffi::CString,
+  },
 }
 
 impl FrameSource {
@@ -44,8 +46,7 @@ impl FrameSource {
         #[cfg(feature = "vsb")]
         {
           let path_str = path.to_str().context("Path contains invalid UTF-8")?;
-          let c_path =
-            std::ffi::CString::new(path_str).context("Path contains null byte")?;
+          let c_path = std::ffi::CString::new(path_str).context("Path contains null byte")?;
           return Ok(FrameSource::Vsb { path: c_path });
         }
         #[cfg(not(feature = "vsb"))]

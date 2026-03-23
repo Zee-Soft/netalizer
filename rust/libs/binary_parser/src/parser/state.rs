@@ -1,3 +1,5 @@
+use crate::Endianess;
+use crate::Hook;
 use crate::buffer::Buffer;
 use crate::expression::Expression;
 use crate::expression::Number;
@@ -12,8 +14,6 @@ use crate::traits::SchemaInitializer;
 use crate::traits::SchemaInstance;
 use crate::traits::State;
 use crate::traits::VariableInstance;
-use crate::Endianess;
-use crate::Hook;
 
 use log::{debug, trace};
 use std::collections::HashMap;
@@ -31,9 +31,12 @@ pub struct ParseState {
 impl ParseState {
   pub fn new(buffer: Arc<Buffer>, hooks: Arc<Hooks>) -> Arc<RwLock<dyn State>> {
     let buffer_len = buffer.get_buffer_bit_size() as f64;
-    debug!("[ParseState] new: buffer={} bits ({} bytes), {} hook locations",
-      buffer_len as u64, buffer_len as u64 / 8,
-      hooks.location_count());
+    debug!(
+      "[ParseState] new: buffer={} bits ({} bytes), {} hook locations",
+      buffer_len as u64,
+      buffer_len as u64 / 8,
+      hooks.location_count()
+    );
     let state = Arc::new(RwLock::new(ParseState {
       buffer,
       buffer_position: 0,
@@ -59,8 +62,10 @@ impl ParseState {
     static_scheme
       .parse(&(state.clone() as Arc<RwLock<dyn State>>), &hooks.clone())
       .unwrap();
-    trace!("[ParseState] initial schema parsed, {} instances",
-      state.read().unwrap().instances.len());
+    trace!(
+      "[ParseState] initial schema parsed, {} instances",
+      state.read().unwrap().instances.len()
+    );
     state as Arc<RwLock<dyn State>>
   }
 }
@@ -183,12 +188,9 @@ impl ProcessedState for ParseState {
     self
       .instances
       .iter()
-      .filter(|inst| {
-        match inst.read() { Ok(inst) => {
-          inst.get_start() >= bit_start && inst.get_end() <= bit_end
-        } _ => {
-          false
-        }}
+      .filter(|inst| match inst.read() {
+        Ok(inst) => inst.get_start() >= bit_start && inst.get_end() <= bit_end,
+        _ => false,
       })
       .flat_map(|inst| {
         inst

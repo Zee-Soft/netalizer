@@ -4,10 +4,10 @@ use std::sync::RwLock;
 use core::fmt::Debug;
 
 use super::State;
+use crate::Hooks;
 use crate::tags::Tag;
 use crate::traits::Variable;
 use crate::traits::VariableInstance;
-use crate::Hooks;
 
 use anyhow::Result;
 

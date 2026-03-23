@@ -43,20 +43,17 @@ impl Tag {
     // Slow path: write lock only when creating a new tag
     let mut hashmap = TAG_HASHMAP.write().unwrap();
     // Double-check after acquiring write lock (another thread may have inserted)
-    hashmap
-      .get(name)
-      .cloned()
-      .unwrap_or_else(|| {
-        let name = String::from(name);
-        let tag = Tag {
-          number: (hashmap.len() + 1) as u64,
-          depth: name.split('.').count() as u32 - 1,
-          name: name.clone(),
-        };
-        let og_tag: Arc<Tag> = Arc::new(tag);
-        hashmap.insert(name, og_tag.clone());
-        og_tag
-      })
+    hashmap.get(name).cloned().unwrap_or_else(|| {
+      let name = String::from(name);
+      let tag = Tag {
+        number: (hashmap.len() + 1) as u64,
+        depth: name.split('.').count() as u32 - 1,
+        name: name.clone(),
+      };
+      let og_tag: Arc<Tag> = Arc::new(tag);
+      hashmap.insert(name, og_tag.clone());
+      og_tag
+    })
   }
 
   pub fn get_name(&self) -> &str {

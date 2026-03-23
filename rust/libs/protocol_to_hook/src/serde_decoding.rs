@@ -76,22 +76,16 @@ pub struct LoopState {
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum Loop {
   /// Repeat while expression is truthy (checked before each iteration)
-  While {
-    expression: ExpressionValue,
-  },
+  While { expression: ExpressionValue },
   /// Execute once, then repeat while truthy (checked after each iteration)
-  DoWhile {
-    expression: ExpressionValue,
-  },
+  DoWhile { expression: ExpressionValue },
   /// Loop with explicit state counters; expression = iteration count
   For {
     states: Vec<LoopState>,
     expression: ExpressionValue,
   },
   /// Repeat a fixed number of times (expression evaluated once)
-  Count {
-    expression: ExpressionValue,
-  },
+  Count { expression: ExpressionValue },
 }
 
 /// A group field (`type: group`) — container with nested child fields.

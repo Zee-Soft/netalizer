@@ -48,14 +48,15 @@ impl Parser {
     hook_tag: &Arc<Tag>,
   ) -> Option<Arc<RwLock<dyn ProcessedState>>> {
     debug!("[Parser] parse_message: looking up hook {:?}", hook_tag);
-    let hook = self
-      .hooks
-      .get_schema(&hook_tag, &*state.read().unwrap())?;
+    let hook = self.hooks.get_schema(&hook_tag, &*state.read().unwrap())?;
 
     debug!("[Parser] parse_message: hook found, parsing schema");
     match hook.get_schema().parse(&state, &self.hooks).ok() {
       None => {
-        warn!("[Parser] parse_message: schema parse failed for {:?}", hook_tag);
+        warn!(
+          "[Parser] parse_message: schema parse failed for {:?}",
+          hook_tag
+        );
         return None;
       }
       _ => (),
@@ -73,17 +74,31 @@ impl Parser {
 
   pub fn parse_buffer(&self, buffer: Arc<Buffer>) -> Option<Arc<RwLock<dyn ProcessedState>>> {
     let buf_size = buffer.get_buffer_bit_size();
-    info!("[Parser] parse_buffer: {} bits ({} bytes), {} hooks across {} locations",
-      buf_size, buf_size / 8, self.hooks.total_hook_count(), self.hooks.location_count());
+    info!(
+      "[Parser] parse_buffer: {} bits ({} bytes), {} hooks across {} locations",
+      buf_size,
+      buf_size / 8,
+      self.hooks.total_hook_count(),
+      self.hooks.location_count()
+    );
     let state = ParseState::new(buffer, self.hooks.clone());
     let result = self.parse_message(state, &ROOT_TAG);
     match &result {
       Some(r) => {
         let r = r.read().unwrap();
         let instances = r.get_variable_instances();
-        info!("[Parser] parse complete: {} variable instances", instances.len());
+        info!(
+          "[Parser] parse complete: {} variable instances",
+          instances.len()
+        );
         for inst in &instances {
-          debug!("[Parser]   {:?} = {:?} (bits {}..{})", inst.get_variable().get_tags(), inst.get_value(), inst.get_start(), inst.get_end());
+          debug!(
+            "[Parser]   {:?} = {:?} (bits {}..{})",
+            inst.get_variable().get_tags(),
+            inst.get_value(),
+            inst.get_start(),
+            inst.get_end()
+          );
         }
       }
       None => warn!("[Parser] parse_buffer returned None (no hook matched)"),

@@ -1,6 +1,6 @@
 version: 1.0.0
 hooks:
-  - expression: "1" # always true
+  - expression: frame.type == 0
     location: frame.payload
     decoding:
       name: CAN_Frame

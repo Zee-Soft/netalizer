@@ -170,7 +170,11 @@ impl Signal {
             Ok(SigType::StateEncoded {
               start,
               length,
-              endianness: if endianness_val == 0 { Endian::Big } else { Endian::Little },
+              endianness: if endianness_val == 0 {
+                Endian::Big
+              } else {
+                Endian::Little
+              },
               decoding: DecodingType::from_u32(captures[1].parse().unwrap()),
               states: HashMap::new(),
             })
@@ -182,7 +186,8 @@ impl Signal {
         re.captures(&equation)
           .map(|captures| {
             let byte_start: u32 = captures[1].parse().unwrap();
-            let length: u32 = captures.get(3)
+            let length: u32 = captures
+              .get(3)
               .and_then(|m| m.as_str().parse().ok())
               .unwrap_or(0);
             Ok(SigType::Text {

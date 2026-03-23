@@ -51,9 +51,9 @@ impl VariableInstance for GroupVariableInstance {
   }
 
   fn get_raw_value(&self) -> Option<Number> {
-    self.end_location.and_then(|v| {
-      self.buffer.get_value_range(self.start_location, v, true)
-    })
+    self
+      .end_location
+      .and_then(|v| self.buffer.get_value_range(self.start_location, v, true))
   }
 
   fn get_value(&self) -> Option<f64> {

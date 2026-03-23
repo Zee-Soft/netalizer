@@ -10,7 +10,7 @@ use log::info;
 use binary_parser::{Buffer, Parser};
 use message_parser::MessageParser;
 
-use source::{FrameSource, FileFormat};
+use source::{FileFormat, FrameSource};
 
 #[derive(ClapParser, Debug)]
 #[command(name = "file_reader", about = "Read and parse PCAP/VSB capture files")]
@@ -68,8 +68,7 @@ fn main() -> Result<()> {
 
   info!(
     "Done. Parsed {}/{} frames successfully.",
-    parsed_count,
-    total_frames
+    parsed_count, total_frames
   );
 
   Ok(())

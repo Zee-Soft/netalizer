@@ -56,8 +56,7 @@ pub fn parse_pcapng(data: &[u8]) -> Result<PcapNgFile, PcapError> {
     }
 
     // Verify trailing block length matches
-    let trailer_len =
-      read_u32(&data[offset + block_total_len - 4..], little_endian) as usize;
+    let trailer_len = read_u32(&data[offset + block_total_len - 4..], little_endian) as usize;
     if trailer_len != block_total_len {
       return Err(PcapError::BlockLengthMismatch {
         header: block_total_len as u32,
@@ -77,24 +76,15 @@ pub fn parse_pcapng(data: &[u8]) -> Result<PcapNgFile, PcapError> {
           });
         }
 
-        let bom = u32::from_ne_bytes([
-          block_body[0],
-          block_body[1],
-          block_body[2],
-          block_body[3],
-        ]);
+        let bom = u32::from_ne_bytes([block_body[0], block_body[1], block_body[2], block_body[3]]);
 
         little_endian = match bom {
           PCAPNG_BYTE_ORDER_MAGIC => true,
           PCAPNG_BYTE_ORDER_MAGIC_SWAPPED => false,
           _ => {
             // Re-read with swapped endianness and retry
-            let bom_le = u32::from_le_bytes([
-              block_body[0],
-              block_body[1],
-              block_body[2],
-              block_body[3],
-            ]);
+            let bom_le =
+              u32::from_le_bytes([block_body[0], block_body[1], block_body[2], block_body[3]]);
             if bom_le == PCAPNG_BYTE_ORDER_MAGIC {
               true
             } else {
@@ -157,8 +147,7 @@ pub fn parse_pcapng(data: &[u8]) -> Result<PcapNgFile, PcapError> {
           .ok_or(PcapError::MissingInterface(interface_id))?;
 
         let timestamp_raw = ((ts_high as u64) << 32) | ts_low as u64;
-        let (ts_secs, ts_subsecs, nano_resolution) =
-          resolve_timestamp(timestamp_raw, iface);
+        let (ts_secs, ts_subsecs, nano_resolution) = resolve_timestamp(timestamp_raw, iface);
 
         let cap = captured_len as usize;
         if 20 + cap > block_body.len() {

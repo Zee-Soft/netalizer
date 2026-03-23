@@ -23,7 +23,11 @@ impl Hooks {
 
   pub fn add_hook(&mut self, hook: &Arc<Hook>) {
     let location = hook.as_ref().get_location();
-    debug!("Registering hook at location {:?} with expression {:?}", location, hook.get_expression());
+    debug!(
+      "Registering hook at location {:?} with expression {:?}",
+      location,
+      hook.get_expression()
+    );
     match self.hooks.get_mut(&location) {
       Some(hooks) => hooks.push(hook.clone()),
       None => {
@@ -33,7 +37,11 @@ impl Hooks {
   }
 
   pub fn get_schema(&self, tag: &Arc<Tag>, state: &dyn State) -> Option<Arc<Hook>> {
-    trace!("Hook lookup for tag {:?} ({} registered locations)", tag, self.hooks.len());
+    trace!(
+      "Hook lookup for tag {:?} ({} registered locations)",
+      tag,
+      self.hooks.len()
+    );
     match self.hooks.get(tag) {
       None => {
         trace!("  No hooks registered for {:?}", tag);
@@ -52,7 +60,11 @@ impl Hooks {
             }
           }
         }
-        warn!("  No hook matched for {:?} (all {} expressions evaluated to 0 or None)", tag, hooks.len());
+        warn!(
+          "  No hook matched for {:?} (all {} expressions evaluated to 0 or None)",
+          tag,
+          hooks.len()
+        );
         None
       }
     }

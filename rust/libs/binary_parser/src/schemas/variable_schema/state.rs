@@ -1,10 +1,10 @@
 use std::sync::{Arc, RwLock};
 
 use crate::{
+  Buffer, Expression, Hook, NextSegment, Tag, Variable, VariableInstance, VariableType,
   expression::Number,
   hooks::Hooks,
   traits::{PreprocessedState, ProcessedState, Schema, SchemaInstance, State},
-  Buffer, Expression, Hook, NextSegment, Tag, Variable, VariableInstance, VariableType,
 };
 
 use super::group_variable::GroupVariableSchema;
@@ -232,12 +232,9 @@ impl ProcessedState for VariableSchemaInstance {
     self
       .instances
       .iter()
-      .filter(|inst| {
-        match inst.read() { Ok(inst) => {
-          inst.get_start() >= bit_start && inst.get_end() <= bit_end
-        } _ => {
-          false
-        }}
+      .filter(|inst| match inst.read() {
+        Ok(inst) => inst.get_start() >= bit_start && inst.get_end() <= bit_end,
+        _ => false,
       })
       .flat_map(|inst| {
         inst

@@ -1,8 +1,10 @@
 use std::sync::Arc;
 
-use anyhow::{ Error, Result};
+use anyhow::{Error, Result};
 use can_dbc::DBC;
-use protocol_to_hook::{DecodingSchema, Endianess, Field, ExpressionValue, Group, HookLister, Protocol, State, Variable};
+use protocol_to_hook::{
+  DecodingSchema, Endianess, ExpressionValue, Field, Group, HookLister, Protocol, State, Variable,
+};
 
 use log::info;
 
@@ -85,16 +87,14 @@ pub fn gen_hook_from_dbc_string(dbc_string: &str) -> Result<Protocol> {
     }
   }).collect::<Vec<HookLister>>();
 
-  Ok(Protocol {
-    hooks: messages,
-  })
+  Ok(Protocol { hooks: messages })
 }
 
 #[cfg(test)]
 mod tests {
   use binary_parser::Parser;
-use log::LevelFilter;
-use protocol_to_hook::gen_hook_from_protocol;
+  use log::LevelFilter;
+  use protocol_to_hook::gen_hook_from_protocol;
 
   use super::*;
 
@@ -246,17 +246,15 @@ VAL_ 984 Lines_Hud 15 "none" 11 "grey_yellow" 8 "green_red" 7 "yellow_grey" 6 "g
 
     let hooks = gen_hook_from_protocol(protocol)?;
     let mut parser = hooks
-        .into_iter()
-        .map(Arc::new)
-        .fold(Parser::new(), |mut parser, hook| {
-          parser.add_hook(hook);
-          parser
-        });
+      .into_iter()
+      .map(Arc::new)
+      .fold(Parser::new(), |mut parser, hook| {
+        parser.add_hook(hook);
+        parser
+      });
 
     println!("{:#?}", parser);
 
     Ok(())
-
   }
-
 }

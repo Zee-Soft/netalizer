@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
+use crate::Expression;
 use crate::tags::Tag;
 use crate::traits::VariableInstance;
 use crate::traits::{Endianess, Variable};
-use crate::Expression;
 
 pub struct RawVariable {
   tags: Arc<Vec<Arc<Tag>>>,

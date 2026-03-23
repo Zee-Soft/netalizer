@@ -4,18 +4,18 @@ mod state;
 use std::sync::Arc;
 use std::sync::RwLock;
 
+use crate::Hooks;
 use crate::hooks;
 use crate::traits::PreprocessedState;
 use crate::traits::SchemaInitializer;
-use crate::Hooks;
 use state::VariableSchemaInstance;
 
 use super::StaticSchema;
+use crate::Variable;
 use crate::expression::Expression;
 use crate::tags::Tag;
 use crate::traits::Schema;
 use crate::traits::State;
-use crate::Variable;
 
 use anyhow::{Error, Result};
 use log::{debug, trace, warn};
@@ -70,13 +70,13 @@ pub struct VariableSchemaInitializer {
 
 impl VariableSchemaInitializer {
   pub fn new(starting_group: Arc<NextSegment>) -> Result<VariableSchemaInitializer> {
-    match starting_group.clone().as_ref() { NextSegment::GroupStart { .. } => {
-      Ok(VariableSchemaInitializer { starting_group })
-    } _ => { match starting_group.clone().as_ref() { NextSegment::Schema { .. } => {
-      Ok(VariableSchemaInitializer { starting_group })
-    } _ => {
-      Err(Error::msg("VariableSchema must start with a group"))
-    }}}}
+    match starting_group.clone().as_ref() {
+      NextSegment::GroupStart { .. } => Ok(VariableSchemaInitializer { starting_group }),
+      _ => match starting_group.clone().as_ref() {
+        NextSegment::Schema { .. } => Ok(VariableSchemaInitializer { starting_group }),
+        _ => Err(Error::msg("VariableSchema must start with a group")),
+      },
+    }
   }
 }
 
@@ -111,25 +111,32 @@ fn process_schema(
         .solve_with_segment(expression, if_true)
         .unwrap_or(0.0);
       let took_true = result != 0.0;
-      trace!("[If] @ bit {} expression {:?} => {} (branch={})", buf_pos, expression, result, if took_true { "true" } else { "false" });
-      Ok(
-        if took_true {
-          Some(if_true.clone())
-        } else {
-          if_false.clone()
-        },
-      )
+      trace!(
+        "[If] @ bit {} expression {:?} => {} (branch={})",
+        buf_pos,
+        expression,
+        result,
+        if took_true { "true" } else { "false" }
+      );
+      Ok(if took_true {
+        Some(if_true.clone())
+      } else {
+        if_false.clone()
+      })
     }
     NextSegment::Switch {
       cases,
       default,
       expression,
     } => {
-      let result = state
-        .read()
-        .unwrap()
-        .solve(expression);
-      trace!("[Switch] @ bit {} expression {:?} => {:?} (cases: {:?})", buf_pos, expression, result, cases.keys().collect::<Vec<_>>());
+      let result = state.read().unwrap().solve(expression);
+      trace!(
+        "[Switch] @ bit {} expression {:?} => {:?} (cases: {:?})",
+        buf_pos,
+        expression,
+        result,
+        cases.keys().collect::<Vec<_>>()
+      );
       result
         .ok_or_else(|| Error::msg("could not identify the next section"))
         .and_then(|v| Ok(cases.get(&(v as i64)).unwrap_or(default).clone()))
@@ -161,7 +168,10 @@ fn process_schema(
         Ok(())
       })?;
       let cond_result = state.read().unwrap().solve(&condition);
-      trace!("[Loop] @ bit {} condition {:?} => {:?}", buf_pos, condition, cond_result);
+      trace!(
+        "[Loop] @ bit {} condition {:?} => {:?}",
+        buf_pos, condition, cond_result
+      );
       if let Some(i) = cond_result {
         if i != 0.0 {
           Ok(Some(if_continue.clone()))
@@ -179,17 +189,18 @@ fn process_schema(
       next_segment: next,
     } => {
       let current_location = state.read().unwrap().get_buffer_position();
-      debug!("[Hook] @ bit {} looking up hook {:?}", current_location, hook);
+      debug!(
+        "[Hook] @ bit {} looking up hook {:?}",
+        current_location, hook
+      );
 
       // Try primary tag first, then aliases
-      let hook_result = hooks
-        .get_schema(hook, &*state.read().unwrap())
-        .or_else(|| {
-          aliases.iter().find_map(|alias| {
-            trace!("[Hook] trying alias {:?}", alias);
-            hooks.get_schema(alias, &*state.read().unwrap())
-          })
-        });
+      let hook_result = hooks.get_schema(hook, &*state.read().unwrap()).or_else(|| {
+        aliases.iter().find_map(|alias| {
+          trace!("[Hook] trying alias {:?}", alias);
+          hooks.get_schema(alias, &*state.read().unwrap())
+        })
+      });
 
       match &hook_result {
         Some(matched_hook) => {
@@ -205,11 +216,11 @@ fn process_schema(
         }
       }
 
-      let length = state
-        .read()
-        .unwrap()
-        .solve(&variable.get_length());
-      trace!("[Hook] {:?} variable length => {:?}, advancing from bit {}", hook, length, current_location);
+      let length = state.read().unwrap().solve(&variable.get_length());
+      trace!(
+        "[Hook] {:?} variable length => {:?}, advancing from bit {}",
+        hook, length, current_location
+      );
       length.and_then(|length| {
         Some(
           state
@@ -234,12 +245,19 @@ fn process_schema(
       group,
       next_segment: next,
     } => {
-      trace!("[GroupStart] @ bit {} pushing group {:?}", buf_pos, group.get_tags());
+      trace!(
+        "[GroupStart] @ bit {} pushing group {:?}",
+        buf_pos,
+        group.get_tags()
+      );
       state.write().unwrap().push_group_instance(&group);
       Ok(Some(next.clone()))
     }
     NextSegment::GroupEnd { next_segment: next } => {
-      trace!("[GroupEnd] @ bit {}", state.read().unwrap().get_buffer_position());
+      trace!(
+        "[GroupEnd] @ bit {}",
+        state.read().unwrap().get_buffer_position()
+      );
       state.write().unwrap().pop_group_instance();
       Ok(next.clone())
     }
