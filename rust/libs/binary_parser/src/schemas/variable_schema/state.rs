@@ -253,11 +253,11 @@ impl ProcessedState for VariableSchemaInstance {
       .instances
       .iter()
       .filter(|inst| {
-        if let Ok(inst) = inst.read() {
+        match inst.read() { Ok(inst) => {
           inst.get_start() >= bit_start && inst.get_end() <= bit_end
-        } else {
+        } _ => {
           false
-        }
+        }}
       })
       .flat_map(|inst| {
         inst

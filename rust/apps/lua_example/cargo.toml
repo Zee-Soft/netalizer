@@ -2,7 +2,7 @@
 name = "lua_example"
 version = "0.0.0"
 authors = ["Aleksandr Orlenko <zxteam@pm.me>"]
-edition = "2021"
+edition = "2024"
 
 
 [dependencies]

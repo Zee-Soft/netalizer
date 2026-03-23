@@ -70,13 +70,13 @@ pub struct VariableSchemaInitializer {
 
 impl VariableSchemaInitializer {
   pub fn new(starting_group: Arc<NextSegment>) -> Result<VariableSchemaInitializer> {
-    if let NextSegment::GroupStart { .. } = starting_group.clone().as_ref() {
+    match starting_group.clone().as_ref() { NextSegment::GroupStart { .. } => {
       Ok(VariableSchemaInitializer { starting_group })
-    } else if let NextSegment::Schema { .. } = starting_group.clone().as_ref() {
+    } _ => { match starting_group.clone().as_ref() { NextSegment::Schema { .. } => {
       Ok(VariableSchemaInitializer { starting_group })
-    } else {
+    } _ => {
       Err(Error::msg("VariableSchema must start with a group"))
-    }
+    }}}}
   }
 }
 

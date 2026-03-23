@@ -271,6 +271,7 @@ The `tag` is the programmatic identifier used in expressions to reference a fiel
 3. Can also be manually abbreviated
 
 Examples:
+
 | `name` | Explicit `tag` | Derived tag (if no explicit tag) |
 |--------|----------------|----------------------------------|
 | `Version` | — | `version` |

@@ -55,7 +55,7 @@ fn process_decoding(
           &mut HashSet::new(),
         )?
       }
-      crate::serde_decoding::Decoding::Name(ref name) => extract_state_from_decoding(
+      crate::serde_decoding::Decoding::Name(name) => extract_state_from_decoding(
         serde_yaml::to_value(
           decodings
             .get(name)

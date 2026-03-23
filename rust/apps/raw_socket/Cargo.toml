@@ -2,7 +2,7 @@
 name = "raw_socket"
 version = "0.1.0"
 authors = ["GreenArrow <zaidnackasha22@gmail.com>"]
-edition = "2021"
+edition = "2024"
 
 [build]
 target = "arm-unknown-linux-gnueabihf"
