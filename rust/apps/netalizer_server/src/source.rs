@@ -22,8 +22,8 @@ pub fn parse_pcap_frames(data: &[u8]) -> Result<Vec<CapturedFrame>> {
                 .unwrap_or_else(|| Utc::now().to_rfc3339());
 
             let frame_type: u8 = match pkt.link_type {
-                pcap_parser::LinkType::Ethernet => 2,
-                _ => 255,
+                pcap_parser::LinkType::Ethernet => 3,
+                _ => 0,
             };
 
             let mut frame = Vec::with_capacity(19 + pkt.data.len());

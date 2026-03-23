@@ -1,16 +1,16 @@
-import { Suspense, lazy } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { Suspense, lazy } from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
-const UploadPage = lazy(() => import('@/pages/upload-page'))
-const AnalysisPage = lazy(() => import('@/pages/analysis-page'))
-const NotFoundPage = lazy(() => import('@/pages/not-found-page'))
+const UploadPage = lazy(() => import("@/pages/upload-page"));
+const AnalysisPage = lazy(() => import("@/pages/analysis-page"));
+const NotFoundPage = lazy(() => import("@/pages/not-found-page"));
 
 function AppFallback() {
   return (
     <div className="flex h-screen w-screen items-center justify-center bg-background text-sm text-muted-foreground">
       Loading workspace...
     </div>
-  )
+  );
 }
 
 export default function App() {
@@ -27,5 +27,6 @@ export default function App() {
         </Suspense>
       </BrowserRouter>
     </div>
-  )
+  );
 }
+

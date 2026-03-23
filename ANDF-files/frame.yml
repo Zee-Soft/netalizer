@@ -14,13 +14,13 @@ hooks:
           length: 8
           states:
             - value: 0
-              name: CAN
-            - value: 1
-              name: LIN
-            - value: 2
-              name: Ethernet
-            - value: 255
               name: Unknown
+            - value: 1
+              name: CAN
+            - value: 2
+              name: LIN
+            - value: 3
+              name: Ethernet
         - name: network
           length: 8
         - name: Payload

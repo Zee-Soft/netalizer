@@ -6,7 +6,11 @@ edition = "2024"
 [dependencies]
 anyhow = "1.0.86"
 axum = { version = "=0.7.9", features = ["multipart"] }
-chrono = { version = "0.4.42", default-features = false, features = ["clock", "std", "serde"] }
+chrono = { version = "0.4.42", default-features = false, features = [
+	"clock",
+	"std",
+	"serde",
+] }
 env_logger = "0.11.8"
 log = "0.4.28"
 serde = { version = "1.0.228", features = ["derive"] }

@@ -1,44 +1,50 @@
-import { useMemo } from 'react'
-import { AgGridReact } from 'ag-grid-react'
-import type { ColDef } from 'ag-grid-community'
-import type { ParsedMessage } from '@/types/analysis'
+import { useMemo } from "react";
+import { AgGridReact } from "ag-grid-react";
+import type { ColDef } from "ag-grid-community";
+import type { ParsedMessage } from "@/types/analysis";
 
-import 'ag-grid-community/styles/ag-grid.css'
-import 'ag-grid-community/styles/ag-theme-quartz.css'
+import "ag-grid-community/styles/ag-grid.css";
+import "ag-grid-community/styles/ag-theme-quartz.css";
 
 interface MessageGridProps {
-  messages: ParsedMessage[]
-  selectedMessageId: string | null
-  onSelectMessage: (message: ParsedMessage) => void
+  messages: ParsedMessage[];
+  selectedMessageId: string | null;
+  onSelectMessage: (message: ParsedMessage) => void;
 }
 
-export function MessageGrid({ messages, selectedMessageId, onSelectMessage }: Readonly<MessageGridProps>) {
+export function MessageGrid({
+  messages,
+  selectedMessageId,
+  onSelectMessage,
+}: Readonly<MessageGridProps>) {
   const signalColumns = useMemo(() => {
-    const columns = new Set<string>()
+    const columns = new Set<string>();
     for (const message of messages.slice(0, 50)) {
-      Object.keys(message.flattenedSignals).forEach((key) => columns.add(key))
+      Object.keys(message.flattenedSignals).forEach((key) => columns.add(key));
     }
-    return Array.from(columns).slice(0, 8)
-  }, [messages])
+    return Array.from(columns).slice(0, 8);
+  }, [messages]);
 
   const columnDefs = useMemo<ColDef<ParsedMessage>[]>(() => {
     const baseColumns: ColDef<ParsedMessage>[] = [
-      { headerName: '#', field: 'index', width: 90, pinned: 'left' },
-      { headerName: 'Time', field: 'timestamp', width: 180, pinned: 'left' },
-      { headerName: 'Protocol', field: 'protocol', width: 110, pinned: 'left' },
-      { headerName: 'Summary', field: 'summary', minWidth: 220, flex: 1 },
-      { headerName: 'Bytes', field: 'sizeBytes', width: 90 },
-    ]
+      { headerName: "#", field: "index", width: 90, pinned: "left" },
+      { headerName: "Time", field: "timestamp", width: 180, pinned: "left" },
+      { headerName: "Protocol", field: "protocol", width: 110, pinned: "left" },
+      { headerName: "Summary", field: "summary", minWidth: 220, flex: 1 },
+      { headerName: "Bytes", field: "sizeBytes", width: 90 },
+    ];
 
-    const dynamicColumns = signalColumns.map<ColDef<ParsedMessage>>((signalKey) => ({
-      headerName: signalKey,
-      colId: signalKey,
-      valueGetter: (params) => params.data?.flattenedSignals[signalKey] ?? '',
-      minWidth: 140,
-    }))
+    const dynamicColumns = signalColumns.map<ColDef<ParsedMessage>>(
+      (signalKey) => ({
+        headerName: signalKey,
+        colId: signalKey,
+        valueGetter: (params) => params.data?.flattenedSignals[signalKey] ?? "",
+        minWidth: 140,
+      }),
+    );
 
-    return [...baseColumns, ...dynamicColumns]
-  }, [signalColumns])
+    return [...baseColumns, ...dynamicColumns];
+  }, [signalColumns]);
 
   return (
     <div className="ag-theme-quartz-dark netalizer-grid h-full w-full">
@@ -54,13 +60,14 @@ export function MessageGrid({ messages, selectedMessageId, onSelectMessage }: Re
         rowSelection="single"
         onRowClicked={(event) => {
           if (event.data) {
-            onSelectMessage(event.data)
+            onSelectMessage(event.data);
           }
         }}
         rowClassRules={{
-          'ag-row-selected': (params) => params.data?.id === selectedMessageId,
+          "ag-row-selected": (params) => params.data?.id === selectedMessageId,
         }}
       />
     </div>
-  )
+  );
 }
+

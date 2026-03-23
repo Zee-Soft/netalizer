@@ -76,8 +76,8 @@ fn pcap_to_frames(packets: Vec<pcap_parser::Packet>) -> Vec<Vec<u8>> {
     .into_iter()
     .map(|pkt| {
       let frame_type: u8 = match pkt.link_type {
-        LinkType::Ethernet => 2,
-        _ => 255, // Unknown
+        LinkType::Ethernet => 3,
+        _ => 0, // Unknown
       };
 
       let ts_nanos = pkt.timestamp_nanos();
@@ -138,7 +138,7 @@ fn vsb_to_frames(path: &std::ffi::CString) -> Result<Vec<Vec<u8>>> {
       let data_len = msg.number_bytes_data as usize;
       let data = &msg.data[..data_len.min(8)];
 
-      let frame_type: u8 = 0; // CAN
+      let frame_type: u8 = 1; // CAN
       let network = msg.network_id;
 
       let mut frame = Vec::with_capacity(19 + data_len);
