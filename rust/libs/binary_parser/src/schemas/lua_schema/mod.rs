@@ -106,10 +106,6 @@ impl State for LuaSchemaInstance {
     self.state.read().unwrap().get_hook(tag)
   }
 
-  fn get_hooks(&self) -> Arc<Hooks> {
-    self.state.read().unwrap().get_hooks()
-  }
-
   fn set_buffer_position(&mut self, increment: u64) {
     self.state.write().unwrap().set_buffer_position(increment)
   }
@@ -128,22 +124,6 @@ impl State for LuaSchemaInstance {
       .write()
       .unwrap()
       .decrement_buffer_position(decrement)
-  }
-
-  fn get_schema_instances_within_range(
-    &self,
-    bit_start: u64,
-    bit_end: u64,
-  ) -> Vec<Arc<RwLock<dyn SchemaInstance>>> {
-    self
-      .instances
-      .iter()
-      .filter(|inst| {
-        let inst = inst.read().unwrap();
-        inst.get_start() >= bit_start && inst.get_end() <= bit_end
-      })
-      .cloned()
-      .collect()
   }
 
   fn clean_state(&mut self) {
@@ -198,12 +178,9 @@ impl ProcessedState for LuaSchemaInstance {
     self
       .instances
       .iter()
-      .filter(|inst| {
-        match inst.read() { Ok(inst) => {
-          inst.get_start() >= bit_start && inst.get_end() <= bit_end
-        } _ => {
-          false
-        }}
+      .filter(|inst| match inst.read() {
+        Ok(inst) => inst.get_start() >= bit_start && inst.get_end() <= bit_end,
+        _ => false,
       })
       .flat_map(|inst| {
         inst

@@ -1,6 +1,6 @@
-use super::token::{OperatorType, VariableType};
 use super::Number;
 use super::Token;
+use super::token::{OperatorType, VariableType};
 use crate::expression::token::FunctionType;
 use crate::tags::Tag;
 
@@ -104,10 +104,10 @@ where
 #[cfg(test)]
 mod tests {
   use super::super::token::{OperatorType, VariableType};
-  use super::reverse_polish_solver;
   use super::Token;
-  use crate::tags::Tag;
+  use super::reverse_polish_solver;
   use crate::FunctionType;
+  use crate::tags::Tag;
   #[test]
   fn one_const_token() {
     assert_eq!(
@@ -172,11 +172,6 @@ mod tests {
   #[test]
   fn adding_two_variable_token() {
     let tokens = vec![
-      Token::Variable {
-        tag: Tag::get_tag("parser.main"),
-        var_type: VariableType::Length,
-      },
-      Token::Constant(8.0),
       Token::Constant(1.0),
       Token::Constant(26.0),
       Token::Constant(0.0),

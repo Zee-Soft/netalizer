@@ -7,7 +7,6 @@ use crate::Hook;
 use crate::buffer::Buffer;
 use crate::expression::Expression;
 use crate::expression::Number;
-use crate::hooks::Hooks;
 use crate::tags::Tag;
 
 pub trait State: Send + Sync + ProcessedState + PreprocessedState {
@@ -20,13 +19,6 @@ pub trait State: Send + Sync + ProcessedState + PreprocessedState {
   fn decrement_buffer_position(&mut self, decrement: u64);
 
   fn get_hook(&self, tag: &Arc<Tag>) -> Option<Arc<Hook>>;
-  fn get_hooks(&self) -> Arc<Hooks>;
-
-  fn get_schema_instances_within_range(
-    &self,
-    bit_start: u64,
-    bit_end: u64,
-  ) -> Vec<Arc<RwLock<dyn SchemaInstance>>>;
 
   fn clean_state(&mut self);
 }

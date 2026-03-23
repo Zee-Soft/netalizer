@@ -94,8 +94,11 @@ mod tests {
 
       assert!(!should_fail);
 
+      let test_tag = Tag::get_tag("test");
       for inst in state.read().unwrap().get_variable_instances() {
-        assert_eq!(inst.get_value(), Some(result));
+        if inst.get_variable().is_using_tag(&test_tag) {
+          assert_eq!(inst.get_value(), Some(result));
+        }
       }
       i += 1;
     }

@@ -1,25 +1,28 @@
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
+use crate::buffer::Buffer;
 use crate::expression::Number;
 
-use crate::traits::State;
 use crate::traits::{Endianess, StringFormat, Variable, VariableInstance};
 
 pub struct Instance {
   location: u64,
-  state: Arc<RwLock<dyn State>>,
+  length: u64,
+  buffer: Arc<Buffer>,
   variable: Arc<dyn Variable>,
 }
 
 impl Instance {
   pub fn new(
-    state: Arc<RwLock<dyn State>>,
+    buffer: Arc<Buffer>,
     location: u64,
+    length: u64,
     variable: Arc<dyn Variable>,
   ) -> Instance {
     Instance {
-      state,
+      buffer,
       location,
+      length,
       variable,
     }
   }
@@ -35,24 +38,17 @@ impl VariableInstance for Instance {
   }
 
   fn get_end(&self) -> u64 {
-    self.location + self.get_length()
+    self.location + self.length
   }
 
   fn get_length(&self) -> u64 {
-    self
-      .state
-      .read()
-      .unwrap()
-      .solve(&self.variable.get_length())
-      .unwrap_or(0.0) as u64
+    self.length
   }
 
   fn get_raw_value(&self) -> Option<Number> {
-    let state = self.state.read().unwrap();
-    let length = state.solve(&self.variable.get_length()).unwrap_or(0.0) as u64;
-    state.get_value_range(
+    self.buffer.get_value_range(
       self.location,
-      self.location + length,
+      self.location + self.length,
       self.variable.get_endianess() == Endianess::BigEndian,
     )
   }

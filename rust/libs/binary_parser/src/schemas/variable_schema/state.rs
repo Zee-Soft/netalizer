@@ -160,10 +160,6 @@ impl State for VariableSchemaInstance {
     self.state.read().unwrap().get_hook(tag)
   }
 
-  fn get_hooks(&self) -> Arc<Hooks> {
-    self.state.read().unwrap().get_hooks()
-  }
-
   fn set_buffer_position(&mut self, increment: u64) {
     self.state.write().unwrap().set_buffer_position(increment)
   }
@@ -182,22 +178,6 @@ impl State for VariableSchemaInstance {
       .write()
       .unwrap()
       .decrement_buffer_position(decrement)
-  }
-
-  fn get_schema_instances_within_range(
-    &self,
-    bit_start: u64,
-    bit_end: u64,
-  ) -> Vec<Arc<RwLock<dyn SchemaInstance>>> {
-    self
-      .instances
-      .iter()
-      .filter(|inst| {
-        let inst = inst.read().unwrap();
-        inst.get_start() >= bit_start && inst.get_end() <= bit_end
-      })
-      .cloned()
-      .collect()
   }
 
   fn clean_state(&mut self) {

@@ -1,13 +1,14 @@
 use std::sync::{Arc, RwLock};
 use std::vec;
 
+use crate::buffer::Buffer;
 use crate::tags::Tag;
 use crate::traits::{SchemaInstance, State, StringFormat};
 use crate::{Number, Variable, VariableInstance, VariableType};
 
 #[derive(Clone)]
 pub struct GroupVariableInstance {
-  state: Arc<RwLock<dyn State>>,
+  buffer: Arc<Buffer>,
   start_location: u64,
   end_location: Option<u64>,
   schema: Arc<dyn Variable>,
@@ -18,9 +19,10 @@ impl GroupVariableInstance {
     let read_state = state.read().unwrap();
     let start_location = read_state.get_buffer_position()
       + read_state.solve(&schema.get_start()).unwrap_or(0.0) as u64;
+    let buffer = read_state.get_buffer();
     GroupVariableInstance {
-      state: state.clone(),
-      start_location: start_location,
+      buffer,
+      start_location,
       end_location: None,
       schema: schema.clone(),
     }
@@ -45,23 +47,13 @@ impl VariableInstance for GroupVariableInstance {
   }
 
   fn get_length(&self) -> u64 {
-    self.end_location.map_or_else(
-      || self.state.read().unwrap().get_buffer_position() - self.start_location,
-      |v| v - self.start_location,
-    )
+    self.end_location.map_or(0, |v| v - self.start_location)
   }
 
   fn get_raw_value(&self) -> Option<Number> {
-    self.end_location.map_or_else(
-      || None,
-      |v| {
-        self
-          .state
-          .read()
-          .unwrap()
-          .get_value_range(self.start_location, v, true)
-      },
-    )
+    self.end_location.and_then(|v| {
+      self.buffer.get_value_range(self.start_location, v, true)
+    })
   }
 
   fn get_value(&self) -> Option<f64> {
