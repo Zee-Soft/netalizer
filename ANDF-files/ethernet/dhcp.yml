@@ -1,0 +1,150 @@
+version: 1.0.0
+hooks:
+  - expression: udp.srcport == 67 || udp.dstport == 67 || udp.srcport == 68 || udp.dstport == 68
+    location: udp.payload
+    decoding: Decoding
+
+decodings:
+  Decoding:
+    long_name: Dynamic Host Configuration Protocol
+    name: DHCP
+    tag: dhcp
+    type: group
+    fields:
+      - long_name: Message type
+        name: Op
+        tag: op
+        length: 8
+        format: decimal
+        summary: true
+        states:
+          - name: Boot Request
+            value: 1
+          - name: Boot Reply
+            value: 2
+      - long_name: Hardware type
+        name: Hardware type
+        tag: htype
+        length: 8
+        format: decimal
+        states:
+          - name: Ethernet (10Mb)
+            value: 1
+          - name: Experimental Ethernet (3Mb)
+            value: 2
+          - name: Amateur Radio AX.25
+            value: 3
+          - name: Proteon ProNET Token Ring
+            value: 4
+          - name: Chaos
+            value: 5
+          - name: IEEE 802 Networks
+            value: 6
+          - name: ARCNET
+            value: 7
+          - name: Hyperchannel
+            value: 8
+          - name: Lanstar
+            value: 9
+          - name: Autonet Short Address
+            value: 10
+          - name: LocalTalk
+            value: 11
+          - name: LocalNet
+            value: 12
+          - name: Ultra link
+            value: 13
+          - name: SMDS
+            value: 14
+          - name: Frame Relay
+            value: 15
+          - name: ATM (16)
+            value: 16
+          - name: HDLC
+            value: 17
+          - name: Fibre Channel
+            value: 18
+          - name: ATM (19)
+            value: 19
+          - name: Serial Line
+            value: 20
+      - long_name: Hardware address length
+        name: Hardware address length
+        tag: hlen
+        length: 8
+        format: decimal
+      - name: Hops
+        tag: hops
+        length: 8
+        format: decimal
+      - long_name: Transaction ID
+        name: Transaction ID
+        tag: xid
+        length: 32
+        summary: true
+      - long_name: Seconds elapsed
+        name: Seconds elapsed
+        tag: secs
+        length: 16
+        format: decimal
+      - name: Bootp flags
+        tag: flags
+        extend: BootpFlags
+      - long_name: Client IP address
+        short_name: Client IP
+        tag: ciaddr
+        extend: IPV4Address
+      - long_name: Your (client) IP address
+        short_name: Your IP
+        tag: yiaddr
+        extend: IPV4Address
+        summary: true
+      - long_name: Next server IP address
+        short_name: Server IP
+        tag: siaddr
+        extend: IPV4Address
+      - long_name: Relay agent IP address
+        short_name: Gateway IP
+        tag: giaddr
+        extend: IPV4Address
+      - long_name: Client MAC address
+        name: Client MAC address
+        tag: chaddr
+        length: 128
+      - long_name: Server host name
+        name: Server host name
+        tag: sname
+        length: 512
+      - long_name: Boot file name
+        name: Boot file name
+        tag: file
+        length: 1024
+      - long_name: Magic cookie
+        name: Magic cookie
+        tag: cookie
+        length: 32
+      - name: Options
+        tag: options
+        length: udp.payload:length - 1920
+        type: hook
+
+  BootpFlags:
+    type: group
+    fields:
+      - name: Broadcast flag
+        tag: broadcast
+        length: 1
+        states:
+          - name: Unicast
+            value: 0
+          - name: Broadcast
+            value: 1
+      - name: Reserved flags
+        tag: reserved
+        length: 15
+
+  IPV4Address:
+    type: group
+    fields:
+      - name: ipv4 address
+        length: 32

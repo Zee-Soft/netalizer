@@ -60,6 +60,9 @@ fn load_file(path: PathBuf, parser: &mut Parser) -> Result<()> {
       "dbc" => read_dbc_file_as_hooks(&path)?.into_iter().for_each(|hook| {
         parser.add_hook(hook);
       }),
+      "vsdb" => read_vsdb_file_as_hooks(&path)?.into_iter().for_each(|hook| {
+        parser.add_hook(hook);
+      }),
       _ => (),
     }
   }
@@ -80,6 +83,15 @@ fn read_dbc_file_as_hooks(path: &Path) -> Result<Vec<Arc<Hook>>> {
 fn read_yml_file_as_hooks(path: &Path) -> Result<Vec<Arc<Hook>>> {
   let yml = fs::read_to_string(path).unwrap();
   let protocol = yml_parser::gen_hook_from_yml_string(&yml)?;
+  let hooks = protocol_to_hook::gen_hook_from_protocol(protocol)?;
+  Ok(hooks.into_iter().fold(Vec::new(), |mut vec, hook| {
+    vec.push(Arc::new(hook));
+    vec
+  }))
+}
+
+fn read_vsdb_file_as_hooks(path: &Path) -> Result<Vec<Arc<Hook>>> {
+  let protocol = vsdb_parser::gen_hook_from_vsdb_file(path)?;
   let hooks = protocol_to_hook::gen_hook_from_protocol(protocol)?;
   Ok(hooks.into_iter().fold(Vec::new(), |mut vec, hook| {
     vec.push(Arc::new(hook));
@@ -109,7 +121,7 @@ fn get_files_recursively(dir: &str, files: &mut Vec<PathBuf>) {
         if path.is_dir() {
           get_files_recursively(path.to_str().unwrap(), files);
         } else if let Some(file_name) = path.extension() {
-          if file_name.to_str().is_some_and(|s| s == "yml") {
+          if file_name.to_str().is_some_and(|s| s == "yml" || s == "vsdb") {
             files.push(path);
           }
         }

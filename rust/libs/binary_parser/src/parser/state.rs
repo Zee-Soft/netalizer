@@ -15,6 +15,7 @@ use crate::traits::VariableInstance;
 use crate::Endianess;
 use crate::Hook;
 
+use log::{debug, trace};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::RwLock;
@@ -30,6 +31,9 @@ pub struct ParseState {
 impl ParseState {
   pub fn new(buffer: Arc<Buffer>, hooks: Arc<RwLock<Hooks>>) -> Arc<RwLock<dyn State>> {
     let buffer_len = buffer.get_buffer_bit_size() as f64;
+    debug!("[ParseState] new: buffer={} bits ({} bytes), {} hook locations",
+      buffer_len as u64, buffer_len as u64 / 8,
+      hooks.read().map(|h| format!("{:?}", h)).unwrap_or_default().len());
     let state = Arc::new(RwLock::new(ParseState {
       buffer,
       buffer_position: 0,
@@ -55,6 +59,8 @@ impl ParseState {
     static_scheme
       .parse(&(state.clone() as Arc<RwLock<dyn State>>), &hooks.clone())
       .unwrap();
+    trace!("[ParseState] initial schema parsed, {} instances",
+      state.read().unwrap().instances.len());
     state as Arc<RwLock<dyn State>>
   }
 }

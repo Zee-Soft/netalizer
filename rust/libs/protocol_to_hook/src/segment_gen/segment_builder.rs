@@ -52,6 +52,7 @@ pub enum BuildNextSegment {
   },
   Hook {
     hook: std::sync::Arc<Tag>,
+    aliases: Vec<std::sync::Arc<Tag>>,
     variable: Arc<dyn EditableVariable>,
     next_segment: Option<Arc<RwLock<BuildNextSegment>>>,
   },
@@ -83,10 +84,12 @@ pub fn build_segment_to_next_segment(schema: &Arc<RwLock<BuildNextSegment>>) -> 
     },
     BuildNextSegment::Hook {
       hook,
+      aliases,
       variable,
       next_segment,
     } => NextSegment::Hook {
       hook: hook.clone(),
+      aliases: aliases.clone(),
       variable: variable.clone().as_arc_variable(Expression::Constant(0.0)),
       next_segment: next_segment
         .as_ref()
@@ -150,7 +153,11 @@ pub fn build_segment_to_next_segment(schema: &Arc<RwLock<BuildNextSegment>>) -> 
             b.0.add_variable(
               f.variable
                 .clone()
-                .as_arc_variable(Expression::Constant(b.1 as Number)),
+                .as_arc_variable(if f.change_buffer_position {
+                  Expression::Constant(b.1 as Number)
+                } else {
+                  Expression::Constant(0.0)
+                }),
               f.change_buffer_position,
             ),
             b.1

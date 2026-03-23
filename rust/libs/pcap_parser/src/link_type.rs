@@ -1,0 +1,103 @@
+/// Link-layer header types as defined by tcpdump.org/linktypes.html
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u32)]
+pub enum LinkType {
+  Null = 0,
+  Ethernet = 1,
+  Ax25 = 3,
+  Ieee802_5 = 6,
+  ArcnetBsd = 7,
+  Slip = 8,
+  Ppp = 9,
+  Fddi = 10,
+  PppHdlc = 50,
+  PppEther = 51,
+  AtmRfc1483 = 100,
+  Raw = 101,
+  CHdlc = 104,
+  Ieee802_11 = 105,
+  Frelay = 107,
+  Loop = 108,
+  LinuxSll = 113,
+  Ltalk = 114,
+  Pflog = 117,
+  Ieee802_11Prism = 119,
+  IpOverFc = 122,
+  SunAtm = 123,
+  Ieee802_11Radiotap = 127,
+  ArcnetLinux = 129,
+  LinuxIrda = 144,
+  LinuxLapd = 177,
+  LinuxSll2 = 276,
+  Unknown(u32),
+}
+
+impl From<u32> for LinkType {
+  fn from(value: u32) -> Self {
+    match value {
+      0 => LinkType::Null,
+      1 => LinkType::Ethernet,
+      3 => LinkType::Ax25,
+      6 => LinkType::Ieee802_5,
+      7 => LinkType::ArcnetBsd,
+      8 => LinkType::Slip,
+      9 => LinkType::Ppp,
+      10 => LinkType::Fddi,
+      50 => LinkType::PppHdlc,
+      51 => LinkType::PppEther,
+      100 => LinkType::AtmRfc1483,
+      101 => LinkType::Raw,
+      104 => LinkType::CHdlc,
+      105 => LinkType::Ieee802_11,
+      107 => LinkType::Frelay,
+      108 => LinkType::Loop,
+      113 => LinkType::LinuxSll,
+      114 => LinkType::Ltalk,
+      117 => LinkType::Pflog,
+      119 => LinkType::Ieee802_11Prism,
+      122 => LinkType::IpOverFc,
+      123 => LinkType::SunAtm,
+      127 => LinkType::Ieee802_11Radiotap,
+      129 => LinkType::ArcnetLinux,
+      144 => LinkType::LinuxIrda,
+      177 => LinkType::LinuxLapd,
+      276 => LinkType::LinuxSll2,
+      other => LinkType::Unknown(other),
+    }
+  }
+}
+
+impl LinkType {
+  pub fn as_u32(&self) -> u32 {
+    match *self {
+      LinkType::Null => 0,
+      LinkType::Ethernet => 1,
+      LinkType::Ax25 => 3,
+      LinkType::Ieee802_5 => 6,
+      LinkType::ArcnetBsd => 7,
+      LinkType::Slip => 8,
+      LinkType::Ppp => 9,
+      LinkType::Fddi => 10,
+      LinkType::PppHdlc => 50,
+      LinkType::PppEther => 51,
+      LinkType::AtmRfc1483 => 100,
+      LinkType::Raw => 101,
+      LinkType::CHdlc => 104,
+      LinkType::Ieee802_11 => 105,
+      LinkType::Frelay => 107,
+      LinkType::Loop => 108,
+      LinkType::LinuxSll => 113,
+      LinkType::Ltalk => 114,
+      LinkType::Pflog => 117,
+      LinkType::Ieee802_11Prism => 119,
+      LinkType::IpOverFc => 122,
+      LinkType::SunAtm => 123,
+      LinkType::Ieee802_11Radiotap => 127,
+      LinkType::ArcnetLinux => 129,
+      LinkType::LinuxIrda => 144,
+      LinkType::LinuxLapd => 177,
+      LinkType::LinuxSll2 => 276,
+      LinkType::Unknown(v) => v,
+    }
+  }
+}

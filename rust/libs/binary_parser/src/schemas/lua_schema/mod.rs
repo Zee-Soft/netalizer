@@ -1,4 +1,3 @@
-use mlua::Lua;
 use std::sync::{Arc, RwLock};
 
 use crate::traits::{Schema, SchemaInstance};
@@ -18,13 +17,11 @@ impl SchemaInitializer for LuaSchemaInitializer {
 }
 
 #[derive(Debug)]
-pub struct LuaSchema {
-  lua: Lua,
-}
+pub struct LuaSchema {}
 
 impl LuaSchema {
   pub fn new() -> LuaSchema {
-    LuaSchema { lua: Lua::new() }
+    LuaSchema {}
   }
 }
 
@@ -34,13 +31,22 @@ impl Schema for LuaSchema {
   }
 
   fn get_instance(&self, state: &Arc<RwLock<dyn State>>) -> Arc<RwLock<dyn SchemaInstance>> {
-    LuaSchemaInstance::new()
+    LuaSchemaInstance::new(state)
   }
 }
 
 struct LuaSchemaInstance {
   instances: Vec<Arc<RwLock<dyn SchemaInstance>>>,
   state: Arc<RwLock<dyn State>>,
+}
+
+impl LuaSchemaInstance {
+  fn new(state: &Arc<RwLock<dyn State>>) -> Arc<RwLock<LuaSchemaInstance>> {
+    Arc::new(RwLock::new(LuaSchemaInstance {
+      instances: vec![],
+      state: state.clone(),
+    }))
+  }
 }
 
 impl SchemaInstance for LuaSchemaInstance {
@@ -94,6 +100,14 @@ impl State for LuaSchemaInstance {
 
   fn get_buffer_position(&self) -> u64 {
     self.state.read().unwrap().get_buffer_position()
+  }
+
+  fn get_hook(&self, tag: &Arc<Tag>) -> Option<Arc<Hook>> {
+    self.state.read().unwrap().get_hook(tag)
+  }
+
+  fn get_hooks(&self) -> Arc<RwLock<Hooks>> {
+    self.state.read().unwrap().get_hooks()
   }
 
   fn set_buffer_position(&mut self, increment: u64) {

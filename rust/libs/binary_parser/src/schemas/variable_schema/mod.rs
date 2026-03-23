@@ -1,7 +1,6 @@
 mod group_variable;
 mod state;
 
-use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::RwLock;
 
@@ -19,34 +18,36 @@ use crate::traits::State;
 use crate::Variable;
 
 use anyhow::{Error, Result};
+use log::{debug, trace, warn};
 
 #[derive(Debug, Clone)]
 pub struct LoopState {
   pub key: Arc<Tag>,
-  pub initial: Rc<Expression>,
-  pub increment: Rc<Expression>,
+  pub initial: Arc<Expression>,
+  pub increment: Arc<Expression>,
 }
 
 #[derive(Debug)]
 pub enum NextSegment {
   If {
-    expression: Rc<Expression>,
-    if_true_segment: Rc<NextSegment>,
-    if_false_segment: Option<Rc<NextSegment>>,
+    expression: Arc<Expression>,
+    if_true_segment: Arc<NextSegment>,
+    if_false_segment: Option<Arc<NextSegment>>,
   },
   Switch {
-    expression: Rc<Expression>,
-    cases: std::collections::HashMap<i64, Option<Rc<NextSegment>>>,
-    default: Option<Rc<NextSegment>>,
+    expression: Arc<Expression>,
+    cases: std::collections::HashMap<i64, Option<Arc<NextSegment>>>,
+    default: Option<Arc<NextSegment>>,
   },
   Loop {
-    condition: Rc<Expression>,
-    if_continue_segment: Rc<NextSegment>,
-    if_break_segment: Option<Rc<NextSegment>>,
+    condition: Arc<Expression>,
+    if_continue_segment: Arc<NextSegment>,
+    if_break_segment: Option<Arc<NextSegment>>,
     loop_states: Vec<LoopState>,
   },
   Hook {
     hook: Arc<Tag>,
+    aliases: Vec<Arc<Tag>>,
     variable: Arc<dyn Variable>,
     next_segment: Option<Arc<NextSegment>>,
   },
@@ -64,7 +65,7 @@ pub enum NextSegment {
 }
 
 pub struct VariableSchemaInitializer {
-  starting_group: Rc<NextSegment>,
+  starting_group: Arc<NextSegment>,
 }
 
 impl VariableSchemaInitializer {
@@ -80,8 +81,8 @@ impl VariableSchemaInitializer {
 }
 
 impl SchemaInitializer for VariableSchemaInitializer {
-  fn init(&self) -> Rc<dyn Schema> {
-    Rc::new(VariableSchema {
+  fn init(&self) -> Arc<dyn Schema> {
+    Arc::new(VariableSchema {
       starting_group: self.starting_group.clone(),
     })
   }
@@ -89,7 +90,7 @@ impl SchemaInitializer for VariableSchemaInitializer {
 
 #[derive(Debug)]
 pub struct VariableSchema {
-  starting_group: Rc<NextSegment>,
+  starting_group: Arc<NextSegment>,
 }
 
 fn process_schema(
@@ -97,34 +98,42 @@ fn process_schema(
   state: &Arc<RwLock<VariableSchemaInstance>>,
   hooks: &Arc<RwLock<crate::Hooks>>,
 ) -> Result<()> {
+  let buf_pos = state.read().unwrap().get_buffer_position();
   let next = match segment.as_ref() {
     NextSegment::If {
       expression,
       if_true_segment: if_true,
       if_false_segment: if_false,
-    } => Ok(
-      if state
+    } => {
+      let result = state
         .read()
         .unwrap()
         .solve_with_segment(expression, if_true)
-        .unwrap_or(0.0)
-        != 0.0
-      {
-        Some(if_true.clone())
-      } else {
-        if_false.clone()
-      },
-    ),
+        .unwrap_or(0.0);
+      let took_true = result != 0.0;
+      trace!("[If] @ bit {} expression {:?} => {} (branch={})", buf_pos, expression, result, if took_true { "true" } else { "false" });
+      Ok(
+        if took_true {
+          Some(if_true.clone())
+        } else {
+          if_false.clone()
+        },
+      )
+    }
     NextSegment::Switch {
       cases,
       default,
       expression,
-    } => state
-      .read()
-      .unwrap()
-      .solve(expression)
-      .ok_or_else(|| Error::msg("could not identify the next section"))
-      .and_then(|v| Ok(cases.get(&(v as i64)).unwrap_or(default).clone())),
+    } => {
+      let result = state
+        .read()
+        .unwrap()
+        .solve(expression);
+      trace!("[Switch] @ bit {} expression {:?} => {:?} (cases: {:?})", buf_pos, expression, result, cases.keys().collect::<Vec<_>>());
+      result
+        .ok_or_else(|| Error::msg("could not identify the next section"))
+        .and_then(|v| Ok(cases.get(&(v as i64)).unwrap_or(default).clone()))
+    }
     NextSegment::Loop {
       condition,
       if_continue_segment: if_continue,
@@ -138,6 +147,7 @@ fn process_schema(
             .unwrap()
             .solve(&i.initial)
             .ok_or(Error::msg("could not initialize state"))?;
+          trace!("[Loop] init state {:?} = {}", i.key, val);
           state.write().unwrap().set_state_value(&i.key, val);
         } else {
           let val = state
@@ -145,11 +155,14 @@ fn process_schema(
             .unwrap()
             .solve(&i.increment)
             .ok_or(Error::msg("could not Increment state"))?;
+          trace!("[Loop] increment state {:?} = {}", i.key, val);
           state.write().unwrap().set_state_value(&i.key, val);
         }
         Ok(())
       })?;
-      if let Some(i) = state.read().unwrap().solve(&condition) {
+      let cond_result = state.read().unwrap().solve(&condition);
+      trace!("[Loop] @ bit {} condition {:?} => {:?}", buf_pos, condition, cond_result);
+      if let Some(i) = cond_result {
         if i != 0.0 {
           Ok(Some(if_continue.clone()))
         } else {
@@ -161,32 +174,52 @@ fn process_schema(
     }
     NextSegment::Hook {
       hook,
+      aliases,
       variable,
       next_segment: next,
     } => {
       let current_location = state.read().unwrap().get_buffer_position();
+      debug!("[Hook] @ bit {} looking up hook {:?}", current_location, hook);
 
-      hooks
+      // Try primary tag first, then aliases
+      let hook_result = hooks
         .read()
         .unwrap()
         .get_schema(hook, &*state.read().unwrap())
-        .and_then(|hook| {
-          let state: Arc<RwLock<dyn State>> = state.clone();
-          Some(hook.get_schema().parse(&state, hooks).ok()?)
+        .or_else(|| {
+          aliases.iter().find_map(|alias| {
+            trace!("[Hook] trying alias {:?}", alias);
+            hooks.read().unwrap().get_schema(alias, &*state.read().unwrap())
+          })
         });
 
-      state
+      match &hook_result {
+        Some(matched_hook) => {
+          debug!("[Hook] {:?} => MATCHED, parsing sub-schema", hook);
+          let state_ref: Arc<RwLock<dyn State>> = state.clone();
+          match matched_hook.get_schema().parse(&state_ref, hooks) {
+            Ok(()) => debug!("[Hook] {:?} => sub-schema parsed OK", hook),
+            Err(e) => warn!("[Hook] {:?} => sub-schema parse FAILED: {}", hook, e),
+          }
+        }
+        None => {
+          debug!("[Hook] {:?} => no matching hook found", hook);
+        }
+      }
+
+      let length = state
         .read()
         .unwrap()
-        .solve(&variable.get_length())
-        .and_then(|length| {
-          Some(
-            state
-              .write()
-              .unwrap()
-              .set_buffer_position(current_location + length as u64),
-          )
-        });
+        .solve(&variable.get_length());
+      trace!("[Hook] {:?} variable length => {:?}, advancing from bit {}", hook, length, current_location);
+      length.and_then(|length| {
+        Some(
+          state
+            .write()
+            .unwrap()
+            .set_buffer_position(current_location + length as u64),
+        )
+      });
 
       Ok(next.clone())
     }
@@ -194,6 +227,7 @@ fn process_schema(
       next_segment: group,
       schema,
     } => {
+      trace!("[Schema] @ bit {} parsing embedded schema", buf_pos);
       let state: Arc<RwLock<dyn State>> = state.clone();
       schema.parse(&state, hooks)?;
       Ok(group.clone())
@@ -202,10 +236,12 @@ fn process_schema(
       group,
       next_segment: next,
     } => {
+      trace!("[GroupStart] @ bit {} pushing group {:?}", buf_pos, group.get_tags());
       state.write().unwrap().push_group_instance(&group);
       Ok(Some(next.clone()))
     }
     NextSegment::GroupEnd { next_segment: next } => {
+      trace!("[GroupEnd] @ bit {}", state.read().unwrap().get_buffer_position());
       state.write().unwrap().pop_group_instance();
       Ok(next.clone())
     }

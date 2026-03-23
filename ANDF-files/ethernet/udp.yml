@@ -6,6 +6,7 @@ hooks:
       long_name: User Datagram Protocol
       name: UDP
       tag: udp
+      type: group
       fields:
         - name: Source port
           short_name: Source port

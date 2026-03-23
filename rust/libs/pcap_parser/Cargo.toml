@@ -1,0 +1,9 @@
+[package]
+name = "pcap_parser"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+thiserror = "1.0.63"
+anyhow = "1.0.86"
+log = "0.4.22"

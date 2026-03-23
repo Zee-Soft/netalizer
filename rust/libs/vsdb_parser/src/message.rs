@@ -5,13 +5,13 @@ use std::fs::File;
 use std::io::BufReader;
 use xml::reader::{Events, XmlEvent};
 
+#[derive(Debug, Clone)]
 pub struct Message {
-  description: String,
-  arbID: String,
-  network: String,
-  length: i32,
-
-  signals: Vec<Signal>,
+  pub description: String,
+  pub arb_id: String,
+  pub network: String,
+  pub length: i32,
+  pub signals: Vec<Signal>,
 }
 
 impl Message {
@@ -47,7 +47,7 @@ impl Message {
     Ok(Message {
       signals,
       description,
-      arbID,
+      arb_id: arbID,
       network,
       length,
     })

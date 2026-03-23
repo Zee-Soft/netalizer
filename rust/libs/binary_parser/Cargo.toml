@@ -9,4 +9,5 @@ edition = "2021"
 [dependencies]
 anyhow = "1"
 lazy_static = "1.4.0"
+log = "0.4"
 mlua = { version = "0.9.9", features = ["lua54", "vendored", "send"] }

@@ -1,7 +1,15 @@
+//! Collects all state `tag → value` mappings from an ANDF protocol.
+//!
+//! Recursively walks every DecodingSchema node looking for Variables with `states`.
+//! Each state that has both a `tag` and a `value` is registered in a HashMap.
+//! This map is later used by the expression parser to resolve `#StateName` references
+//! to their numeric values (e.g. `#Ethercat_CMD_APRD → 1`).
+
 use std::collections::HashMap;
 
 use crate::serde_decoding::{DecodingSchema, Field, Protocol};
 
+/// Entry point: extract all state tags from every hook in the protocol.
 pub fn extract_state_from_file(yml: &Protocol) -> HashMap<String, u64> {
   let states = HashMap::new();
 
@@ -10,6 +18,7 @@ pub fn extract_state_from_file(yml: &Protocol) -> HashMap<String, u64> {
   })
 }
 
+/// Recursively traverse the DecodingSchema tree, collecting state tag→value pairs.
 fn extract_state_from_decoding(
   states: HashMap<String, u64>,
   decoding: &DecodingSchema,

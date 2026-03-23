@@ -9,6 +9,7 @@ decodings:
     long_name: Internet Protocol Version 4
     short_name: IPv4
     tag: ipv4
+    type: group
     fields:
       - name: Version
         length: 4
@@ -506,6 +507,7 @@ decodings:
 
   Differentiated:
     summary: true
+    type: group
     fields:
       - name: DSCP
         long_name: Differentiated Services Codepoint
@@ -573,6 +575,7 @@ decodings:
             value: 3
   Flags:
     summary: true
+    type: group
     fields:
       - name: Reserved bit
         tag: rb
@@ -586,6 +589,7 @@ decodings:
         tag: mf
         length: 1
   IPV4Address:
+    type: group
     fields:
       - name: ipv4 address
         length: 32

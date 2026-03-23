@@ -1,0 +1,3 @@
+# Example rustfmt configuration
+# Set the indentation width to 2 spaces
+tab_spaces = 2

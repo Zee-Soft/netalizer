@@ -1,11 +1,18 @@
 [package]
-name = "vsdb-parser"
+name = "vsdb_parser"
 version = "0.1.0"
 authors = ["GreenArrow <zaidnackasha22@gmail.com>"]
-edition = "2018"
-
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+edition = "2021"
 
 [dependencies]
 xml-rs = "0.8.2"
 regex = "1.10.4"
+thiserror = "1.0.63"
+anyhow = "1.0.86"
+log = "0.4.22"
+
+[dependencies.binary_parser]
+path = "../binary_parser"
+
+[dependencies.protocol_to_hook]
+path = "../protocol_to_hook"

@@ -7,7 +7,8 @@ use std::io::BufReader;
 
 use xml::reader::{Events, XmlEvent};
 
-enum SigType {
+#[derive(Debug, Clone)]
+pub enum SigType {
   Analog {
     start: u32,
     length: u32,
@@ -33,12 +34,14 @@ enum SigType {
   },
 }
 
-enum Endian {
+#[derive(Debug, Clone, Copy)]
+pub enum Endian {
   Big,
   Little,
 }
 
-enum DecodingType {
+#[derive(Debug, Clone, Copy)]
+pub enum DecodingType {
   OnesComplementSigned,
   TwosComplementSigned,
   OnesComplementUnSigned,
@@ -47,16 +50,33 @@ enum DecodingType {
   GrayEncoding,
 }
 
+impl DecodingType {
+  fn from_u32(value: u32) -> DecodingType {
+    match value {
+      0 => DecodingType::OnesComplementSigned,
+      1 => DecodingType::TwosComplementSigned,
+      2 => DecodingType::OnesComplementUnSigned,
+      3 => DecodingType::TwosComplementUnSigned,
+      4 => DecodingType::IEEE754,
+      5 => DecodingType::GrayEncoding,
+      _ => DecodingType::TwosComplementUnSigned,
+    }
+  }
+}
+
+#[derive(Debug, Clone)]
 pub struct Signal {
-  description: String,
-  sigType: SigType,
+  pub description: String,
+  pub sig_type: SigType,
 }
 
 impl Signal {
   pub fn parse(iter: &mut Events<BufReader<File>>) -> Result<Signal, String> {
     let mut description = String::from("");
     let mut equation = String::new();
-    let mut states = HashMap::new();
+    let mut value_type: u32 = 1;
+    let mut _length: i32 = 0;
+    let mut _states: HashMap<u32, String> = HashMap::new();
 
     while let Some(e) = iter.next() {
       match e {
@@ -64,14 +84,14 @@ impl Signal {
           "Description" => description = read_comment(&iter.next())?,
           "Equation" => equation = read_comment(&iter.next())?,
           "ValueType" => {
-            valueType = read_comment(&iter.next())?
+            value_type = read_comment(&iter.next())?
               .parse::<u32>()
-              .map_err(|x| -> String { format!("error could not parse ValueType as int") })?
+              .map_err(|_| -> String { format!("error could not parse ValueType as int") })?
           }
           "ExpectedLength" => {
-            length = read_comment(&iter.next())?
+            _length = read_comment(&iter.next())?
               .parse::<i32>()
-              .map_err(|x| -> String { format!("error could not parse ExpectedLength as int") })?
+              .map_err(|_| -> String { format!("error could not parse ExpectedLength as int") })?
           }
           _ => (),
         },
@@ -89,14 +109,14 @@ impl Signal {
 
     Ok(Signal {
       description,
-      sigType: Self::read_equation(equation, valueType)?,
+      sig_type: Self::read_equation(equation, value_type)?,
     })
   }
 
-  fn read_equation(equation: String, signalType: u32) -> Result<SigType, &str> {
+  fn read_equation(equation: String, signal_type: u32) -> Result<SigType, String> {
     let number = r"[-+]?(?:\d+(?:\.?\d+)?)";
 
-    match signalType {
+    match signal_type {
       1 => {
         let format = format!(
           r"(\{{Raw Value\}})(?:\*(?<slope>{number})(?<offset>{number}))?\|(?<type>\d+),(?<endianness>\d+),(?<start>\d+),(?<length>\d+)",
@@ -118,17 +138,61 @@ impl Signal {
               endianness: match captures.name("endianness").unwrap().as_str() {
                 "0" => Endian::Big,
                 "1" => Endian::Little,
-                _ => return Err("Invalid endianness"),
+                _ => return Err("Invalid endianness".to_string()),
               },
-              decoding: captures.name("type").unwrap().as_str().parse().unwrap(),
+              decoding: DecodingType::from_u32(
+                captures.name("type").unwrap().as_str().parse().unwrap(),
+              ),
             })
           })
-          .unwrap_or(Err("Failed to parse equation"))
+          .unwrap_or(Err("Failed to parse analog equation".to_string()))
       }
-      2 => r"bit(?<bit>\d+)\(\{B(?<byte>\d+)\}\)",
-      3 => r"~(\d+),(\d+),(\d+),(\d+)",
-      4 => r"B(\d+) Length: ((\d+)|(\(all remaining\))) \|(\d+),(-)?(\d+)",
-      5 => r"Start: B(\d+) \|(\d+)",
-    };
+      2 => {
+        let re = Regex::new(r"bit(?<bit>\d+)\(\{B(?<byte>\d+)\}\)").unwrap();
+        re.captures(&equation)
+          .map(|captures| {
+            let byte: u32 = captures.name("byte").unwrap().as_str().parse().unwrap();
+            let bit: u32 = captures.name("bit").unwrap().as_str().parse().unwrap();
+            Ok(SigType::Boolean {
+              start: byte * 8 + bit,
+              length: 1,
+            })
+          })
+          .unwrap_or(Err("Failed to parse boolean equation".to_string()))
+      }
+      3 => {
+        let re = Regex::new(r"~(\d+),(\d+),(\d+),(\d+)").unwrap();
+        re.captures(&equation)
+          .map(|captures| {
+            let endianness_val: u32 = captures[2].parse().unwrap();
+            let start: u32 = captures[3].parse().unwrap();
+            let length: u32 = captures[4].parse().unwrap();
+            Ok(SigType::StateEncoded {
+              start,
+              length,
+              endianness: if endianness_val == 0 { Endian::Big } else { Endian::Little },
+              decoding: DecodingType::from_u32(captures[1].parse().unwrap()),
+              states: HashMap::new(),
+            })
+          })
+          .unwrap_or(Err("Failed to parse state-encoded equation".to_string()))
+      }
+      4 => {
+        let re = Regex::new(r"B(\d+) Length: ((\d+)|\(all remaining\)) \|(\d+),(-)?\d+").unwrap();
+        re.captures(&equation)
+          .map(|captures| {
+            let byte_start: u32 = captures[1].parse().unwrap();
+            let length: u32 = captures.get(3)
+              .and_then(|m| m.as_str().parse().ok())
+              .unwrap_or(0);
+            Ok(SigType::Text {
+              start: byte_start * 8,
+              length: length * 8,
+            })
+          })
+          .unwrap_or(Err("Failed to parse text equation".to_string()))
+      }
+      _ => Err(format!("Unsupported signal type: {}", signal_type)),
+    }
   }
 }

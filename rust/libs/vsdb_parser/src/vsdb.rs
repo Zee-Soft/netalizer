@@ -4,8 +4,9 @@ use std::io::BufReader;
 
 use xml::reader::{EventReader, XmlEvent};
 
+#[derive(Debug, Clone)]
 pub struct VSDB {
-  rx_messages: Vec<Message>,
+  pub rx_messages: Vec<Message>,
 }
 
 impl VSDB {

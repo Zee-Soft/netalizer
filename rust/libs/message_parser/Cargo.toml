@@ -22,3 +22,6 @@ path = "../dbc_parser"
 
 [dependencies.protocol_to_hook]
 path = "../protocol_to_hook"
+
+[dependencies.vsdb_parser]
+path = "../vsdb_parser"

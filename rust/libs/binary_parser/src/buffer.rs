@@ -38,7 +38,7 @@ impl Buffer {
       value &= (1 << (bit_end - bit_start)) - 1;
       return Some(value as Number);
     } else {
-      let mut val = (self.data[start_byte] & ((1 << (bit_start % 8)) as u8 - 1)) as u64;
+      let mut val = (self.data[start_byte] & (0xFF >> (bit_start % 8) as u8)) as u64;
 
       // copy intermediary bytes;
       for i in start_byte + 1..end_byte {

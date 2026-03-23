@@ -16,6 +16,7 @@ use crate::OperatorType;
 use crate::Token;
 
 use anyhow::Result;
+use log::trace;
 
 pub struct StaticSchemaBuilder {
   variables: Vec<Arc<dyn Variable>>,
@@ -140,8 +141,11 @@ impl StaticSchema {
 }
 
 impl Schema for StaticSchema {
-  fn parse(&self, state: &Arc<RwLock<dyn State>>) -> Result<()> {
+  fn parse(&self, state: &Arc<RwLock<dyn State>>, _hooks: &Arc<RwLock<crate::Hooks>>) -> Result<()> {
     let current_location = state.read().unwrap().get_buffer_position();
+    trace!("[StaticSchema] parsing at bit {} ({} variables): [{}]",
+      current_location, self.schema.variables.len(),
+      self.schema.variables.iter().map(|v| format!("{:?}(start={:?},len={:?})", v.get_tags(), v.get_start(), v.get_length())).collect::<Vec<_>>().join(", "));
     state
       .write()
       .unwrap()
@@ -157,6 +161,7 @@ impl Schema for StaticSchema {
       .solve(&self.schema.length_of_schema)
       .unwrap_or(0.0) as u64;
 
+    trace!("[StaticSchema] length={} bits, advancing to bit {}", length, current_location + length);
     state.write().unwrap().increment_buffer_position(length);
     Ok(())
   }
