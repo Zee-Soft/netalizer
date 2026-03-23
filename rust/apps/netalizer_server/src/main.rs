@@ -3,12 +3,14 @@ mod source;
 
 use std::{
     collections::BTreeMap,
+    collections::HashMap,
     env,
     path::{Path, PathBuf},
     sync::Arc,
 };
 
 use anyhow::{Context, Result};
+use indexmap::IndexMap;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Multipart, State},
@@ -19,8 +21,10 @@ use axum::{
 use binary_parser::{Buffer, ProcessedState};
 use chrono::Utc;
 use message_parser::MessageParser;
+use protocol_to_hook::{ExpressionValue, gen_expression};
 use response::{
-    ErrorResponseDto, HealthResponseDto, ParseCaptureRequestDto, ParsedCaptureDto,
+    ErrorResponseDto, EvaluateExpressionRequestDto, EvaluateExpressionResponseDto,
+    ExpressionFilterMessageDto, HealthResponseDto, ParseCaptureRequestDto, ParsedCaptureDto,
     ParsedMessageDto, ProtocolSummaryDto, SignalNodeDto, SignalValueDto,
 };
 use source::parse_pcap_frames;
@@ -35,7 +39,7 @@ struct AppState {
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(health, parse_capture),
+    paths(health, parse_capture, evaluate_expression),
     components(schemas(
         HealthResponseDto,
         ErrorResponseDto,
@@ -44,7 +48,10 @@ struct AppState {
         ParsedMessageDto,
         ProtocolSummaryDto,
         SignalNodeDto,
-        SignalValueDto
+        SignalValueDto,
+        ExpressionFilterMessageDto,
+        EvaluateExpressionRequestDto,
+        EvaluateExpressionResponseDto
     )),
     tags(
         (name = "netalizer_server", description = "Capture parsing API backed by the Rust parser stack")
@@ -62,6 +69,7 @@ async fn main() -> Result<()> {
     let app = Router::new()
         .route("/health", get(health))
         .route("/parse-capture", post(parse_capture))
+        .route("/evaluate-expression", post(evaluate_expression))
         .merge(SwaggerUi::new("/docs").url("/openapi.json", ApiDoc::openapi()))
         .layer(DefaultBodyLimit::max(1024 * 1024 * 1024))
         .layer(CorsLayer::permissive())
@@ -137,11 +145,87 @@ async fn parse_capture(
     Ok((StatusCode::OK, Json(capture)))
 }
 
+#[utoipa::path(
+    post,
+    path = "/evaluate-expression",
+    tag = "netalizer_server",
+    request_body = EvaluateExpressionRequestDto,
+    responses(
+        (status = 200, description = "Expression evaluated against provided messages", body = EvaluateExpressionResponseDto),
+        (status = 400, description = "Invalid expression request", body = ErrorResponseDto)
+    )
+)]
+async fn evaluate_expression(
+    Json(request): Json<EvaluateExpressionRequestDto>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ErrorResponseDto>)> {
+    if request.expression.trim().is_empty() {
+        let matching_ids = request
+            .messages
+            .into_iter()
+            .map(|message| message.id)
+            .collect::<Vec<_>>();
+
+        return Ok((
+            StatusCode::OK,
+            Json(EvaluateExpressionResponseDto {
+                matched_count: matching_ids.len(),
+                matching_ids,
+            }),
+        ));
+    }
+
+    let expression = gen_expression(
+        &ExpressionValue::String(request.expression.clone()),
+        &HashMap::new(),
+        "",
+    );
+
+    let matching_ids = request
+        .messages
+        .iter()
+        .filter(|message| evaluate_message_expression(&expression, message))
+        .map(|message| message.id.clone())
+        .collect::<Vec<_>>();
+
+    Ok((
+        StatusCode::OK,
+        Json(EvaluateExpressionResponseDto {
+            matched_count: matching_ids.len(),
+            matching_ids,
+        }),
+    ))
+}
+
 fn build_message_parser() -> Result<MessageParser> {
     let mut parser = MessageParser::new().context("Failed to initialize MessageParser")?;
     let protocol_root = protocol_root();
     load_protocol_dir(&protocol_root, &mut parser)?;
     Ok(parser)
+}
+
+fn evaluate_message_expression(
+    expression: &binary_parser::Expression,
+    message: &ExpressionFilterMessageDto,
+) -> bool {
+    expression
+        .solve(
+            |tag, _var_type| {
+                message
+                    .flattened_signals
+                    .get(tag.get_name())
+                    .and_then(signal_value_to_number)
+            },
+            |_| None,
+        )
+        .is_some_and(|value| value != 0.0)
+}
+
+fn signal_value_to_number(value: &SignalValueDto) -> Option<f64> {
+    match value {
+        SignalValueDto::Number(number) => Some(*number),
+        SignalValueDto::Bool(flag) => Some(if *flag { 1.0 } else { 0.0 }),
+        SignalValueDto::Text(text) => text.parse::<f64>().ok(),
+    }
 }
 
 fn protocol_root() -> PathBuf {
@@ -227,7 +311,7 @@ fn build_message_response(
     frame: Vec<u8>,
     state: &dyn ProcessedState,
 ) -> ParsedMessageDto {
-    let mut flattened_signals = BTreeMap::new();
+    let mut ordered_signals = IndexMap::new();
 
     for inst in state.get_variable_instances() {
         let tags = inst.get_variable().get_tags();
@@ -240,12 +324,13 @@ fn build_message_response(
         }
 
         if let Some(value) = inst.get_value() {
-            flattened_signals.insert(tag_name.to_string(), SignalValueDto::Number(value));
+            ordered_signals.insert(tag_name.to_string(), SignalValueDto::Number(value));
         }
     }
 
-    let signal_tree = build_signal_tree(&flattened_signals);
-    let protocol = infer_protocol(flattened_signals.keys().map(|key| key.as_str()));
+    let signal_tree = build_signal_tree(&ordered_signals);
+    let protocol = infer_protocol(ordered_signals.keys().map(|key| key.as_str()));
+    let flattened_signals: BTreeMap<String, SignalValueDto> = ordered_signals.into_iter().collect();
     let signal_count = flattened_signals.len();
 
     ParsedMessageDto {
@@ -290,11 +375,11 @@ fn infer_protocol<'a>(tags: impl Iterator<Item = &'a str>) -> String {
 #[derive(Default)]
 struct SignalTreeBuilder {
     value: Option<SignalValueDto>,
-    children: BTreeMap<String, SignalTreeBuilder>,
+    children: IndexMap<String, SignalTreeBuilder>,
 }
 
-fn build_signal_tree(flattened: &BTreeMap<String, SignalValueDto>) -> Vec<SignalNodeDto> {
-    let mut root = BTreeMap::<String, SignalTreeBuilder>::new();
+fn build_signal_tree(flattened: &IndexMap<String, SignalValueDto>) -> Vec<SignalNodeDto> {
+    let mut root = IndexMap::<String, SignalTreeBuilder>::new();
 
     for (path, value) in flattened {
         let mut current = &mut root;

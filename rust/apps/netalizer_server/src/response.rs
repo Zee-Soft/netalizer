@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -14,12 +14,33 @@ pub struct SignalNodeDto {
     pub children: Vec<SignalNodeDto>,
 }
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(untagged)]
 pub enum SignalValueDto {
     Number(f64),
     Text(String),
     Bool(bool),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ExpressionFilterMessageDto {
+    pub id: String,
+    pub flattened_signals: std::collections::BTreeMap<String, SignalValueDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EvaluateExpressionRequestDto {
+    pub expression: String,
+    pub messages: Vec<ExpressionFilterMessageDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EvaluateExpressionResponseDto {
+    pub matched_count: usize,
+    pub matching_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]

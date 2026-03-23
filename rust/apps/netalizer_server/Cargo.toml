@@ -18,6 +18,7 @@ serde_json = "1.0.145"
 tokio = { version = "1.48.0", features = ["full"] }
 tower-http = { version = "=0.5.2", features = ["cors"] }
 utoipa = { version = "5.3.1", features = ["axum_extras", "chrono"] }
+indexmap = { version = "2", features = ["serde"] }
 utoipa-swagger-ui = { version = "8.1.0", features = ["axum"] }
 
 [dependencies.binary_parser]
@@ -25,6 +26,9 @@ path = "../../libs/binary_parser"
 
 [dependencies.message_parser]
 path = "../../libs/message_parser"
+
+[dependencies.protocol_to_hook]
+path = "../../libs/protocol_to_hook"
 
 [dependencies.pcap_parser]
 path = "../../libs/pcap_parser"

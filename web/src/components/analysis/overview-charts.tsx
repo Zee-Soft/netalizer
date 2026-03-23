@@ -10,7 +10,6 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { ParsedMessage, SignalValue } from "@/types/analysis";
 
 interface SignalViewProps {
@@ -132,69 +131,53 @@ export function SignalView({
 
   if (!availableSignals.length) {
     return (
-      <Card className="h-full min-h-0 border-white/10 bg-transparent">
-        <CardContent className="flex h-full items-center justify-center p-6 text-sm text-muted-foreground">
-          No numeric signals available in the current message set.
-        </CardContent>
-      </Card>
+      <div className="flex h-full items-center justify-center text-[11px] text-muted-foreground">
+        No numeric signals in the current message set.
+      </div>
     );
   }
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-1 gap-3 xl:grid-cols-[1.2fr_0.8fr]">
-      <Card className="min-h-0 border-white/10 bg-transparent">
-        <CardHeader className="flex flex-row items-center justify-between gap-4 px-3 py-2">
-          <div>
-            <CardTitle className="text-xs font-medium">Signal trace</CardTitle>
-            <div className="mt-1 text-[11px] text-muted-foreground">
-              Follow one numeric signal across the filtered capture stream.
-            </div>
-          </div>
-          <label className="flex min-w-0 max-w-[320px] flex-col gap-1 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
-            <span>Signal</span>
-            <select
-              value={selectedSignal}
-              onChange={(event) => setRequestedSignal(event.target.value)}
-              className="h-8 rounded-md border border-white/10 bg-black/20 px-2 text-[11px] normal-case tracking-normal text-foreground outline-none transition focus:border-white/20"
-            >
-              {availableSignals.map((signal) => (
-                <option key={signal} value={signal}>
-                  {signal}
-                </option>
-              ))}
-            </select>
-          </label>
-        </CardHeader>
-        <CardContent className="h-72 px-2 pb-2">
+    <div className="grid h-full min-h-0 grid-cols-1 gap-2 xl:grid-cols-[1.2fr_0.8fr]">
+      {/* Chart pane */}
+      <div className="flex min-h-0 flex-col rounded border border-border bg-card/30">
+        <div className="flex h-7 shrink-0 items-center justify-between gap-2 border-b border-border px-2">
+          <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+            Trace
+          </span>
+          <select
+            value={selectedSignal}
+            onChange={(event) => setRequestedSignal(event.target.value)}
+            className="h-5 max-w-[240px] truncate rounded border border-border bg-background/60 px-1.5 text-[11px] text-foreground outline-none"
+          >
+            {availableSignals.map((signal) => (
+              <option key={signal} value={signal}>
+                {signal}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="min-h-0 flex-1 p-1">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart
               data={signalSeries}
-              margin={{ left: 12, right: 12, top: 8, bottom: 8 }}
+              margin={{ left: 8, right: 8, top: 6, bottom: 4 }}
             >
-              <CartesianGrid stroke="rgba(255,255,255,0.08)" vertical={false} />
-              <XAxis
-                dataKey="index"
-                tick={{ fontSize: 10 }}
-                tickLine={false}
-                axisLine={false}
-              />
-              <YAxis
-                tick={{ fontSize: 10 }}
-                tickLine={false}
-                axisLine={false}
-                width={44}
-              />
+              <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+              <XAxis dataKey="index" tick={{ fontSize: 9 }} tickLine={false} axisLine={false} />
+              <YAxis tick={{ fontSize: 9 }} tickLine={false} axisLine={false} width={40} />
               <Tooltip
                 contentStyle={{
                   background: "rgba(18,18,18,0.96)",
                   border: "1px solid rgba(255,255,255,0.08)",
-                  fontSize: 11,
+                  fontSize: 10,
+                  padding: "4px 8px",
                 }}
                 formatter={(value) => [
                   formatSignalNumber(Number(value ?? 0)),
                   selectedSignal,
                 ]}
-                labelFormatter={(label) => `Message ${label}`}
+                labelFormatter={(label) => `#${label}`}
               />
               {selectedPoint ? (
                 <ReferenceLine
@@ -203,132 +186,72 @@ export function SignalView({
                   strokeDasharray="3 3"
                 />
               ) : null}
-              <Area
-                type="monotone"
-                dataKey="value"
-                stroke="rgba(125,211,252,0.9)"
-                fill="rgba(56,189,248,0.14)"
-                strokeWidth={1.5}
-              />
-              <Line
-                type="monotone"
-                dataKey="value"
-                stroke="#7dd3fc"
-                strokeWidth={1.8}
-                dot={false}
-                activeDot={{
-                  r: 5,
-                  fill: "#f8fafc",
-                  stroke: "#7dd3fc",
-                  strokeWidth: 2,
-                }}
-              />
+              <Area type="monotone" dataKey="value" stroke="oklch(0.72 0.14 85)" fill="oklch(0.72 0.14 85 / 0.12)" strokeWidth={1.5} />
+              <Line type="monotone" dataKey="value" stroke="oklch(0.72 0.14 85)" strokeWidth={1.5} dot={false} activeDot={{ r: 4, fill: "#f8fafc", stroke: "oklch(0.72 0.14 85)", strokeWidth: 2 }} />
             </AreaChart>
           </ResponsiveContainer>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
 
-      <Card className="min-h-0 border-white/10 bg-transparent">
-        <CardHeader className="px-3 py-2">
-          <CardTitle className="text-xs font-medium">Signal summary</CardTitle>
-        </CardHeader>
-        <CardContent className="flex h-full min-h-0 flex-col gap-3 px-3 pb-3">
+      {/* Stats pane */}
+      <div className="flex min-h-0 flex-col rounded border border-border bg-card/30">
+        <div className="flex h-7 shrink-0 items-center border-b border-border px-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+          Summary
+        </div>
+        <div className="flex-1 overflow-y-auto p-2">
           {stats ? (
-            <>
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
-                <div className="rounded border border-white/10 bg-black/10 p-2">
-                  <div className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
-                    Samples
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                {[
+                  { label: "Samples", value: `${stats.samples}` },
+                  { label: "Latest", value: formatSignalNumber(stats.latest) },
+                  { label: "Min / Max", value: `${formatSignalNumber(stats.min)} / ${formatSignalNumber(stats.max)}` },
+                  { label: "Delta", value: formatSignalNumber(stats.delta) },
+                ].map((s) => (
+                  <div key={s.label} className="rounded border border-border bg-background/40 px-2 py-1.5">
+                    <div className="text-[9px] uppercase tracking-[0.14em] text-muted-foreground">{s.label}</div>
+                    <div className="mt-0.5 font-mono text-[11px] text-foreground">{s.value}</div>
                   </div>
-                  <div className="mt-1 font-mono text-sm text-foreground">
-                    {stats.samples}
-                  </div>
-                </div>
-                <div className="rounded border border-white/10 bg-black/10 p-2">
-                  <div className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
-                    Latest
-                  </div>
-                  <div className="mt-1 font-mono text-sm text-foreground">
-                    {formatSignalNumber(stats.latest)}
-                  </div>
-                </div>
-                <div className="rounded border border-white/10 bg-black/10 p-2">
-                  <div className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
-                    Min / Max
-                  </div>
-                  <div className="mt-1 font-mono text-sm text-foreground">
-                    {formatSignalNumber(stats.min)} /{" "}
-                    {formatSignalNumber(stats.max)}
-                  </div>
-                </div>
-                <div className="rounded border border-white/10 bg-black/10 p-2">
-                  <div className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
-                    Delta
-                  </div>
-                  <div className="mt-1 font-mono text-sm text-foreground">
-                    {formatSignalNumber(stats.delta)}
-                  </div>
-                </div>
+                ))}
               </div>
 
-              <div className="rounded border border-white/10 bg-black/10 p-2 text-[11px]">
-                <div className="mb-2 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
-                  Selected message
-                </div>
-                {selectedPoint ? (
-                  <div className="grid grid-cols-[72px_1fr] gap-x-3 gap-y-1">
+              {selectedPoint ? (
+                <div className="rounded border border-border bg-background/40 p-2 text-[11px]">
+                  <div className="mb-1 text-[9px] uppercase tracking-[0.14em] text-muted-foreground">Selected</div>
+                  <div className="grid grid-cols-[56px_1fr] gap-x-2 gap-y-px">
                     <span className="text-muted-foreground">Index</span>
                     <span className="font-mono">{selectedPoint.index}</span>
                     <span className="text-muted-foreground">Value</span>
-                    <span className="font-mono">
-                      {formatSignalNumber(selectedPoint.value)}
-                    </span>
+                    <span className="font-mono">{formatSignalNumber(selectedPoint.value)}</span>
                     <span className="text-muted-foreground">Protocol</span>
                     <span>{selectedPoint.protocol}</span>
-                    <span className="text-muted-foreground">Time</span>
-                    <span className="truncate font-mono">
-                      {selectedPoint.timestamp}
-                    </span>
                   </div>
-                ) : (
-                  <div className="text-muted-foreground">
-                    Select a message row to compare its sample against the
-                    trace.
-                  </div>
-                )}
-              </div>
-
-              <div className="min-h-0 flex-1 overflow-auto rounded border border-white/10 bg-black/10 p-2">
-                <div className="mb-2 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
-                  Recent samples
                 </div>
-                <div className="space-y-1 text-[11px]">
+              ) : null}
+
+              <div className="rounded border border-border bg-background/40 p-2">
+                <div className="mb-1 text-[9px] uppercase tracking-[0.14em] text-muted-foreground">Recent</div>
+                <div className="space-y-px text-[10px]">
                   {recentPoints.map((point) => (
                     <div
                       key={point.messageId}
-                      className={`grid grid-cols-[40px_88px_1fr] gap-2 rounded px-1.5 py-1 ${point.messageId === selectedMessageId ? "bg-white/8" : "bg-transparent"}`}
+                      className={`grid grid-cols-[32px_72px_1fr] gap-1.5 rounded px-1 py-0.5 ${point.messageId === selectedMessageId ? "bg-primary/10" : ""}`}
                     >
-                      <span className="font-mono text-muted-foreground">
-                        {point.index}
-                      </span>
-                      <span className="font-mono text-foreground">
-                        {formatSignalNumber(point.value)}
-                      </span>
-                      <span className="truncate text-muted-foreground">
-                        {point.summary}
-                      </span>
+                      <span className="font-mono text-muted-foreground">{point.index}</span>
+                      <span className="font-mono text-foreground">{formatSignalNumber(point.value)}</span>
+                      <span className="truncate text-muted-foreground">{point.summary}</span>
                     </div>
                   ))}
                 </div>
               </div>
-            </>
+            </div>
           ) : (
-            <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-              The selected signal has no numeric samples in the current view.
+            <div className="flex h-full items-center justify-center text-[11px] text-muted-foreground">
+              No numeric samples for this signal.
             </div>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     </div>
   );
 }

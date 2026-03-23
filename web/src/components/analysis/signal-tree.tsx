@@ -1,65 +1,126 @@
-import { ChevronRight } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ChevronRight, Minus, Plus } from "lucide-react";
+import { useState } from "react";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { formatSignalValue } from "@/lib/signal-format";
 import type { SignalNode } from "@/types/analysis";
 
 interface SignalTreeProps {
   nodes: SignalNode[];
+  activeColumnPaths?: Set<string>;
+  onToggleColumn?: (path: string) => void;
 }
 
-function TreeRow({ node, depth }: { node: SignalNode; depth: number }) {
+function getExpandLabel(name: string, hasChildren: boolean, open: boolean) {
+  if (!hasChildren) return `${name} has no children`;
+  return `${open ? "Collapse" : "Expand"} ${name}`;
+}
+
+function renderColumnToggle(
+  path: string,
+  isActiveColumn: boolean,
+  onToggleColumn?: (path: string) => void,
+) {
+  if (!onToggleColumn) return null;
+
+  return (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.stopPropagation();
+        onToggleColumn(path);
+      }}
+      className={`mr-1 inline-flex h-4 w-4 items-center justify-center rounded border transition-colors ${
+        isActiveColumn
+          ? "border-primary/30 bg-primary/12 text-primary opacity-100"
+          : "border-border text-muted-foreground opacity-0 hover:border-primary/30 hover:text-primary group-hover:opacity-100 focus-visible:opacity-100"
+      }`}
+      aria-label={isActiveColumn ? `Remove ${path} column` : `Add ${path} column`}
+    >
+      {isActiveColumn ? <Minus className="h-2.5 w-2.5" /> : <Plus className="h-2.5 w-2.5" />}
+    </button>
+  );
+}
+
+function TreeRow({
+  node,
+  depth,
+  activeColumnPaths,
+  onToggleColumn,
+}: Readonly<{
+  node: SignalNode;
+  depth: number;
+  activeColumnPaths: Set<string>;
+  onToggleColumn?: (path: string) => void;
+}>) {
   const [open, setOpen] = useState(depth < 1);
   const hasChildren = Boolean(node.children?.length);
+  const canToggleColumn = node.value !== undefined;
+  const isActiveColumn = activeColumnPaths.has(node.path);
+  const expandLabel = getExpandLabel(node.name, hasChildren, open);
+  const columnToggle = canToggleColumn
+    ? renderColumnToggle(node.path, isActiveColumn, onToggleColumn)
+    : null;
 
   return (
     <div>
-      <button
-        type="button"
-        onClick={() => hasChildren && setOpen((current) => !current)}
-        className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-[11px] hover:bg-accent"
-        style={{ paddingLeft: `${depth * 12 + 8}px` }}
+      <div
+        className="group flex w-full items-center gap-1.5 rounded px-1.5 py-0.5 text-left text-[11px] hover:bg-accent"
+        style={{ paddingLeft: `${depth * 10 + 6}px` }}
       >
-        <ChevronRight
-          className={`h-3.5 w-3.5 text-muted-foreground transition-transform ${open ? "rotate-90" : ""} ${hasChildren ? "" : "opacity-0"}`}
-        />
+        <button
+          type="button"
+          onClick={() => hasChildren && setOpen((current) => !current)}
+          className="inline-flex h-4 w-4 shrink-0 items-center justify-center"
+          aria-label={expandLabel}
+        >
+          <ChevronRight
+            className={`h-3 w-3 text-muted-foreground transition-transform ${open ? "rotate-90" : ""} ${hasChildren ? "" : "opacity-0"}`}
+          />
+        </button>
         <span className="min-w-0 flex-1 truncate text-foreground">
           {node.name}
         </span>
-        {node.value !== undefined ? (
-          <span className="font-mono text-muted-foreground">
-            {String(node.value)}
+        {columnToggle}
+        {node.value === undefined ? null : (
+          <span className="font-mono text-[10px] text-muted-foreground">
+            {formatSignalValue(node.path, node.value)}
           </span>
-        ) : null}
-      </button>
+        )}
+      </div>
       {open && hasChildren
         ? node.children?.map((child) => (
-            <TreeRow key={child.id} node={child} depth={depth + 1} />
+            <TreeRow
+              key={child.id}
+              node={child}
+              depth={depth + 1}
+              activeColumnPaths={activeColumnPaths}
+              onToggleColumn={onToggleColumn}
+            />
           ))
         : null}
     </div>
   );
 }
 
-export function SignalTree({ nodes }: SignalTreeProps) {
-  const totalNodes = useMemo(() => {
-    const walk = (items: SignalNode[]): number =>
-      items.reduce((count, item) => count + 1 + walk(item.children ?? []), 0);
-    return walk(nodes);
-  }, [nodes]);
-
+export function SignalTree({
+  nodes,
+  activeColumnPaths = new Set<string>(),
+  onToggleColumn,
+}: Readonly<SignalTreeProps>) {
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b px-3 py-2 text-[11px] text-muted-foreground">
-        Signal tree · {totalNodes} nodes
+    <ScrollArea className="min-h-0 flex-1">
+      <div className="py-1">
+        {nodes.map((node) => (
+          <TreeRow
+            key={node.id}
+            node={node}
+            depth={0}
+            activeColumnPaths={activeColumnPaths}
+            onToggleColumn={onToggleColumn}
+          />
+        ))}
       </div>
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="p-2">
-          {nodes.map((node) => (
-            <TreeRow key={node.id} node={node} depth={0} />
-          ))}
-        </div>
-      </ScrollArea>
-    </div>
+    </ScrollArea>
   );
 }
 

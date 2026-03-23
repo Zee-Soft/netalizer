@@ -1,37 +1,43 @@
-import { Activity, FileUp, GitBranch, Rows3 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Activity, FileUp, Filter, Network, Rows3, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
+import { ExpressionDialog } from "@/components/analysis/expression-dialog";
+import {
+  FilterPanel,
+} from "@/components/analysis/filter-panel";
+import { EMPTY_FILTERS, type Filters } from "@/lib/analysis-filters";
 import { MessageGrid } from "@/components/analysis/message-grid";
 import { SignalView } from "@/components/analysis/overview-charts";
 import { SignalTree } from "@/components/analysis/signal-tree";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { clearCaptureSession, loadCaptureSession } from "@/lib/parser-client";
+import {
+  clearCaptureSession,
+  evaluateCaptureExpression,
+  loadCaptureSession,
+} from "@/lib/parser-client";
+import { createExpressionModel, getExpressionModelExpression, type ExpressionModel } from "@/lib/expression-builder";
+import { formatSignalValue } from "@/lib/signal-format";
 import type { ParsedCapture, ParsedMessage } from "@/types/analysis";
 
-function formatSignalValue(value: unknown): string {
-  if (value == null) {
-    return "";
+function formatHexDump(hex: string): string {
+  const bytes = hex.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  for (let i = 0; i < bytes.length; i += 16) {
+    const offset = i.toString(16).padStart(4, "0");
+    const chunk = bytes.slice(i, i + 16);
+    const left = chunk.slice(0, 8).join(" ");
+    const right = chunk.slice(8).join(" ");
+    const hexPart = right ? `${left}  ${right}` : left;
+    const ascii = chunk
+      .map((b) => {
+        const code = Number.parseInt(b, 16);
+        return code >= 0x20 && code <= 0x7e ? String.fromCodePoint(code) : ".";
+      })
+      .join("");
+    lines.push(`${offset}   ${hexPart.padEnd(49)}  ${ascii}`);
   }
-
-  if (typeof value === "string") {
-    return value;
-  }
-
-  if (
-    typeof value === "number" ||
-    typeof value === "boolean" ||
-    typeof value === "bigint"
-  ) {
-    return `${value}`;
-  }
-
-  if (typeof value === "object") {
-    return JSON.stringify(value);
-  }
-
-  return JSON.stringify(value);
+  return lines.join("\n");
 }
 
 export default function AnalysisPage() {
@@ -39,141 +45,346 @@ export default function AnalysisPage() {
   const [capture, setCapture] = useState<ParsedCapture | null>(() =>
     loadCaptureSession(),
   );
-  const [selectedMessageId, setSelectedMessageId] = useState<string | null>(
-    null,
+  const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null);
+  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  const [activeTab, setActiveTab] = useState("messages");
+  const [signalColumns, setSignalColumns] = useState<string[]>([]);
+  const [expressionMatchingIds, setExpressionMatchingIds] = useState<Set<string> | null>(null);
+  const [expressionMatchedCount, setExpressionMatchedCount] = useState<number | null>(null);
+  const [expressionError, setExpressionError] = useState<string | null>(null);
+  const [expressionPending, setExpressionPending] = useState(false);
+  const [expressionDialogOpen, setExpressionDialogOpen] = useState(false);
+  const expressionText = useMemo(
+    () => getExpressionModelExpression(filters.expression),
+    [filters.expression],
   );
-  const [protocolFilter, setProtocolFilter] = useState<string>("ALL");
+
+  const candidateMessages = useMemo(() => {
+    if (!capture) return [];
+    return capture.messages.filter((m) => {
+      if (filters.protocol !== null && m.protocol !== filters.protocol)
+        return false;
+      if (filters.sources.size > 0) {
+        const sourceKey = m.flattenedSignals["ipv4.src"] == null ? "eth.source" : "ipv4.src";
+        const src = formatSignalValue(
+          sourceKey,
+          m.flattenedSignals["ipv4.src"] ?? m.flattenedSignals["eth.source"] ?? "",
+        );
+        if (!filters.sources.has(src)) return false;
+      }
+      if (filters.destinations.size > 0) {
+        const destinationKey = m.flattenedSignals["ipv4.dst"] == null ? "eth.destination" : "ipv4.dst";
+        const dst = formatSignalValue(
+          destinationKey,
+          m.flattenedSignals["ipv4.dst"] ?? m.flattenedSignals["eth.destination"] ?? "",
+        );
+        if (!filters.destinations.has(dst)) return false;
+      }
+      return true;
+    });
+  }, [capture, filters.protocol, filters.sources, filters.destinations]);
+
+  useEffect(() => {
+    const expression = expressionText.trim();
+    if (!expression) {
+      return;
+    }
+
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) {
+        setExpressionPending(true);
+        setExpressionError(null);
+      }
+    });
+
+    void evaluateCaptureExpression(expression, candidateMessages)
+      .then((result) => {
+        if (cancelled) return;
+        setExpressionMatchingIds(new Set(result.matchingIds));
+        setExpressionMatchedCount(result.matchedCount);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setExpressionMatchingIds(new Set());
+        setExpressionMatchedCount(0);
+        setExpressionError(error instanceof Error ? error.message : "Failed to evaluate expression");
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setExpressionPending(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [candidateMessages, expressionText]);
 
   const filteredMessages = useMemo(() => {
-    if (!capture) {
-      return [];
-    }
-
-    if (protocolFilter === "ALL") {
-      return capture.messages;
-    }
-
-    return capture.messages.filter(
-      (message) => message.protocol === protocolFilter,
-    );
-  }, [capture, protocolFilter]);
+    if (!expressionText.trim()) return candidateMessages;
+    if (expressionMatchingIds == null) return candidateMessages;
+    return candidateMessages.filter((message) => expressionMatchingIds.has(message.id));
+  }, [candidateMessages, expressionMatchingIds, expressionText]);
 
   const selectedMessage: ParsedMessage | null = useMemo(() => {
-    if (!filteredMessages.length) {
-      return null;
-    }
-
-    if (!selectedMessageId) {
-      return filteredMessages[0];
-    }
-
-    return (
-      filteredMessages.find((message) => message.id === selectedMessageId) ??
-      filteredMessages[0]
-    );
+    if (!filteredMessages.length) return null;
+    if (!selectedMessageId) return filteredMessages[0];
+    return filteredMessages.find((m) => m.id === selectedMessageId) ?? filteredMessages[0];
   }, [filteredMessages, selectedMessageId]);
 
-  if (!capture) {
-    return <Navigate to="/upload" replace />;
+  const selectedSignalColumnSet = useMemo(
+    () => new Set(signalColumns),
+    [signalColumns],
+  );
+
+  function toggleSignalColumn(signalPath: string) {
+    setSignalColumns((current) =>
+      current.includes(signalPath)
+        ? current.filter((item) => item !== signalPath)
+        : [...current, signalPath],
+    );
   }
+
+  function removeSignalColumn(signalPath: string) {
+    setSignalColumns((current) => current.filter((item) => item !== signalPath));
+  }
+
+  if (!capture) return <Navigate to="/upload" replace />;
 
   return (
     <main className="flex h-full min-h-0 flex-col overflow-hidden bg-background">
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-white/10 px-4">
-        <div className="flex items-center gap-3 overflow-hidden">
-          <div className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[11px] font-semibold tracking-[0.22em] text-muted-foreground">
+      {/* ─── Status bar ─── */}
+      <header className="flex h-9 shrink-0 items-center justify-between border-b border-border bg-card/60 px-3">
+        <div className="flex items-center gap-2 overflow-hidden">
+          <Network className="h-3.5 w-3.5 shrink-0 text-primary" />
+          <span className="text-[11px] font-semibold tracking-wide text-primary">
             NETALIZER
-          </div>
-          <div className="min-w-0">
-            <div className="truncate text-sm font-medium tracking-tight">
-              {capture.fileName}
-            </div>
-            <div className="text-[11px] text-muted-foreground">
-              {capture.messages.length} messages ·{" "}
-              {capture.fileSize.toLocaleString()} bytes · imported{" "}
-              {new Date(capture.ingestedAt).toLocaleTimeString()}
-            </div>
-          </div>
+          </span>
+          <span className="text-border">|</span>
+          <span className="truncate text-[11px] text-muted-foreground">
+            {capture.fileName}
+          </span>
+          <span className="text-border">·</span>
+          <span className="text-[11px] tabular-nums text-muted-foreground">
+            {capture.messages.length} msgs
+          </span>
+          <span className="text-border">·</span>
+          <span className="text-[11px] tabular-nums text-muted-foreground">
+            {(capture.fileSize / 1024).toFixed(1)} KB
+          </span>
         </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-7"
-            onClick={() => {
-              clearCaptureSession();
-              setCapture(null);
-              navigate("/upload");
-            }}
-          >
-            <FileUp className="mr-1 h-3.5 w-3.5" />
-            New file
-          </Button>
-        </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+          onClick={() => {
+            clearCaptureSession();
+            setCapture(null);
+            navigate("/upload");
+          }}
+        >
+          <FileUp className="h-3 w-3" />
+          New
+        </Button>
       </header>
 
-      <div className="grid min-h-0 flex-1 grid-cols-[180px_minmax(0,1fr)_360px] gap-0 overflow-hidden">
-        <aside className="border-r border-white/10 bg-white/2">
-          <div className="border-b border-white/10 px-3 py-2 text-[11px] uppercase tracking-[0.22em] text-muted-foreground">
-            Protocols
-          </div>
-          <div className="space-y-1 p-2">
+      {/* ─── Body: filters | content ─── */}
+      <div className="grid min-h-0 flex-1 grid-cols-[176px_minmax(0,1fr)] overflow-hidden">
+        {/* Filter panel */}
+        <FilterPanel
+          capture={capture}
+          filters={filters}
+          onFiltersChange={setFilters}
+          filteredCount={filteredMessages.length}
+        />
+
+        {/* Content: tabs with message layout / signal view */}
+        <section className="flex min-h-0 flex-col overflow-hidden">
+          {/* ─── Inline expression bar ─── */}
+          <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border bg-card/40 px-2">
             <button
               type="button"
-              onClick={() => setProtocolFilter("ALL")}
-              className={`flex w-full items-center justify-between rounded px-2 py-1.5 text-[11px] ${protocolFilter === "ALL" ? "bg-accent text-accent-foreground" : "hover:bg-accent"}`}
+              onClick={() => setExpressionDialogOpen(true)}
+              className="inline-flex h-6 items-center gap-1.5 rounded border border-border bg-background/60 px-2 text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
             >
-              <span>ALL</span>
-              <span className="font-mono text-muted-foreground">
-                {capture.messages.length}
-              </span>
+              <Filter className="h-3 w-3" />
+              {expressionText.trim() ? "Edit Expression" : "Add Expression Filter"}
             </button>
-            {capture.protocols.map((protocol) => (
-              <button
-                key={protocol.name}
-                type="button"
-                onClick={() => setProtocolFilter(protocol.name)}
-                className={`flex w-full items-center justify-between rounded px-2 py-1.5 text-[11px] ${protocolFilter === protocol.name ? "bg-accent text-accent-foreground" : "hover:bg-accent"}`}
-              >
-                <span>{protocol.name}</span>
-                <span className="font-mono text-muted-foreground">
-                  {protocol.count}
-                </span>
-              </button>
-            ))}
+            {expressionText.trim() && (
+              <>
+                <div className="min-w-0 flex-1 truncate rounded border border-primary/20 bg-primary/5 px-2 py-0.5 font-mono text-[10px] text-primary">
+                  {expressionText}
+                </div>
+                {expressionPending && (
+                  <span className="shrink-0 text-[10px] text-primary">Evaluating…</span>
+                )}
+                {!expressionPending && expressionMatchedCount != null && (
+                  <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+                    {expressionMatchedCount} matched
+                  </span>
+                )}
+                {expressionError && (
+                  <span className="shrink-0 text-[10px] text-destructive">Error</span>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFilters((f) => ({
+                      ...f,
+                      expression: createExpressionModel(),
+                    }))
+                  }
+                  className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-border text-muted-foreground transition-colors hover:border-destructive/30 hover:text-destructive"
+                  aria-label="Clear expression filter"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </>
+            )}
           </div>
-        </aside>
 
-        <section className="flex min-h-0 flex-col overflow-hidden border-r border-white/10">
-          <Tabs
-            defaultValue="messages"
-            className="flex min-h-0 flex-1 flex-col overflow-hidden"
-          >
-            <div className="flex items-center justify-between border-b border-white/10 px-3 py-2">
-              <TabsList className="h-7 bg-white/5">
-                <TabsTrigger value="messages" className="h-5 px-2 text-[11px]">
-                  <Rows3 className="mr-1 h-3.5 w-3.5" />
+          <Tabs value={activeTab} onValueChange={setActiveTab} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <div className="flex h-8 shrink-0 items-center justify-between border-b border-border px-2">
+              <TabsList className="h-6 bg-transparent">
+                <TabsTrigger value="messages" className="h-5 gap-1 px-2 text-[11px]">
+                  <Rows3 className="h-3 w-3" />
                   Messages
                 </TabsTrigger>
-                <TabsTrigger value="signals" className="h-5 px-2 text-[11px]">
-                  <Activity className="mr-1 h-3.5 w-3.5" />
-                  Signal view
+                <TabsTrigger value="signals" className="h-5 gap-1 px-2 text-[11px]">
+                  <Activity className="h-3 w-3" />
+                  Signals
                 </TabsTrigger>
               </TabsList>
-              <div className="text-[11px] text-muted-foreground">
-                Selected: {selectedMessage?.summary ?? "none"}
-              </div>
+              <span className="max-w-65 truncate text-[10px] text-muted-foreground">
+                {selectedMessage?.summary ?? "\u00a0"}
+              </span>
             </div>
 
-            <TabsContent value="messages" className="min-h-0 flex-1 p-0">
-              <MessageGrid
-                messages={filteredMessages}
-                selectedMessageId={selectedMessage?.id ?? null}
-                onSelectMessage={(message) => setSelectedMessageId(message.id)}
-              />
+            <TabsContent value="messages" className="min-h-0 flex-1 p-0 data-[state=inactive]:hidden">
+              <div className="grid min-h-0 h-full grid-cols-[minmax(0,1fr)_320px] overflow-hidden">
+                <div className="min-h-0 overflow-hidden border-r border-border">
+                  <div className="flex min-h-0 h-full flex-col">
+                    {signalColumns.length > 0 ? (
+                      <div className="flex min-h-0 shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-card/30 px-2 py-1">
+                        <span className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                          Columns
+                        </span>
+                        {signalColumns.map((signalPath) => (
+                          <button
+                            key={signalPath}
+                            type="button"
+                            onClick={() => removeSignalColumn(signalPath)}
+                            className="inline-flex shrink-0 items-center gap-1 rounded border border-border bg-background/70 px-1.5 py-0.5 text-[10px] text-foreground transition-colors hover:border-primary/30 hover:text-primary"
+                          >
+                            <span className="max-w-40 truncate">{signalPath}</span>
+                            <X className="h-2.5 w-2.5" />
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+
+                    <div className="min-h-0 flex-1 overflow-hidden">
+                  <MessageGrid
+                    messages={filteredMessages}
+                    selectedMessageId={selectedMessage?.id ?? null}
+                    onSelectMessage={(m) => setSelectedMessageId(m.id)}
+                    quickFilter={filters.quickFilter}
+                    signalColumns={signalColumns}
+                  />
+                    </div>
+                  </div>
+                </div>
+
+                <aside className="flex min-h-0 flex-col overflow-hidden bg-card/20">
+                  <div className="flex min-h-0 basis-[55%] flex-col border-b border-border">
+                    <div className="flex h-7 shrink-0 items-center gap-1.5 border-b border-border px-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                      Signal tree
+                    </div>
+                    {selectedMessage ? (
+                      <SignalTree
+                        nodes={selectedMessage.signalTree}
+                        activeColumnPaths={selectedSignalColumnSet}
+                        onToggleColumn={toggleSignalColumn}
+                      />
+                    ) : (
+                      <div className="flex flex-1 items-center justify-center text-[11px] text-muted-foreground">
+                        Select a message
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex min-h-0 basis-[45%] flex-col">
+                    <div className="flex h-7 shrink-0 items-center border-b border-border px-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                      Detail
+                    </div>
+                    {selectedMessage ? (
+                      <div className="flex-1 space-y-2 overflow-y-auto px-2 py-2 text-[11px]">
+                        <div className="grid grid-cols-[72px_1fr] gap-x-2 gap-y-0.5">
+                          <span className="text-muted-foreground">Protocol</span>
+                          <span>{selectedMessage.protocol}</span>
+                          <span className="text-muted-foreground">Time</span>
+                          <span className="font-mono text-[10px]">{selectedMessage.timestamp}</span>
+                          <span className="text-muted-foreground">Summary</span>
+                          <span className="truncate">{selectedMessage.summary}</span>
+                          <span className="text-muted-foreground">Size</span>
+                          <span className="tabular-nums">{selectedMessage.sizeBytes} B</span>
+                        </div>
+
+                        <div>
+                          <div className="mb-0.5 text-[9px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                            Raw
+                          </div>
+                          <pre className="overflow-x-auto rounded border border-border bg-background/60 p-1.5 font-mono text-[10px] leading-[1.6] text-muted-foreground">
+                            {formatHexDump(selectedMessage.rawHex)}
+                          </pre>
+                        </div>
+
+                        <div>
+                          <div className="mb-0.5 text-[9px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                            Signals
+                          </div>
+                          <div className="grid grid-cols-[1fr_auto] gap-x-2 gap-y-px rounded border border-border bg-background/40 p-1.5">
+                            {Object.entries(selectedMessage.flattenedSignals).map(
+                              ([key, value]) => (
+                                <div key={key} className="group contents text-[10px]">
+                                  <span className="truncate text-muted-foreground">{key}</span>
+                                  <div className="flex items-center justify-end gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleSignalColumn(key)}
+                                      className={`inline-flex h-4 w-4 items-center justify-center rounded border transition-colors ${
+                                        selectedSignalColumnSet.has(key)
+                                          ? "border-primary/30 bg-primary/12 text-primary opacity-100"
+                                          : "border-border text-muted-foreground opacity-0 hover:border-primary/30 hover:text-primary group-hover:opacity-100 focus-visible:opacity-100"
+                                      }`}
+                                      aria-label={selectedSignalColumnSet.has(key) ? `Remove ${key} column` : `Add ${key} column`}
+                                    >
+                                      {selectedSignalColumnSet.has(key) ? (
+                                        <X className="h-2.5 w-2.5" />
+                                      ) : (
+                                        <span className="text-[10px] leading-none">+</span>
+                                      )}
+                                    </button>
+                                    <span className="text-right font-mono">{formatSignalValue(key, value)}</span>
+                                  </div>
+                                </div>
+                              ),
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-1 items-center justify-center text-[11px] text-muted-foreground">
+                        No message selected
+                      </div>
+                    )}
+                  </div>
+                </aside>
+              </div>
             </TabsContent>
 
-            <TabsContent value="signals" className="min-h-0 flex-1 p-3">
+            <TabsContent value="signals" className="min-h-0 flex-1 p-2 data-[state=inactive]:hidden">
               <SignalView
                 messages={filteredMessages}
                 selectedMessageId={selectedMessage?.id ?? null}
@@ -181,80 +392,19 @@ export default function AnalysisPage() {
             </TabsContent>
           </Tabs>
         </section>
-
-        <aside className="grid min-h-0 grid-rows-[0.55fr_0.45fr] overflow-hidden bg-white/1.5">
-          <Card className="m-3 mb-1 min-h-0 overflow-hidden border-white/10 bg-transparent">
-            <CardContent className="flex h-full min-h-0 flex-col p-0">
-              <div className="flex items-center gap-2 border-b border-white/10 px-3 py-2 text-[11px] uppercase tracking-[0.2em] text-muted-foreground">
-                <GitBranch className="h-3.5 w-3.5" />
-                Full signal tree
-              </div>
-              {selectedMessage ? (
-                <SignalTree nodes={selectedMessage.signalTree} />
-              ) : (
-                <div className="p-3 text-sm text-muted-foreground">
-                  Select a message to inspect its signals.
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card className="m-3 mt-1 min-h-0 overflow-hidden border-white/10 bg-transparent">
-            <CardContent className="flex h-full min-h-0 flex-col gap-2 p-0">
-              <div className="border-b border-white/10 px-3 py-2 text-[11px] uppercase tracking-[0.2em] text-muted-foreground">
-                Message details
-              </div>
-              {selectedMessage ? (
-                <div className="space-y-3 overflow-auto px-3 pb-3 text-[11px]">
-                  <div className="grid grid-cols-[92px_1fr] gap-x-3 gap-y-1">
-                    <span className="text-muted-foreground">Protocol</span>
-                    <span>{selectedMessage.protocol}</span>
-                    <span className="text-muted-foreground">Timestamp</span>
-                    <span className="font-mono">
-                      {selectedMessage.timestamp}
-                    </span>
-                    <span className="text-muted-foreground">Summary</span>
-                    <span>{selectedMessage.summary}</span>
-                    <span className="text-muted-foreground">Bytes</span>
-                    <span>{selectedMessage.sizeBytes}</span>
-                  </div>
-                  <div>
-                    <div className="mb-1 text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-                      Raw
-                    </div>
-                    <pre className="overflow-x-auto rounded border border-white/10 bg-black/20 p-2 font-mono text-[10px] leading-5 text-slate-300">
-                      {selectedMessage.rawHex}
-                    </pre>
-                  </div>
-                  <div>
-                    <div className="mb-1 text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-                      Flattened signals
-                    </div>
-                    <div className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 rounded border border-white/10 bg-black/10 p-2">
-                      {Object.entries(selectedMessage.flattenedSignals).map(
-                        ([key, value]) => (
-                          <div key={key} className="contents">
-                            <span className="truncate text-muted-foreground">
-                              {key}
-                            </span>
-                            <span className="font-mono text-right">
-                              {formatSignalValue(value)}
-                            </span>
-                          </div>
-                        ),
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="p-3 text-sm text-muted-foreground">
-                  No message selected.
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </aside>
       </div>
+
+      {/* Expression filter dialog */}
+      <ExpressionDialog
+        open={expressionDialogOpen}
+        onOpenChange={setExpressionDialogOpen}
+        capture={capture}
+        expression={filters.expression}
+        onApply={(expression: ExpressionModel) =>
+          setFilters((f) => ({ ...f, expression }))
+        }
+        expressionError={expressionError}
+      />
     </main>
   );
 }

@@ -16,7 +16,7 @@
 use std::sync::Arc;
 
 use binary_parser::{Hook, SchemaInitializer, Tag, VariableSchema, VariableSchemaInitializer};
-use expression_parser::gen_expression;
+pub use expression_parser::gen_expression;
 use segment_gen::gen_schema_from_protocol;
 pub use serde_decoding::{
   DecodingSchema, Endianess, ExpressionValue, Field, Group, HookLister, Loop, LoopState, Protocol,

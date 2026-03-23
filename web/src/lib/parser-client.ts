@@ -1,5 +1,5 @@
 import { createMockCapture } from '@/lib/mock-capture'
-import type { ErrorResponse, ParsedCapture } from '@/types/analysis'
+import type { ErrorResponse, ParsedCapture, ParsedMessage } from '@/types/analysis'
 
 const STORAGE_KEY = 'netalizer.capture'
 const DEFAULT_API_BASE_URL = 'http://127.0.0.1:9002'
@@ -25,6 +25,33 @@ async function parseViaApi(file: File, apiBaseUrl: string): Promise<ParsedCaptur
 	return response.json() as Promise<ParsedCapture>
 }
 
+async function evaluateExpressionViaApi(
+	expression: string,
+	messages: ParsedMessage[],
+	apiBaseUrl: string,
+): Promise<{ matchedCount: number; matchingIds: string[] }> {
+	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/evaluate-expression`, {
+		method: 'POST',
+		headers: {
+			'Content-Type': 'application/json',
+		},
+		body: JSON.stringify({
+			expression,
+			messages: messages.map((message) => ({
+				id: message.id,
+				flattenedSignals: message.flattenedSignals,
+			})),
+		}),
+	})
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Expression request failed with status ${response.status}`)
+	}
+
+	return response.json() as Promise<{ matchedCount: number; matchingIds: string[] }>
+}
+
 export async function parseCapture(file: File): Promise<ParsedCapture> {
 	const apiBaseUrl = (import.meta.env.VITE_PARSER_API_URL as string | undefined) ?? DEFAULT_API_BASE_URL
 
@@ -38,6 +65,14 @@ export async function parseCapture(file: File): Promise<ParsedCapture> {
 
 		throw error
 	}
+}
+
+export async function evaluateCaptureExpression(
+	expression: string,
+	messages: ParsedMessage[],
+): Promise<{ matchedCount: number; matchingIds: string[] }> {
+	const apiBaseUrl = (import.meta.env.VITE_PARSER_API_URL as string | undefined) ?? DEFAULT_API_BASE_URL
+	return evaluateExpressionViaApi(expression, messages, apiBaseUrl)
 }
 
 export function saveCaptureSession(capture: ParsedCapture) {
