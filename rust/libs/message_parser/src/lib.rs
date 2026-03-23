@@ -30,23 +30,23 @@ impl MessageParser {
     self.parser.add_hook(hook);
   }
 
-  pub fn get_hook(&self) -> Arc<RwLock<Hooks>> {
+  pub fn get_hook(&self) -> Arc<Hooks> {
     self.parser.get_hook()
   }
 
-  pub fn create_message(&mut self, buffer: Arc<Buffer>) -> Arc<RwLock<dyn State>> {
+  pub fn create_message(&self, buffer: Arc<Buffer>) -> Arc<RwLock<dyn State>> {
     self.parser.create_message(buffer)
   }
 
   pub fn parse_message(
-    &mut self,
+    &self,
     state: Arc<RwLock<dyn State>>,
     hook_tag: &Arc<Tag>,
   ) -> Option<Arc<RwLock<dyn ProcessedState>>> {
     self.parser.parse_message(state, hook_tag)
   }
 
-  pub fn parse_buffer(&mut self, buffer: Arc<Buffer>) -> Option<Arc<RwLock<dyn ProcessedState>>> {
+  pub fn parse_buffer(&self, buffer: Arc<Buffer>) -> Option<Arc<RwLock<dyn ProcessedState>>> {
     self.parser.parse_buffer(buffer)
   }
 }
@@ -60,9 +60,11 @@ fn load_file(path: PathBuf, parser: &mut Parser) -> Result<()> {
       "dbc" => read_dbc_file_as_hooks(&path)?.into_iter().for_each(|hook| {
         parser.add_hook(hook);
       }),
-      "vsdb" => read_vsdb_file_as_hooks(&path)?.into_iter().for_each(|hook| {
-        parser.add_hook(hook);
-      }),
+      "vsdb" => read_vsdb_file_as_hooks(&path)?
+        .into_iter()
+        .for_each(|hook| {
+          parser.add_hook(hook);
+        }),
       _ => (),
     }
   }
@@ -121,7 +123,10 @@ fn get_files_recursively(dir: &str, files: &mut Vec<PathBuf>) {
         if path.is_dir() {
           get_files_recursively(path.to_str().unwrap(), files);
         } else if let Some(file_name) = path.extension() {
-          if file_name.to_str().is_some_and(|s| s == "yml" || s == "vsdb") {
+          if file_name
+            .to_str()
+            .is_some_and(|s| s == "yml" || s == "vsdb")
+          {
             files.push(path);
           }
         }

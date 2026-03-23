@@ -23,17 +23,17 @@ use std::sync::RwLock;
 pub struct ParseState {
   buffer: Arc<Buffer>,
   buffer_position: u64,
-  hooks: Arc<RwLock<Hooks>>,
+  hooks: Arc<Hooks>,
   instances: Vec<Arc<RwLock<dyn SchemaInstance>>>,
   state: HashMap<std::sync::Arc<Tag>, Number>,
 }
 
 impl ParseState {
-  pub fn new(buffer: Arc<Buffer>, hooks: Arc<RwLock<Hooks>>) -> Arc<RwLock<dyn State>> {
+  pub fn new(buffer: Arc<Buffer>, hooks: Arc<Hooks>) -> Arc<RwLock<dyn State>> {
     let buffer_len = buffer.get_buffer_bit_size() as f64;
     debug!("[ParseState] new: buffer={} bits ({} bytes), {} hook locations",
       buffer_len as u64, buffer_len as u64 / 8,
-      hooks.read().map(|h| format!("{:?}", h)).unwrap_or_default().len());
+      hooks.location_count());
     let state = Arc::new(RwLock::new(ParseState {
       buffer,
       buffer_position: 0,
@@ -100,10 +100,10 @@ impl State for ParseState {
   }
 
   fn get_hook(&self, tag: &std::sync::Arc<Tag>) -> Option<Arc<Hook>> {
-    self.hooks.read().ok()?.get_schema(tag, self)
+    self.hooks.get_schema(tag, self)
   }
 
-  fn get_hooks(&self) -> Arc<RwLock<Hooks>> {
+  fn get_hooks(&self) -> Arc<Hooks> {
     self.hooks.clone()
   }
 

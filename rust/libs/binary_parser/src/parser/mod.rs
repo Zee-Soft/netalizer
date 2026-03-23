@@ -12,7 +12,7 @@ use log::{debug, info, warn};
 
 #[derive(Debug)]
 pub struct Parser {
-  hooks: Arc<RwLock<Hooks>>,
+  hooks: Arc<Hooks>,
 }
 
 use lazy_static::lazy_static;
@@ -24,32 +24,32 @@ lazy_static! {
 impl Parser {
   pub fn new() -> Parser {
     Parser {
-      hooks: Arc::new(RwLock::new(Hooks::new())),
+      hooks: Arc::new(Hooks::new()),
     }
   }
 
   pub fn add_hook(&mut self, hook: Arc<Hook>) {
-    self.hooks.write().unwrap().add_hook(&hook);
+    Arc::get_mut(&mut self.hooks)
+      .expect("cannot add hooks after parsing has started")
+      .add_hook(&hook);
   }
 
-  pub fn get_hook(&self) -> Arc<RwLock<Hooks>> {
+  pub fn get_hook(&self) -> Arc<Hooks> {
     self.hooks.clone()
   }
 
-  pub fn create_message(&mut self, buffer: Arc<Buffer>) -> Arc<RwLock<dyn State>> {
+  pub fn create_message(&self, buffer: Arc<Buffer>) -> Arc<RwLock<dyn State>> {
     ParseState::new(buffer, self.hooks.clone())
   }
 
   pub fn parse_message(
-    &mut self,
+    &self,
     state: Arc<RwLock<dyn State>>,
     hook_tag: &Arc<Tag>,
   ) -> Option<Arc<RwLock<dyn ProcessedState>>> {
     debug!("[Parser] parse_message: looking up hook {:?}", hook_tag);
     let hook = self
       .hooks
-      .read()
-      .unwrap()
       .get_schema(&hook_tag, &*state.read().unwrap())?;
 
     debug!("[Parser] parse_message: hook found, parsing schema");
@@ -71,12 +71,10 @@ impl Parser {
     parent.clone()
   }
 
-  pub fn parse_buffer(&mut self, buffer: Arc<Buffer>) -> Option<Arc<RwLock<dyn ProcessedState>>> {
+  pub fn parse_buffer(&self, buffer: Arc<Buffer>) -> Option<Arc<RwLock<dyn ProcessedState>>> {
     let buf_size = buffer.get_buffer_bit_size();
-    let hooks = self.hooks.read().unwrap();
     info!("[Parser] parse_buffer: {} bits ({} bytes), {} hooks across {} locations",
-      buf_size, buf_size / 8, hooks.total_hook_count(), hooks.location_count());
-    drop(hooks);
+      buf_size, buf_size / 8, self.hooks.total_hook_count(), self.hooks.location_count());
     let state = ParseState::new(buffer, self.hooks.clone());
     let result = self.parse_message(state, &ROOT_TAG);
     match &result {

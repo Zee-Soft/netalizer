@@ -160,7 +160,7 @@ impl State for VariableSchemaInstance {
     self.state.read().unwrap().get_hook(tag)
   }
 
-  fn get_hooks(&self) -> Arc<RwLock<Hooks>> {
+  fn get_hooks(&self) -> Arc<Hooks> {
     self.state.read().unwrap().get_hooks()
   }
 

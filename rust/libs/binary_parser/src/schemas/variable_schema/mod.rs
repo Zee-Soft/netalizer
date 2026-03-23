@@ -96,7 +96,7 @@ pub struct VariableSchema {
 fn process_schema(
   segment: &Arc<NextSegment>,
   state: &Arc<RwLock<VariableSchemaInstance>>,
-  hooks: &Arc<RwLock<crate::Hooks>>,
+  hooks: &Arc<crate::Hooks>,
 ) -> Result<()> {
   let buf_pos = state.read().unwrap().get_buffer_position();
   let next = match segment.as_ref() {
@@ -183,13 +183,11 @@ fn process_schema(
 
       // Try primary tag first, then aliases
       let hook_result = hooks
-        .read()
-        .unwrap()
         .get_schema(hook, &*state.read().unwrap())
         .or_else(|| {
           aliases.iter().find_map(|alias| {
             trace!("[Hook] trying alias {:?}", alias);
-            hooks.read().unwrap().get_schema(alias, &*state.read().unwrap())
+            hooks.get_schema(alias, &*state.read().unwrap())
           })
         });
 
@@ -254,7 +252,7 @@ fn process_schema(
 }
 
 impl Schema for VariableSchema {
-  fn parse(&self, state: &Arc<RwLock<dyn State>>, hooks: &Arc<RwLock<Hooks>>) -> Result<()> {
+  fn parse(&self, state: &Arc<RwLock<dyn State>>, hooks: &Arc<Hooks>) -> Result<()> {
     let state = VariableSchemaInstance::new(state);
     process_schema(&self.starting_group, &state, hooks)
   }

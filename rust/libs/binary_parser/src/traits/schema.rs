@@ -16,7 +16,7 @@ pub trait SchemaInitializer: Send {
 }
 
 pub trait Schema: Send + Sync + Debug {
-  fn parse(&self, state: &Arc<RwLock<dyn State>>, hooks: &Arc<RwLock<Hooks>>) -> Result<()>;
+  fn parse(&self, state: &Arc<RwLock<dyn State>>, hooks: &Arc<Hooks>) -> Result<()>;
 
   fn get_instance(&self, state: &Arc<RwLock<dyn State>>) -> Arc<RwLock<dyn SchemaInstance>>;
 }

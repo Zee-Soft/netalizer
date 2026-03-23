@@ -26,7 +26,7 @@ impl LuaSchema {
 }
 
 impl Schema for LuaSchema {
-  fn parse(&self, state: &Arc<RwLock<dyn State>>, hooks: &Arc<RwLock<Hooks>>) -> Result<()> {
+  fn parse(&self, state: &Arc<RwLock<dyn State>>, hooks: &Arc<Hooks>) -> Result<()> {
     Ok(())
   }
 
@@ -106,7 +106,7 @@ impl State for LuaSchemaInstance {
     self.state.read().unwrap().get_hook(tag)
   }
 
-  fn get_hooks(&self) -> Arc<RwLock<Hooks>> {
+  fn get_hooks(&self) -> Arc<Hooks> {
     self.state.read().unwrap().get_hooks()
   }
 

@@ -141,7 +141,7 @@ impl StaticSchema {
 }
 
 impl Schema for StaticSchema {
-  fn parse(&self, state: &Arc<RwLock<dyn State>>, _hooks: &Arc<RwLock<crate::Hooks>>) -> Result<()> {
+  fn parse(&self, state: &Arc<RwLock<dyn State>>, _hooks: &Arc<crate::Hooks>) -> Result<()> {
     let current_location = state.read().unwrap().get_buffer_position();
     trace!("[StaticSchema] parsing at bit {} ({} variables): [{}]",
       current_location, self.schema.variables.len(),
