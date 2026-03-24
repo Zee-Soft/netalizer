@@ -254,10 +254,10 @@ fn load_protocol_dir(dir: &Path, parser: &mut MessageParser) -> Result<()> {
             continue;
         };
 
-        if matches!(ext, "yml" | "dbc" | "vsdb") {
-            if let Err(error) = parser.load_file(path.clone()) {
-                log::warn!("Skipping protocol file {}: {error:#}", path.display());
-            }
+        if matches!(ext, "yml" | "dbc" | "vsdb")
+            && let Err(error) = parser.load_file(path.clone())
+        {
+            log::warn!("Skipping protocol file {}: {error:#}", path.display());
         }
     }
 

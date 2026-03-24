@@ -45,7 +45,7 @@ impl EditableVariable for RawEditableVariable {
     Arc::new(RawVariable {
       tags: self.tags.clone(),
       endianess: self.endianess,
-      start: Arc::new(self.start.lock().unwrap().clone().add(&add_to_start)),
+      start: Arc::new(self.start.lock().unwrap().clone().add_expression(&add_to_start)),
       length: self.length.clone(),
       format: self.format,
     })
@@ -88,7 +88,7 @@ impl Variable for RawVariable {
   }
 
   fn get_value(&self, inst: &dyn VariableInstance) -> Option<f64> {
-    inst.get_raw_value().map(|f| f as f64)
+    inst.get_raw_value()
   }
 
   fn get_value_as_string(&self, inst: &dyn VariableInstance) -> Option<String> {

@@ -1,4 +1,4 @@
-use std::{mem, sync::Arc};
+use std::sync::Arc;
 
 use crate::Number;
 //use std::assert;
@@ -13,30 +13,29 @@ impl Buffer {
   }
 
   pub fn get_value_range(&self, bit_start: u64, bit_end: u64, _big_endian: bool) -> Option<Number> {
-    let mut start_byte: usize = (bit_start / 8) as usize;
-    let mut end_byte: usize =
-      (bit_end / 8) as usize + (if bit_end % 8 != 0 { 1 } else { 0 }) as usize;
-
-    if end_byte < start_byte {
-      assert!(false);
-      mem::swap(&mut start_byte, &mut end_byte);
+    debug_assert!(bit_start <= bit_end, "bit range must be ordered");
+    if bit_end < bit_start {
+      return None;
     }
 
-    let start_byte = start_byte;
-    let end_byte = end_byte;
+    let start_byte: usize = (bit_start / 8) as usize;
+    let end_byte: usize = (bit_end / 8) as usize + usize::from(!bit_end.is_multiple_of(8));
 
+    debug_assert!(
+      end_byte <= self.data.len(),
+      "bit range exceeds buffer length"
+    );
     if end_byte > self.data.len() {
-      assert!(false); //  TEST: i dont know if this is always true
       return None;
     }
 
     if start_byte + 1 == end_byte {
       let mut value = self.data[start_byte] as u64;
-      if bit_end % 8 != 0 {
+      if !bit_end.is_multiple_of(8) {
         value >>= 7 - ((bit_end % 8) - 1);
       }
       value &= (1 << (bit_end - bit_start)) - 1;
-      return Some(value as Number);
+      Some(value as Number)
     } else {
       let mut val = (self.data[start_byte] & (0xFF >> (bit_start % 8) as u8)) as u64;
 
@@ -47,10 +46,10 @@ impl Buffer {
       }
 
       // remove extra data byes from last byte
-      if bit_end % 8 != 0 {
+      if !bit_end.is_multiple_of(8) {
         val >>= 7 - ((bit_end % 8) - 1);
       }
-      return Some(val as Number);
+      Some(val as Number)
     }
   }
 

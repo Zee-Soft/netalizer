@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use binary_parser::{Endianess, Expression, Tag, Variable, VariableInstance};
 
 pub struct StateEncoded {
@@ -53,7 +55,7 @@ impl Variable for StateEncoded {
   }
 
   fn get_value(&self, inst: &dyn VariableInstance) -> Option<f64> {
-    inst.get_raw_value().map(|f| f as f64)
+    inst.get_raw_value()
   }
 
   fn get_value_as_string(&self, inst: &dyn VariableInstance) -> Option<String> {

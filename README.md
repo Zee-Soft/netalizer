@@ -43,7 +43,7 @@ graph TD
 The foundational crate. Parses arbitrary binary data at the bit level using a schema-driven approach with Lua expression evaluation.
 
 | Concept | Description |
-|---------|-------------|
+| ------- | ----------- |
 | **Buffer** | Wraps a byte vector with bit-granular read access and endianness support. |
 | **Hook** | A conditional entry point: an expression that, when true, triggers decoding at a given location in the parse tree. |
 | **Parser** | Holds a collection of hooks and drives the decode loop over a buffer. |
@@ -95,7 +95,7 @@ Routes files by extension: `.yml` → `yml_parser`, `.dbc` → `dbc_parser`.
 Parses packet capture files in both classic PCAP and PCAP-NG formats.
 
 | Feature | Details |
-|---------|---------|
+| ------- | ------- |
 | Format detection | Auto-detects PCAP vs PCAP-NG via magic bytes |
 | Endianness | Handles both little-endian and big-endian captures |
 | Timestamp precision | Microsecond and nanosecond resolution |
@@ -162,7 +162,7 @@ Minimal example demonstrating the `mlua` Lua 5.4 embedding used by `binary_parse
 Protocol definitions live in `data/andf-files/` and use a YAML schema consumed by `yml_parser`. Shipped protocols:
 
 | Layer | Protocols |
-|-------|-----------|
+| ----- | --------- |
 | **Frame** | `frame.yml` — top-level dispatcher (CAN / LIN / Ethernet / Unknown) |
 | **Data Link** | `ethernet.yml`, `vlan.yml`, `double-vlan.yml` |
 | **Network** | `ipv4.yml`, `ipv6.yml`, `arp.yml`, `icmp.yml`, `igmp.yml` |
@@ -194,13 +194,22 @@ When the parser encounters a `hook`-type field, it evaluates all registered hook
 ## Building
 
 ```bash
-cd rust
-
-# Build all crates
-cargo build
+# Build all Rust crates
+cargo build --workspace
 
 # Run tests
-cargo test
+cargo test --workspace
+
+# Use the repo Makefile shortcuts
+make build
+make test
+make web-build
+
+# Render the local compose stack
+make service-config s=netalizer-server
+
+# Start the local stack with the service-manager tool
+make service-up s=netalizer-server
 
 # Build a specific app for ARM
 cargo build -p raw_socket --target arm-unknown-linux-gnueabihf
@@ -212,8 +221,38 @@ cargo build -p raw_socket --features can
 ### Environment Variables
 
 | Variable | Default | Description |
-|----------|---------|-------------|
+| -------- | ------- | ----------- |
 | `NETALIZER_FILE_ARCHIVE_LOCATION` | `./files` | Directory searched recursively for `.yml` and `.dbc` protocol files at startup. |
+| `NETALIZER_PROTOCOL_ROOT` | `data/andf-files` | Protocol definition root used by the local server and Docker compose setup. |
+
+---
+
+## Database Layout
+
+For service-owned databases, Netalizer uses the lowest-complexity mixed-language setup:
+
+- shared migrations per service
+- separate query/code layers per language
+
+For the Rust API service this lives under [services/rust/netalizer-server/database](services/rust/netalizer-server/database):
+
+- [services/rust/netalizer-server/database/migrations](services/rust/netalizer-server/database/migrations) for shared schema changes
+- [services/rust/netalizer-server/database/go/queries](services/rust/netalizer-server/database/go/queries) for any future Go query definitions
+- [services/rust/netalizer-server/database/rust/queries](services/rust/netalizer-server/database/rust/queries) for Rust-owned query definitions
+
+Recommended rule:
+
+- migrations define the schema for both languages
+- Go and Rust keep separate generated/query layers
+- do not try to share generated DB client code across languages
+
+Local migration commands:
+
+```bash
+make migration-add s=netalizer-server a=initial_schema
+make migration-up s=netalizer-server
+make migration-down s=netalizer-server
+```
 
 ---
 

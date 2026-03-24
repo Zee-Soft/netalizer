@@ -14,6 +14,12 @@ pub struct Hooks {
   hooks: HashMap<Arc<Tag>, Vec<Arc<Hook>>>,
 }
 
+impl Default for Hooks {
+  fn default() -> Self {
+    Self::new()
+  }
+}
+
 impl Hooks {
   pub fn new() -> Hooks {
     Hooks {
@@ -45,7 +51,7 @@ impl Hooks {
     match self.hooks.get(tag) {
       None => {
         trace!("  No hooks registered for {:?}", tag);
-        return None;
+        None
       }
       Some(hooks) => {
         trace!("  Found {} candidate hook(s) for {:?}", hooks.len(), tag);
@@ -53,11 +59,11 @@ impl Hooks {
           let expr = hook.get_expression();
           let result = state.solve(&expr);
           trace!("  Hook[{}] expression {:?} => {:?}", i, expr, result);
-          if let Some(v) = result {
-            if v != 0.0 {
-              debug!("  Hook[{}] MATCHED for {:?} (result={})", i, tag, v);
-              return Some(hook.clone());
-            }
+          if let Some(v) = result
+            && v != 0.0
+          {
+            debug!("  Hook[{}] MATCHED for {:?} (result={})", i, tag, v);
+            return Some(hook.clone());
           }
         }
         warn!(

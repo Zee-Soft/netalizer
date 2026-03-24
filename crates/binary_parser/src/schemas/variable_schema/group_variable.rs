@@ -57,7 +57,7 @@ impl VariableInstance for GroupVariableInstance {
   }
 
   fn get_value(&self) -> Option<f64> {
-    self.get_raw_value().map(|v| v as f64)
+    self.get_raw_value()
   }
 
   fn get_value_as_string(&self, _format: StringFormat) -> Option<String> {

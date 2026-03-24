@@ -7,7 +7,7 @@ edition = "2024"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-anyhow = "1"
-lazy_static = "1.4.0"
-log = "0.4"
-mlua = { version = "0.9.9", features = ["lua54", "vendored", "send"] }
+anyhow.workspace = true
+lazy_static.workspace = true
+log.workspace = true
+mlua = { workspace = true, features = ["lua54", "vendored", "send"] }

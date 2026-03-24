@@ -2,7 +2,6 @@ pub mod lua_schema;
 pub mod statics_schema;
 pub mod variable_schema;
 
-pub use lua_schema::LuaSchema;
 pub use statics_schema::StaticSchema;
 pub use statics_schema::StaticSchemaBuilder;
 pub use statics_schema::StaticSchemeInitializer;

@@ -157,18 +157,18 @@ mod tests {
   fn boundary_unaligned_1_bit_signal() {
     for x in 0..64 {
       one_signal_test(x, 1, false, |i: u64| -> Option<(f64, Vec<u8>)> {
-        if i <= 0 {
+        if i == 0 {
           Some((
             1.0,
             vec![
-              if x / 8 == 0 { (1 << 7 - (x % 8)) as u8 } else { 0u8 },
-              if x / 8 == 1 { (1 << 7 - (x % 8)) as u8 } else { 0u8 },
-              if x / 8 == 2 { (1 << 7 - (x % 8)) as u8 } else { 0u8 },
-              if x / 8 == 3 { (1 << 7 - (x % 8)) as u8 } else { 0u8 },
-              if x / 8 == 4 { (1 << 7 - (x % 8)) as u8 } else { 0u8 },
-              if x / 8 == 5 { (1 << 7 - (x % 8)) as u8 } else { 0u8 },
-              if x / 8 == 6 { (1 << 7 - (x % 8)) as u8 } else { 0u8 },
-              if x / 8 == 7 { (1 << 7 - (x % 8)) as u8 } else { 0u8 },
+              if x / 8 == 0 { (1 << (7 - (x % 8))) as u8 } else { 0u8 },
+              if x / 8 == 1 { (1 << (7 - (x % 8))) as u8 } else { 0u8 },
+              if x / 8 == 2 { (1 << (7 - (x % 8))) as u8 } else { 0u8 },
+              if x / 8 == 3 { (1 << (7 - (x % 8))) as u8 } else { 0u8 },
+              if x / 8 == 4 { (1 << (7 - (x % 8))) as u8 } else { 0u8 },
+              if x / 8 == 5 { (1 << (7 - (x % 8))) as u8 } else { 0u8 },
+              if x / 8 == 6 { (1 << (7 - (x % 8))) as u8 } else { 0u8 },
+              if x / 8 == 7 { (1 << (7 - (x % 8))) as u8 } else { 0u8 },
             ],
           ))
         } else {

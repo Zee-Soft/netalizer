@@ -4,9 +4,6 @@ version = "0.1.0"
 authors = ["GreenArrow <zaidnackasha22@gmail.com>"]
 edition = "2024"
 
-[build]
-target = "arm-unknown-linux-gnueabihf"
-
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
@@ -14,15 +11,15 @@ socketcan = { git = "https://github.com/socketcan-rs/socketcan-rs", branch = "ma
 	"tokio",
 	"netlink",
 ] }
-tokio = { version = "1.39.2", features = ["full", "net"] }
-futures = { version = "0.3.30", features = ["async-await"] }
-futures-channel = "0.3.30"
-futures-util = "0.3.30"
+tokio = { workspace = true, features = ["full", "net"] }
+futures = { workspace = true, features = ["async-await"] }
+futures-channel.workspace = true
+futures-util.workspace = true
 tungstenite = "0.24.0"
 tokio-tungstenite = "*"
 pcap = { version = "2.0.0" }
-anyhow = { version = "1" }
-thiserror = "1"
+anyhow.workspace = true
+thiserror.workspace = true
 # futures-util = { version = "0.3.17" }
 
 [dependencies.yml_parser]

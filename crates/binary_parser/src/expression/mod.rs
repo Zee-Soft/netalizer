@@ -68,7 +68,7 @@ impl Expression {
     Expression::new(ex)
   }
 
-  pub fn add(self, expression: &Expression) -> Self {
+  pub fn add_expression(self, expression: &Expression) -> Self {
     self.concat(OperatorType::Add, expression)
   }
 

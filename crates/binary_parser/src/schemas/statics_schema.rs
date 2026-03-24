@@ -24,6 +24,12 @@ pub struct StaticSchemaBuilder {
   variables_hash: std::collections::HashMap<Arc<Tag>, Arc<dyn Variable>>,
 }
 
+impl Default for StaticSchemaBuilder {
+  fn default() -> Self {
+    Self::new()
+  }
+}
+
 impl StaticSchemaBuilder {
   pub fn new() -> StaticSchemaBuilder {
     StaticSchemaBuilder {
@@ -43,7 +49,7 @@ impl StaticSchemaBuilder {
     });
     self.variables.push(variable.clone());
 
-    if change_buffer_position == true {
+    if change_buffer_position {
       self.variables_included_in_length.push(variable);
     }
     self
@@ -106,32 +112,32 @@ impl StaticSchemaBuilder {
   }
 
   pub fn calculate_length_expression_rec(variables: &[Arc<dyn Variable>]) -> Expression {
-    if variables.len() == 0 {
-      return Expression::Constant(0.0);
+    if variables.is_empty() {
+      Expression::Constant(0.0)
     } else if variables.len() == 1 {
       let var = variables.first().unwrap();
-      return Expression::new(vec![
+      Expression::new(vec![
         var.get_length().get_tokens(),
         Token::Operator(OperatorType::Add),
         var.get_start().get_tokens(),
-      ]);
+      ])
     } else if variables.len() == 2 {
-      return Expression::new(vec![
+      Expression::new(vec![
         Token::Function(FunctionType::Max),
         Token::Tokens(vec![
           Self::calculate_length_expression_rec(&variables[0..1]).get_tokens(),
           Self::calculate_length_expression_rec(&variables[1..2]).get_tokens(),
         ]),
-      ]);
+      ])
     } else {
       let half = variables.len() / 2;
-      return Expression::new(vec![
+      Expression::new(vec![
         Token::Function(FunctionType::Max),
         Token::Tokens(vec![
           Self::calculate_length_expression_rec(&variables[..half]).get_tokens(),
           Self::calculate_length_expression_rec(&variables[half..]).get_tokens(),
         ]),
-      ]);
+      ])
     }
   }
 }
@@ -220,7 +226,7 @@ impl Schema for StaticSchema {
     );
 
     let instance = Arc::new(RwLock::new(StaticSchemaInstance::new(
-      &state,
+      state,
       current_location,
       &self.schema,
     )));
@@ -245,7 +251,7 @@ impl Schema for StaticSchema {
     let current_location = state.read().unwrap().get_buffer_position();
 
     Arc::new(RwLock::new(StaticSchemaInstance::new(
-      &state,
+      state,
       current_location,
       &self.schema,
     )))

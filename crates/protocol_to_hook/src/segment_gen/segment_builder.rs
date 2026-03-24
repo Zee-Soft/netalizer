@@ -24,8 +24,8 @@ pub type SchemaVarList = Vec<SchemaVar>;
 
 pub fn get_length_of_schema(vars: &SchemaVarList) -> Expression {
   vars.iter().fold(Expression::Constant(0.0), |acc, a| {
-    if a.change_buffer_position == true {
-      acc.add(a.variable.get_length().as_ref())
+    if a.change_buffer_position {
+      acc.add_expression(a.variable.get_length().as_ref())
     } else {
       acc
     }
@@ -78,9 +78,7 @@ pub fn build_segment_to_next_segment(schema: &Arc<RwLock<BuildNextSegment>>) -> 
     } => NextSegment::If {
       expression: expression.clone(),
       if_true_segment: build_segment_to_next_segment(if_true_segment),
-      if_false_segment: if_false_segment
-        .as_ref()
-        .map(|if_false_segment| build_segment_to_next_segment(&if_false_segment)),
+      if_false_segment: if_false_segment.as_ref().map(build_segment_to_next_segment),
     },
     BuildNextSegment::Hook {
       hook,
@@ -91,9 +89,7 @@ pub fn build_segment_to_next_segment(schema: &Arc<RwLock<BuildNextSegment>>) -> 
       hook: hook.clone(),
       aliases: aliases.clone(),
       variable: variable.clone().as_arc_variable(Expression::Constant(0.0)),
-      next_segment: next_segment
-        .as_ref()
-        .map(|f| build_segment_to_next_segment(&f.clone())),
+      next_segment: next_segment.as_ref().map(build_segment_to_next_segment),
     },
     BuildNextSegment::Switch {
       expression,
@@ -103,18 +99,9 @@ pub fn build_segment_to_next_segment(schema: &Arc<RwLock<BuildNextSegment>>) -> 
       expression: expression.clone(),
       cases: cases
         .iter()
-        .map(|(key, value)| {
-          (
-            *key,
-            value
-              .as_ref()
-              .map(|f| build_segment_to_next_segment(&f.clone())),
-          )
-        })
+        .map(|(key, value)| (*key, value.as_ref().map(build_segment_to_next_segment)))
         .collect(),
-      default: default
-        .as_ref()
-        .map(|f| build_segment_to_next_segment(&f.clone())),
+      default: default.as_ref().map(build_segment_to_next_segment),
     },
     BuildNextSegment::Loop {
       condition,
@@ -123,11 +110,9 @@ pub fn build_segment_to_next_segment(schema: &Arc<RwLock<BuildNextSegment>>) -> 
       loop_states,
     } => NextSegment::Loop {
       condition: condition.clone(),
-      if_continue_segment: build_segment_to_next_segment(&if_continue_segment),
-      if_break_segment: if_break_segment
-        .as_ref()
-        .map(|f| build_segment_to_next_segment(&f.clone())),
-      loop_states: loop_states.iter().map(|f| f.clone()).collect(),
+      if_continue_segment: build_segment_to_next_segment(if_continue_segment),
+      if_break_segment: if_break_segment.as_ref().map(build_segment_to_next_segment),
+      loop_states: loop_states.to_vec(),
     },
     BuildNextSegment::GroupStart {
       group,
@@ -137,9 +122,7 @@ pub fn build_segment_to_next_segment(schema: &Arc<RwLock<BuildNextSegment>>) -> 
       next_segment: build_segment_to_next_segment(next_segment),
     },
     BuildNextSegment::GroupEnd { next_segment } => NextSegment::GroupEnd {
-      next_segment: next_segment
-        .clone()
-        .map(|f| build_segment_to_next_segment(&f.clone())),
+      next_segment: next_segment.as_ref().map(build_segment_to_next_segment),
     },
     BuildNextSegment::Schema {
       schema,
@@ -161,9 +144,9 @@ pub fn build_segment_to_next_segment(schema: &Arc<RwLock<BuildNextSegment>>) -> 
               f.change_buffer_position,
             ),
             b.1
-              + if f.change_buffer_position == true {
+              + if f.change_buffer_position {
                 if let Expression::Constant(x) = f.variable.get_length().as_ref() {
-                  x.clone() as u64
+                  *x as u64
                 } else {
                   0
                 }
@@ -175,9 +158,7 @@ pub fn build_segment_to_next_segment(schema: &Arc<RwLock<BuildNextSegment>>) -> 
         .0
         .build()
         .init(),
-      next_segment: next_segment
-        .as_ref()
-        .map(|f| build_segment_to_next_segment(&f.clone())),
+      next_segment: next_segment.as_ref().map(build_segment_to_next_segment),
     },
   })
 }

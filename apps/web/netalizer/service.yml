@@ -1,0 +1,11 @@
+name: netalizer
+kind: web-app
+dependencies:
+  - ./services/rust/netalizer-server/service.yml
+commands:
+  build: cd apps/web/netalizer && npm run build
+  deploy: cd apps/web/netalizer && npm run dev -- --host 0.0.0.0
+compose:
+  local: ./apps/web/netalizer/infra/docker-compose-local.yml
+  prod: ./apps/web/netalizer/infra/docker-compose-local.yml
+  ci-cd: ./apps/web/netalizer/infra/docker-compose-local.yml

@@ -19,10 +19,11 @@ impl VSDB {
     let mut iter = parser.into_iter();
     while let Some(e) = iter.next() {
       match e {
-        Ok(XmlEvent::StartElement { name, .. }) => match name.to_string().as_str() {
-          "MsgSig" => rx_messages.push(Message::parse(&mut iter)?),
-          _ => (),
-        },
+        Ok(XmlEvent::StartElement { name, .. }) => {
+          if name.to_string().as_str() == "MsgSig" {
+            rx_messages.push(Message::parse(&mut iter)?);
+          }
+        }
         Err(e) => {
           println!("Error: {}", e);
           break;

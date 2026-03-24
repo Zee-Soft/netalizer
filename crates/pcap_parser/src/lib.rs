@@ -217,9 +217,7 @@ mod tests {
     buf.extend_from_slice(pkt_data);
     // Pad to 4-byte boundary
     let pad = pkt_padded - pkt_data.len();
-    for _ in 0..pad {
-      buf.push(0);
-    }
+    buf.extend(std::iter::repeat_n(0, pad));
     buf.extend_from_slice(&(epb_total as u32).to_le_bytes());
 
     buf

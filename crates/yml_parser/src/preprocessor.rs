@@ -23,139 +23,131 @@ fn get_file(file_path: &str) -> Result<String> {
   ));
 
   let file_location = file_path
-    .replace(format!("file://").as_str(), "")
+    .replace("file://", "")
     .replace("/", std::path::MAIN_SEPARATOR_STR)
     .replace("{{NETALIZER_ARCHIVE}}", &decoding_file_location);
   let path = Path::new(&file_location);
-  Ok(fs::read_to_string(&path).context(format!("could not open file {}", file_path))?)
+  fs::read_to_string(path).context(format!("could not open file {}", file_path))
 }
 
 fn preprocessor_internal(
   mut yml: Protocol,
   get_file: &dyn Fn(&str) -> Result<String>,
 ) -> Result<Protocol> {
-  if yml.template.is_some() {
-    if let Some(templates) = yml.template.as_ref() {
-      for template in templates.iter() {
-        let mut file_content = get_file(template.file.as_str())?;
+  if yml.template.is_some()
+    && let Some(templates) = yml.template.as_ref()
+  {
+    for template in templates.iter() {
+      let mut file_content = get_file(template.file.as_str())?;
 
-        let file_parameters = gen_protocol_parameters_from_yml(&file_content).context(format!(
-          "could not extract parameters from {}",
-          template.file
-        ))?;
+      let file_parameters = gen_protocol_parameters_from_yml(&file_content).context(format!(
+        "could not extract parameters from {}",
+        template.file
+      ))?;
 
-        if let Some(parameters) = file_parameters.parameters {
-          for parameter in parameters.iter() {
-            let param_value = template
-              .parameters
-              .as_ref()
-              .context(format!("no value given for parameter {}", &parameter))?
-              .get(parameter)
-              .context(format!("no value given for parameter {}", &parameter))?;
+      if let Some(parameters) = file_parameters.parameters {
+        for parameter in parameters.iter() {
+          let param_value = template
+            .parameters
+            .as_ref()
+            .context(format!("no value given for parameter {}", &parameter))?
+            .get(parameter)
+            .context(format!("no value given for parameter {}", &parameter))?;
 
-            match param_value {
-              Value::String(v) => {
-                let anchor = format!("${{{{{template_name}}}}}", template_name = parameter);
-                file_content = file_content.replace(&anchor, v.as_str());
-              }
-              Value::Bool(v) => {
-                let anchor = format!("${{{{{template_name}}}}}", template_name = parameter);
-                file_content = file_content.replace(&anchor, &v.to_string());
-              }
-              Value::Number(v) => {
-                let anchor = format!("${{{{{template_name}}}}}", template_name = parameter);
-                file_content = file_content.replace(&anchor, &v.to_string());
-              }
-              Value::Null => {
-                let anchor = format!("${{{{{template_name}}}}}", template_name = parameter);
-                file_content = file_content.replace(&anchor, "null");
-              }
-              Value::Sequence(value) => {
-                let anchor = format!("${{{{{template_name}}}}}", template_name = parameter);
-                let reg_format = format!(
-                  r"([ ]*)[a-zA-Z]+:.*\$\{{\{{{template_name}\}}\}}.*(?:\n|$)",
-                  template_name = parameter
-                );
-                let reg = Regex::new(&reg_format).context("issue creating sequence regex")?;
-
-                loop {
-                  let mat = reg.captures(&file_content);
-                  if mat.is_none() {
-                    break;
-                  }
-                  let mat = mat.unwrap();
-                  let length = mat
-                    .get(1)
-                    .and_then(|x| Some(x.as_str()))
-                    .unwrap_or("")
-                    .len();
-
-                  file_content = file_content.replacen(
-                    &anchor,
-                    format!(
-                      "\n{}{}",
-                      " ".repeat(length + 2),
-                      serde_yaml::to_string(&value)
-                        .context("could not convert value to string for injection")?
-                        .replace("\n", format!("\n{}", " ".repeat(length + 2)).as_str())
-                    )
-                    .as_str(),
-                    1,
-                  );
-                }
-              }
-              Value::Mapping(value) => {
-                let anchor = format!("${{{{{template_name}}}}}", template_name = parameter);
-                let reg_format = format!(
-                  r"([ ]*)[a-zA-Z]+:.*\$\{{\{{{template_name}\}}\}}.*(?:\n|$)",
-                  template_name = parameter
-                );
-                let reg = Regex::new(&reg_format).context("issue creating mapping regex")?;
-
-                loop {
-                  let mat = reg.captures(&file_content);
-                  if mat.is_none() {
-                    break;
-                  }
-                  let mat = mat.unwrap();
-                  let length = mat
-                    .get(1)
-                    .and_then(|x| Some(x.as_str()))
-                    .unwrap_or("")
-                    .len();
-
-                  file_content = file_content.replacen(
-                    &anchor,
-                    format!(
-                      "\n{}{}",
-                      " ".repeat(length + 2),
-                      serde_yaml::to_string(&value)
-                        .context("could not convert value to string for injection")?
-                        .replace("\n", format!("\n{}", " ".repeat(length + 2)).as_str())
-                    )
-                    .as_str(),
-                    1,
-                  );
-                }
-              }
-              _ => (),
-            };
-          }
-        }
-
-        let protocol = gen_protocol_from_yml(&file_content)
-          .context("could not parser file after preprocessing")?;
-        yml.decodings = match yml.decodings {
-          Some(mut variables) => {
-            if let Some(protocol_variables) = protocol.decodings {
-              variables.extend(protocol_variables);
+          match param_value {
+            Value::String(v) => {
+              let anchor = format!("${{{{{template_name}}}}}", template_name = parameter);
+              file_content = file_content.replace(&anchor, v.as_str());
             }
-            Some(variables)
-          }
-          None => protocol.decodings,
-        };
+            Value::Bool(v) => {
+              let anchor = format!("${{{{{template_name}}}}}", template_name = parameter);
+              file_content = file_content.replace(&anchor, &v.to_string());
+            }
+            Value::Number(v) => {
+              let anchor = format!("${{{{{template_name}}}}}", template_name = parameter);
+              file_content = file_content.replace(&anchor, &v.to_string());
+            }
+            Value::Null => {
+              let anchor = format!("${{{{{template_name}}}}}", template_name = parameter);
+              file_content = file_content.replace(&anchor, "null");
+            }
+            Value::Sequence(value) => {
+              let anchor = format!("${{{{{template_name}}}}}", template_name = parameter);
+              let reg_format = format!(
+                r"([ ]*)[a-zA-Z]+:.*\$\{{\{{{template_name}\}}\}}.*(?:\n|$)",
+                template_name = parameter
+              );
+              let reg = Regex::new(&reg_format).context("issue creating sequence regex")?;
+
+              loop {
+                let mat = reg.captures(&file_content);
+                if mat.is_none() {
+                  break;
+                }
+                let mat = mat.unwrap();
+                let length = mat.get(1).map(|x| x.as_str()).unwrap_or("").len();
+
+                file_content = file_content.replacen(
+                  &anchor,
+                  format!(
+                    "\n{}{}",
+                    " ".repeat(length + 2),
+                    serde_yaml::to_string(&value)
+                      .context("could not convert value to string for injection")?
+                      .replace("\n", format!("\n{}", " ".repeat(length + 2)).as_str())
+                  )
+                  .as_str(),
+                  1,
+                );
+              }
+            }
+            Value::Mapping(value) => {
+              let anchor = format!("${{{{{template_name}}}}}", template_name = parameter);
+              let reg_format = format!(
+                r"([ ]*)[a-zA-Z]+:.*\$\{{\{{{template_name}\}}\}}.*(?:\n|$)",
+                template_name = parameter
+              );
+              let reg = Regex::new(&reg_format).context("issue creating mapping regex")?;
+
+              loop {
+                let mat = reg.captures(&file_content);
+                if mat.is_none() {
+                  break;
+                }
+                let mat = mat.unwrap();
+                let length = mat.get(1).map(|x| x.as_str()).unwrap_or("").len();
+
+                file_content = file_content.replacen(
+                  &anchor,
+                  format!(
+                    "\n{}{}",
+                    " ".repeat(length + 2),
+                    serde_yaml::to_string(&value)
+                      .context("could not convert value to string for injection")?
+                      .replace("\n", format!("\n{}", " ".repeat(length + 2)).as_str())
+                  )
+                  .as_str(),
+                  1,
+                );
+              }
+            }
+            _ => (),
+          };
+        }
       }
-    };
+
+      let protocol = gen_protocol_from_yml(&file_content)
+        .context("could not parser file after preprocessing")?;
+      yml.decodings = match yml.decodings {
+        Some(mut variables) => {
+          if let Some(protocol_variables) = protocol.decodings {
+            variables.extend(protocol_variables);
+          }
+          Some(variables)
+        }
+        None => protocol.decodings,
+      };
+    }
   }
   Ok(yml)
 }

@@ -4,18 +4,16 @@ mod state;
 use std::sync::Arc;
 use std::sync::RwLock;
 
-use crate::Hooks;
-use crate::hooks;
 use crate::traits::PreprocessedState;
 use crate::traits::SchemaInitializer;
+use crate::Hooks;
 use state::VariableSchemaInstance;
 
-use super::StaticSchema;
-use crate::Variable;
 use crate::expression::Expression;
 use crate::tags::Tag;
 use crate::traits::Schema;
 use crate::traits::State;
+use crate::Variable;
 
 use anyhow::{Error, Result};
 use log::{debug, trace, warn};
@@ -139,7 +137,7 @@ fn process_schema(
       );
       result
         .ok_or_else(|| Error::msg("could not identify the next section"))
-        .and_then(|v| Ok(cases.get(&(v as i64)).unwrap_or(default).clone()))
+        .map(|v| cases.get(&(v as i64)).unwrap_or(default).clone())
     }
     NextSegment::Loop {
       condition,
@@ -167,10 +165,12 @@ fn process_schema(
         }
         Ok(())
       })?;
-      let cond_result = state.read().unwrap().solve(&condition);
+      let cond_result = state.read().unwrap().solve(condition);
       trace!(
         "[Loop] @ bit {} condition {:?} => {:?}",
-        buf_pos, condition, cond_result
+        buf_pos,
+        condition,
+        cond_result
       );
       if let Some(i) = cond_result {
         if i != 0.0 {
@@ -219,16 +219,16 @@ fn process_schema(
       let length = state.read().unwrap().solve(&variable.get_length());
       trace!(
         "[Hook] {:?} variable length => {:?}, advancing from bit {}",
-        hook, length, current_location
+        hook,
+        length,
+        current_location
       );
-      length.and_then(|length| {
-        Some(
-          state
-            .write()
-            .unwrap()
-            .set_buffer_position(current_location + length as u64),
-        )
-      });
+      if let Some(length) = length {
+        state
+          .write()
+          .unwrap()
+          .set_buffer_position(current_location + length as u64);
+      }
 
       Ok(next.clone())
     }
@@ -250,7 +250,7 @@ fn process_schema(
         buf_pos,
         group.get_tags()
       );
-      state.write().unwrap().push_group_instance(&group);
+      state.write().unwrap().push_group_instance(group);
       Ok(Some(next.clone()))
     }
     NextSegment::GroupEnd { next_segment: next } => {
@@ -264,8 +264,8 @@ fn process_schema(
   }?;
 
   match next {
-    Some(x) => return process_schema(&x, state, hooks),
-    None => return Ok(()),
+    Some(x) => process_schema(&x, state, hooks),
+    None => Ok(()),
   }
 }
 

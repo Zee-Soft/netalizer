@@ -95,5 +95,6 @@ pub struct HealthResponseDto {
 #[derive(Debug, ToSchema)]
 pub struct ParseCaptureRequestDto {
     #[schema(value_type = String, format = Binary)]
+    #[allow(dead_code)]
     pub file: String,
 }

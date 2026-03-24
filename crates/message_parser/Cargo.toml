@@ -6,8 +6,8 @@ edition = "2024"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-thiserror = "1.0.63"
-anyhow = "1.0.86"
+thiserror.workspace = true
+anyhow.workspace = true
 
 
 [dependencies.binary_parser]

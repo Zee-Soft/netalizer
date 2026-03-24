@@ -201,7 +201,7 @@ graph LR
 Expressions arrive as infix token lists from `protocol_to_hook`. The Shunting Yard algorithm converts them to Reverse Polish Notation using a precedence table:
 
 | Precedence | Operators |
-|:---:|---|
+| ---------- | --------- |
 | 2 | `Not`, `Power` |
 | 3 | `Divide`, `Multiply`, `Modulo` |
 | 4 | `Add`, `Subtract` |
@@ -332,7 +332,7 @@ graph TD
 The `NextSegment` variants:
 
 | Variant | Purpose | Parser Action |
-|---|---|---|
+| ------- | ------- | ------------- |
 | `GroupStart` | Open a container variable | Push group onto instance stack, record start position |
 | `GroupEnd` | Close the container | Pop group, set its end position to current buffer position |
 | `Schema` | Embed a `StaticSchema` | Parse the static schema, advance buffer |
@@ -534,7 +534,7 @@ Protocol chaining isn't hardcoded — it's driven entirely by the hook registry.
 
 Given a 42-byte ARP packet, here's what happens inside binary_parser:
 
-```
+```text
 1. Parser::parse_buffer() called with 336-bit buffer
 
 2. ParseState::new()
@@ -580,7 +580,7 @@ Given a 42-byte ARP packet, here's what happens inside binary_parser:
 ## Source Files
 
 | File | Lines | Purpose |
-|---|:---:|---|
+| ---- | :---: | ------- |
 | `lib.rs` | ~25 exports | Public API surface — re-exports all public types |
 | `buffer.rs` | ~90 | Bit-level extraction from byte arrays |
 | `tags.rs` | ~70 | Global string interning with numeric IDs |

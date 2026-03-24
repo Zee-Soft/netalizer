@@ -3,12 +3,12 @@ use std::{
   sync::Arc,
 };
 
-use anyhow::{Context, Error, Result};
+use anyhow::{Context, Result};
 use protocol_to_hook::DecodingSchema;
 use serde_yaml::Value;
 
 pub fn extend_processing(
-  mut schema: crate::serde_decoding::Protocol,
+  schema: crate::serde_decoding::Protocol,
 ) -> Result<protocol_to_hook::Protocol> {
   let hooks: Vec<protocol_to_hook::HookLister> = if let Some(hooks) = schema.hooks.as_ref() {
     hooks
@@ -34,54 +34,52 @@ fn process_decoding(
 ) -> Result<protocol_to_hook::DecodingSchema> {
   let decodings = decodings.clone().unwrap_or_default();
 
-  Ok(
-    serde_yaml::from_value(match decoding {
-      crate::serde_decoding::Decoding::Inline(decoding_schema) => {
-        let decoding_yml =
-          serde_yaml::to_value(decoding_schema).context("could not decode schema")?;
-        extract_state_from_decoding(
-          decoding_yml,
-          &mut decodings
-            .iter()
-            .map(|(k, v)| {
-              Ok((
-                k.clone(),
-                serde_yaml::to_value(v)
-                  .context(format!("could not extract value from key {}", k))?,
-              ))
-            })
-            .collect::<Result<_>>()
-            .context("issue creating variable hashmap")?,
-          &mut HashSet::new(),
-        )?
-      }
-      crate::serde_decoding::Decoding::Name(name) => extract_state_from_decoding(
-        serde_yaml::to_value(
-          decodings
-            .get(name)
-            .context(format!("variable {} not found in Variable list", name))?
-            .clone(),
-        )
-        .context(format!(
-          "could not extract serde value from variable {}",
-          name
-        ))?,
+  serde_yaml::from_value(match decoding {
+    crate::serde_decoding::Decoding::Inline(decoding_schema) => {
+      let decoding_yml =
+        serde_yaml::to_value(decoding_schema).context("could not decode schema")?;
+      extract_state_from_decoding(
+        decoding_yml,
         &mut decodings
           .iter()
           .map(|(k, v)| {
             Ok((
               k.clone(),
               serde_yaml::to_value(v)
-                .context(format!("variable {} not found in Variable list", name))?,
+                .context(format!("could not extract value from key {}", k))?,
             ))
           })
           .collect::<Result<_>>()
           .context("issue creating variable hashmap")?,
         &mut HashSet::new(),
-      )?,
-    })
-    .context("could not extract serde value from final decoding")?,
-  )
+      )?
+    }
+    crate::serde_decoding::Decoding::Name(name) => extract_state_from_decoding(
+      serde_yaml::to_value(
+        decodings
+          .get(name)
+          .context(format!("variable {} not found in Variable list", name))?
+          .clone(),
+      )
+      .context(format!(
+        "could not extract serde value from variable {}",
+        name
+      ))?,
+      &mut decodings
+        .iter()
+        .map(|(k, v)| {
+          Ok((
+            k.clone(),
+            serde_yaml::to_value(v)
+              .context(format!("variable {} not found in Variable list", name))?,
+          ))
+        })
+        .collect::<Result<_>>()
+        .context("issue creating variable hashmap")?,
+      &mut HashSet::new(),
+    )?,
+  })
+  .context("could not extract serde value from final decoding")
 }
 
 fn extract_state_from_decoding(
@@ -92,42 +90,42 @@ fn extract_state_from_decoding(
   if let Some(decoding) = decoding.as_mapping_mut() {
     let extend: Option<&Value> = decoding.get("extend");
 
-    if let Some(extend) = extend {
-      if !extend.is_null() {
-        let extend_str = extend
-          .as_str()
-          .context("extend Value must be a string")?
-          .to_string();
-        if state.get(&extend_str).is_none() {
-          state.insert(extend_str.clone());
+    if let Some(extend) = extend
+      && !extend.is_null()
+    {
+      let extend_str = extend
+        .as_str()
+        .context("extend Value must be a string")?
+        .to_string();
+      if state.get(&extend_str).is_none() {
+        state.insert(extend_str.clone());
 
-          let new_val = extract_state_from_decoding(
-            decodings
-              .get(&extend_str)
-              .context(format!("{} variable not included", extend_str))?
-              .clone(),
-            decodings,
-            state,
-          )?;
-          decodings.insert(extend_str.clone(), new_val);
-        }
-        let mapping = decodings
-          .get(&extend_str)
-          .context(format!("{} variable not included", extend_str))?
-          .as_mapping()
-          .context("variable Value must be a key value pair")?;
-
-        for (k, v) in mapping {
-          if decoding
-            .get(k.as_str().context("key value must be type string")?)
-            .and_then(|f| if f.is_null() { None } else { Some(f) })
-            .is_none()
-          {
-            decoding.insert(k.clone(), v.clone());
-          }
-        }
-        decoding.remove("extend");
+        let new_val = extract_state_from_decoding(
+          decodings
+            .get(&extend_str)
+            .context(format!("{} variable not included", extend_str))?
+            .clone(),
+          decodings,
+          state,
+        )?;
+        decodings.insert(extend_str.clone(), new_val);
       }
+      let mapping = decodings
+        .get(&extend_str)
+        .context(format!("{} variable not included", extend_str))?
+        .as_mapping()
+        .context("variable Value must be a key value pair")?;
+
+      for (k, v) in mapping {
+        if decoding
+          .get(k.as_str().context("key value must be type string")?)
+          .and_then(|f| if f.is_null() { None } else { Some(f) })
+          .is_none()
+        {
+          decoding.insert(k.clone(), v.clone());
+        }
+      }
+      decoding.remove("extend");
     }
 
     if let Some(decoding_fields) = decoding.get("fields") {

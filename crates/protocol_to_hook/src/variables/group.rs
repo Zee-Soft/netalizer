@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use std::sync::{Arc, Mutex};
 
 use binary_parser::{Endianess, Expression, StaticSchemaBuilder, Tag, Variable, VariableInstance};
@@ -51,7 +53,7 @@ impl EditableVariable for EditableGroup {
       tags: self.tags.clone(),
       endianess: self.endianess,
       variables: self.variables.clone(),
-      start: Arc::new(self.start.lock().unwrap().clone().add(&add_to_start)),
+      start: Arc::new(self.start.lock().unwrap().clone().add_expression(&add_to_start)),
       length: self.length.clone(),
     })
   }
@@ -115,7 +117,7 @@ impl Variable for Group {
   }
 
   fn get_value(&self, inst: &dyn VariableInstance) -> Option<f64> {
-    inst.get_raw_value().map(|f| f as f64)
+    inst.get_raw_value()
   }
 
   fn get_value_as_string(&self, inst: &dyn VariableInstance) -> Option<String> {

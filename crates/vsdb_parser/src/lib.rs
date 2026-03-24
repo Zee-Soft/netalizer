@@ -33,7 +33,7 @@ pub fn gen_hook_from_vsdb_file(file: &Path) -> Result<Protocol> {
       let signals: Vec<Arc<DecodingSchema>> = msg
         .signals
         .iter()
-        .filter_map(|sig| {
+        .map(|sig| {
           let (start, length, endian) = match &sig.sig_type {
             SigType::Analog {
               start,
@@ -82,7 +82,7 @@ pub fn gen_hook_from_vsdb_file(file: &Path) -> Result<Protocol> {
             _ => None,
           };
 
-          Some(Arc::new(DecodingSchema::Variable(Variable {
+          Arc::new(DecodingSchema::Variable(Variable {
             name: Some(sig.description.clone()),
             short_name: None,
             long_name: None,
@@ -97,7 +97,7 @@ pub fn gen_hook_from_vsdb_file(file: &Path) -> Result<Protocol> {
             enable: None,
             summary: None,
             endian,
-          })))
+          }))
         })
         .collect();
 

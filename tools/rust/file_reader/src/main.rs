@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use clap::Parser as ClapParser;
 use log::info;
 
-use binary_parser::{Buffer, Parser};
+use binary_parser::Buffer;
 use message_parser::MessageParser;
 
 use source::{FileFormat, FrameSource};
@@ -90,12 +90,12 @@ fn load_protocol_dir(dir: &Path, mp: &mut MessageParser) {
     let path = entry.path();
     if path.is_dir() {
       load_protocol_dir(&path, mp);
-    } else if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-      if matches!(ext, "yml" | "dbc" | "vsdb") {
-        info!("  Loading: {}", path.display());
-        if let Err(e) = mp.load_file(path.clone()) {
-          log::warn!("  Failed to load {}: {:#}", path.display(), e);
-        }
+    } else if let Some(ext) = path.extension().and_then(|e| e.to_str())
+      && matches!(ext, "yml" | "dbc" | "vsdb")
+    {
+      info!("  Loading: {}", path.display());
+      if let Err(e) = mp.load_file(path.clone()) {
+        log::warn!("  Failed to load {}: {:#}", path.display(), e);
       }
     }
   }

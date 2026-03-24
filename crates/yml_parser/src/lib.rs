@@ -60,7 +60,7 @@ mod tests {
 
     let hooks = gen_hook_from_protocol(gen_hook_from_yml_string(&yml)?);
     if let Ok(hooks) = hooks {
-      let mut parser = hooks
+      let parser = hooks
         .into_iter()
         .map(Arc::new)
         .fold(Parser::new(), |mut parser, hook| {

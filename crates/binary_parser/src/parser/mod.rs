@@ -15,6 +15,12 @@ pub struct Parser {
   hooks: Arc<Hooks>,
 }
 
+impl Default for Parser {
+  fn default() -> Self {
+    Self::new()
+  }
+}
+
 use lazy_static::lazy_static;
 
 lazy_static! {
@@ -39,7 +45,7 @@ impl Parser {
   }
 
   pub fn create_message(&self, buffer: Arc<Buffer>) -> Arc<RwLock<dyn State>> {
-    ParseState::new(buffer, self.hooks.clone())
+    ParseState::initialize(buffer, self.hooks.clone())
   }
 
   pub fn parse_message(
@@ -48,19 +54,16 @@ impl Parser {
     hook_tag: &Arc<Tag>,
   ) -> Option<Arc<RwLock<dyn ProcessedState>>> {
     debug!("[Parser] parse_message: looking up hook {:?}", hook_tag);
-    let hook = self.hooks.get_schema(&hook_tag, &*state.read().unwrap())?;
+    let hook = self.hooks.get_schema(hook_tag, &*state.read().unwrap())?;
 
     debug!("[Parser] parse_message: hook found, parsing schema");
-    match hook.get_schema().parse(&state, &self.hooks).ok() {
-      None => {
-        warn!(
-          "[Parser] parse_message: schema parse failed for {:?}",
-          hook_tag
-        );
-        return None;
-      }
-      _ => (),
-    };
+    if hook.get_schema().parse(&state, &self.hooks).ok().is_none() {
+      warn!(
+        "[Parser] parse_message: schema parse failed for {:?}",
+        hook_tag
+      );
+      return None;
+    }
 
     state.write().unwrap().clean_state();
     debug!("[Parser] parse_message: complete for {:?}", hook_tag);
@@ -81,7 +84,7 @@ impl Parser {
       self.hooks.total_hook_count(),
       self.hooks.location_count()
     );
-    let state = ParseState::new(buffer, self.hooks.clone());
+    let state = ParseState::initialize(buffer, self.hooks.clone());
     let result = self.parse_message(state, &ROOT_TAG);
     match &result {
       Some(r) => {

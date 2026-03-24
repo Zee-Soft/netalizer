@@ -1,5 +1,0 @@
-dependencies:
-  - ./infra/base/service_dependency.yml
-
-prod: ./infra/redis/docker-compose.yml
-local: ./infra/redis/docker-compose.yml

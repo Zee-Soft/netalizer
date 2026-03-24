@@ -86,12 +86,14 @@ impl Signal {
           "ValueType" => {
             value_type = read_comment(&iter.next())?
               .parse::<u32>()
-              .map_err(|_| -> String { format!("error could not parse ValueType as int") })?
+              .map_err(|_| -> String { "error could not parse ValueType as int".to_string() })?
           }
           "ExpectedLength" => {
             _length = read_comment(&iter.next())?
               .parse::<i32>()
-              .map_err(|_| -> String { format!("error could not parse ExpectedLength as int") })?
+              .map_err(|_| -> String {
+                "error could not parse ExpectedLength as int".to_string()
+              })?
           }
           _ => (),
         },
@@ -101,7 +103,7 @@ impl Signal {
           }
         }
         Err(e) => {
-          return Err(String::from(format!("Error: {}", e)));
+          return Err(format!("Error: {}", e));
         }
         _ => {}
       }

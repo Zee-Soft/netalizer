@@ -85,11 +85,7 @@ pub fn parse_pcapng(data: &[u8]) -> Result<PcapNgFile, PcapError> {
             // Re-read with swapped endianness and retry
             let bom_le =
               u32::from_le_bytes([block_body[0], block_body[1], block_body[2], block_body[3]]);
-            if bom_le == PCAPNG_BYTE_ORDER_MAGIC {
-              true
-            } else {
-              false
-            }
+            bom_le == PCAPNG_BYTE_ORDER_MAGIC
           }
         };
 

@@ -15,7 +15,7 @@
 
 use std::sync::Arc;
 
-use binary_parser::{Hook, SchemaInitializer, Tag, VariableSchema, VariableSchemaInitializer};
+use binary_parser::{Hook, Tag, VariableSchemaInitializer};
 pub use expression_parser::gen_expression;
 use segment_gen::gen_schema_from_protocol;
 pub use serde_decoding::{
@@ -44,24 +44,22 @@ pub fn gen_hook_from_protocol(protocol: Protocol) -> Result<Vec<Hook>> {
   // Phase 1: Walk the entire protocol tree to collect state tag→value mappings.
   // These are used to resolve #StateName references in expressions (e.g. #Ethercat_CMD_APRD → 1).
   let states = extract_state_from_file(&protocol);
-  Ok(
-    protocol
-      .hooks
-      .iter()
-      .map(|x| -> Result<Hook> {
-        // Phase 2: Convert the DecodingSchema tree into a NextSegment chain
-        // (the runtime execution plan for the binary parser).
-        let segment = gen_schema_from_protocol(&x.decoding, &states).context("No segment found")?;
+  protocol
+    .hooks
+    .iter()
+    .map(|x| -> Result<Hook> {
+      // Phase 2: Convert the DecodingSchema tree into a NextSegment chain
+      // (the runtime execution plan for the binary parser).
+      let segment = gen_schema_from_protocol(&x.decoding, &states).context("No segment found")?;
 
-        // Phase 3: Compile the hook's activation expression (e.g. "eth.type == 0x0800")
-        // and wire everything into a binary_parser::Hook.
-        let hook = Hook::new(
-          Arc::new(VariableSchemaInitializer::new(segment.clone())?),
-          Arc::new(gen_expression(&x.expression, &states, "")),
-          Tag::get_tag(x.location.as_str()),
-        );
-        Ok(hook)
-      })
-      .collect::<Result<Vec<Hook>>>()?,
-  )
+      // Phase 3: Compile the hook's activation expression (e.g. "eth.type == 0x0800")
+      // and wire everything into a binary_parser::Hook.
+      let hook = Hook::new(
+        Arc::new(VariableSchemaInitializer::new(segment.clone())?),
+        Arc::new(gen_expression(&x.expression, &states, "")),
+        Tag::get_tag(x.location.as_str()),
+      );
+      Ok(hook)
+    })
+    .collect::<Result<Vec<Hook>>>()
 }

@@ -1,0 +1,8 @@
+name: monitoring
+kind: infra
+dependencies:
+  - ./infra/docker-compose/clickhouse/service.yml
+compose:
+  local: ./infra/docker-compose/monitoring/docker-compose-signoz.yml
+  prod: ./infra/docker-compose/monitoring/docker-compose-signoz.yml
+  ci-cd: ./infra/docker-compose/monitoring/docker-compose-signoz.yml

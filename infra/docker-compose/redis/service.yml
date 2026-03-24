@@ -1,0 +1,8 @@
+name: redis
+kind: infra
+dependencies:
+  - ./infra/docker-compose/base/service.yml
+compose:
+  local: ./infra/docker-compose/redis/docker-compose.yml
+  prod: ./infra/docker-compose/redis/docker-compose.yml
+  ci-cd: ./infra/docker-compose/redis/docker-compose.yml

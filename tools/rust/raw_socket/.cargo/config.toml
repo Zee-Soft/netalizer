@@ -1,2 +1,5 @@
+[build]
+target = "arm-unknown-linux-gnueabihf"
+
 [target.arm-unknown-linux-gnueabihf]
 rustflags = ["-C", "linker-flavor=ld.lld"]

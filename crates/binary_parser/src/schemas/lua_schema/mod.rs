@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use std::sync::{Arc, RwLock};
 
 use crate::traits::{Schema, SchemaInstance};
@@ -26,7 +28,7 @@ impl LuaSchema {
 }
 
 impl Schema for LuaSchema {
-  fn parse(&self, state: &Arc<RwLock<dyn State>>, hooks: &Arc<Hooks>) -> Result<()> {
+  fn parse(&self, _state: &Arc<RwLock<dyn State>>, _hooks: &Arc<Hooks>) -> Result<()> {
     Ok(())
   }
 
@@ -155,12 +157,12 @@ impl ProcessedState for LuaSchemaInstance {
     bit_end: u64,
   ) -> Option<Arc<dyn VariableInstance>> {
     self.instances.iter().rev().find_map(|inst| {
-      if let Ok(inst) = inst.read() {
-        if let Some(inst) = inst.get_variable_instance(tag) {
-          if inst.get_start() >= bit_start && inst.get_end() <= bit_end {
-            return Some(inst);
-          }
-        }
+      if let Ok(inst) = inst.read()
+        && let Some(inst) = inst.get_variable_instance(tag)
+        && inst.get_start() >= bit_start
+        && inst.get_end() <= bit_end
+      {
+        return Some(inst);
       }
       None
     })
@@ -185,7 +187,7 @@ impl ProcessedState for LuaSchemaInstance {
       .flat_map(|inst| {
         inst
           .read()
-          .and_then(|x| Ok(x.get_variable_instances()))
+          .map(|x| x.get_variable_instances())
           .unwrap_or_default()
       })
       .collect()

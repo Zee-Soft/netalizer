@@ -81,8 +81,8 @@ pub fn gen_expression(
   variable_tag: &str,
 ) -> Expression {
   match expression {
-    ExpressionValue::Float(float) => Expression::Constant(float.clone()),
-    ExpressionValue::Integer(int) => Expression::Constant(int.clone() as f64),
+    ExpressionValue::Float(float) => Expression::Constant(*float),
+    ExpressionValue::Integer(int) => Expression::Constant(*int as f64),
     ExpressionValue::String(string) => expression_from_str(string.as_str(), states, variable_tag),
   }
 }
@@ -133,7 +133,7 @@ fn rec_expression(
       index += 1;
     }
   }
-  return (tokens, index);
+  (tokens, index)
 }
 
 /// Converts a single token string into a binary_parser Token.
@@ -165,22 +165,22 @@ fn token_from_str(value: &str, states: &HashMap<String, u64>, variable_tag: &str
     "max" => Token::Function(FunctionType::Max),
     "min" => Token::Function(FunctionType::Min),
     _ => {
-      if value.starts_with("0x") {
-        return Token::Constant(i64::from_str_radix(&value[2..], 16).unwrap() as f64);
+      if let Some(value) = value.strip_prefix("0x") {
+        return Token::Constant(i64::from_str_radix(value, 16).unwrap() as f64);
       }
-      if value.starts_with("0b") {
-        return Token::Constant(i64::from_str_radix(&value[2..], 2).unwrap() as f64);
+      if let Some(value) = value.strip_prefix("0b") {
+        return Token::Constant(i64::from_str_radix(value, 2).unwrap() as f64);
       }
-      if value.starts_with("0o") {
-        return Token::Constant(i64::from_str_radix(&value[2..], 8).unwrap() as f64);
+      if let Some(value) = value.strip_prefix("0o") {
+        return Token::Constant(i64::from_str_radix(value, 8).unwrap() as f64);
       }
       if let Ok(n) = value.parse::<f64>() {
         return Token::Constant(n);
       }
 
       // State tag reference: #Ethercat_CMD_APRD → look up numeric value in states map
-      if value.starts_with('#') {
-        return Token::Constant(states.get(&value[1..]).unwrap_or(&0).clone() as f64);
+      if let Some(value) = value.strip_prefix('#') {
+        return Token::Constant(*states.get(value).unwrap_or(&0) as f64);
       }
 
       // Variable reference with optional :suffix (e.g. "eth.type", "var:length", "^.hdr_len:start")
@@ -211,12 +211,12 @@ fn token_from_str(value: &str, states: &HashMap<String, u64>, variable_tag: &str
       first = a.as_str();
 
       if second.is_empty() {
-        return Token::Variable {
+        Token::Variable {
           tag: Tag::get_tag(first),
           var_type: VariableType::Value,
-        };
+        }
       } else {
-        return Token::Variable {
+        Token::Variable {
           tag: Tag::get_tag(first),
           var_type: match second {
             "start" => VariableType::Start,
@@ -224,7 +224,7 @@ fn token_from_str(value: &str, states: &HashMap<String, u64>, variable_tag: &str
             "length" => VariableType::Length,
             _ => VariableType::Value,
           },
-        };
+        }
       }
     }
   }

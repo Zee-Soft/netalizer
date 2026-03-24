@@ -1,5 +1,0 @@
-dependencies: []
-
-local: ./apps/web/netalizer/infra/docker-compose-local.yml
-prod: ./apps/web/netalizer/infra/docker-compose-local.yml
-ci-cd: ./apps/web/netalizer/infra/docker-compose-local.yml

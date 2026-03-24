@@ -1,2 +1,0 @@
-prod: ./infra/base/docker-compose.yml
-local: ./infra/base/docker-compose.yml

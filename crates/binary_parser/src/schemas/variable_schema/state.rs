@@ -3,8 +3,7 @@ use std::sync::{Arc, RwLock};
 use crate::{
   Buffer, Expression, Hook, NextSegment, Tag, Variable, VariableInstance, VariableType,
   expression::Number,
-  hooks::Hooks,
-  traits::{PreprocessedState, ProcessedState, Schema, SchemaInstance, State},
+  traits::{PreprocessedState, ProcessedState, SchemaInstance, State},
 };
 
 use super::group_variable::GroupVariableSchema;
@@ -25,7 +24,7 @@ impl VariableSchemaInstance {
     }));
 
     state.write().unwrap().add_schema_instance(inst.clone());
-    return inst;
+    inst
   }
 
   pub fn push_group_instance(&mut self, group_variable: &Arc<dyn Variable>) {
@@ -38,12 +37,11 @@ impl VariableSchemaInstance {
   }
 
   pub fn pop_group_instance(&mut self) {
-    let item = self.group_instances_stack.pop();
-    item.map(|f| {
+    if let Some(f) = self.group_instances_stack.pop() {
       f.write()
         .unwrap()
-        .set_end_location(self.state.read().unwrap().get_buffer_position())
-    });
+        .set_end_location(self.state.read().unwrap().get_buffer_position());
+    }
   }
 
   fn solve_next_segment(
@@ -61,7 +59,7 @@ impl VariableSchemaInstance {
         .and_then(|s| s.get_variable_value(tag_type)),
       NextSegment::GroupStart { group, .. } => {
         if group.is_using_tag(expression_tag) {
-          return GroupVariableSchema::new(&self.state, group).get_variable_value(tag_type);
+          GroupVariableSchema::new(&self.state, group).get_variable_value(tag_type)
         } else {
           None
         }
@@ -91,7 +89,7 @@ impl SchemaInstance for VariableSchemaInstance {
     self
       .instances
       .first()
-      .and_then(|f| Some(f.read().unwrap().get_start()))
+      .map(|f| f.read().unwrap().get_start())
       .unwrap_or_default()
   }
 
@@ -99,7 +97,7 @@ impl SchemaInstance for VariableSchemaInstance {
     self
       .instances
       .last()
-      .and_then(|f| Some(f.read().unwrap().get_end()))
+      .map(|f| f.read().unwrap().get_end())
       .unwrap_or_default()
   }
 
@@ -209,14 +207,15 @@ impl ProcessedState for VariableSchemaInstance {
     bit_end: u64,
   ) -> Option<Arc<dyn VariableInstance>> {
     self.instances.iter().rev().find_map(|inst| {
-      if let Ok(inst) = inst.read() {
-        if let Some(inst) = inst.get_variable_instance(tag) {
-          if inst.get_start() >= bit_start && inst.get_end() <= bit_end {
-            return Some(inst);
-          }
-        }
+      if let Ok(inst) = inst.read()
+        && let Some(inst) = inst.get_variable_instance(tag)
+        && inst.get_start() >= bit_start
+        && inst.get_end() <= bit_end
+      {
+        Some(inst)
+      } else {
+        None
       }
-      None
     })
   }
 
@@ -239,7 +238,7 @@ impl ProcessedState for VariableSchemaInstance {
       .flat_map(|inst| {
         inst
           .read()
-          .and_then(|x| Ok(x.get_variable_instances()))
+          .map(|x| x.get_variable_instances())
           .unwrap_or_default()
       })
       .collect()

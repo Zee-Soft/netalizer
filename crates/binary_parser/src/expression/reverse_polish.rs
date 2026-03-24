@@ -16,9 +16,9 @@ where
 {
   let stack = reverse_polish_compressor(tokens, variable_callback, state_callback)?;
   if stack.len() == 1 {
-    return Some(stack.last()?.clone());
+    Some(*stack.last()?)
   } else {
-    return None;
+    None
   }
 }
 
@@ -94,7 +94,7 @@ where
         Some(val) => stack.push(val),
         None => return None,
       },
-      _ => assert!(false),
+      _ => unreachable!("invalid token in reverse polish expression"),
     }
   }
 

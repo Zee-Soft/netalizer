@@ -6,7 +6,7 @@ ANDF is a YAML-based protocol definition language for describing the binary layo
 
 ## Directory Structure
 
-```
+```text
 data/andf-files/
 ├── frame.yml              # Root: wraps raw frames with version/timestamp/type
 ├── can/
@@ -39,7 +39,7 @@ data/andf-files/
 
 Protocols form a decoding chain via hooks. Each layer declares where it attaches and what condition must be true:
 
-```
+```text
 frame.yml
 ├── expression: "1" @ parser.main (always)
 │
@@ -118,7 +118,7 @@ decodings:
 ### Top-Level Sections
 
 | Section | Description |
-|---------|-------------|
+| ------- | ----------- |
 | `version` | Always `1.0.0`. |
 | `defaults` | Optional. Sets default property values for all fields in this file. |
 | `hooks` | Array of hook registrations that attach this protocol to parent protocols. |
@@ -142,7 +142,7 @@ defaults:
 ```
 
 | Sub-key | Applies to | Common properties |
-|---------|-----------|-------------------|
+| ------- | ---------- | ----------------- |
 | `fields` | All field definitions | `format` |
 | `variable` | All variable definitions | `endian` |
 
@@ -162,7 +162,7 @@ hooks:
 ```
 
 | Property | Type | Description |
-|----------|------|-------------|
+| -------- | ---- | ----------- |
 | `expression` | expr | Boolean expression evaluated at parse time. `"1"` = always true. |
 | `location` | string | The tag path of the hook field to attach to (e.g. `eth.payload`). |
 | `decoding` | string \| object | Either a string reference to a named decoding in `decodings`, or an inline decoding object. |
@@ -251,7 +251,7 @@ Every item in a `fields` array is a field definition. Fields are read sequential
 ### Identity
 
 | Property | Type | Required | Description |
-|----------|------|----------|-------------|
+| -------- | ---- | -------- | ----------- |
 | `name` | string | Yes* | Display name. Also used to derive `tag` if not specified. |
 | `long_name` | string | No | Full descriptive name for detailed views. |
 | `short_name` | string | No | Abbreviated name for compact views. |
@@ -273,7 +273,7 @@ The `tag` is the programmatic identifier used in expressions to reference a fiel
 Examples:
 
 | `name` | Explicit `tag` | Derived tag (if no explicit tag) |
-|--------|----------------|----------------------------------|
+| ------ | -------------- | -------------------------------- |
 | `Version` | — | `version` |
 | `Header length` | `hdr_len` | `header_length` |
 | `Fragment offset` | `frag_offset` | `fragment_offset` |
@@ -287,7 +287,7 @@ Examples:
 
 Tags form dot-separated paths based on nesting. The root tag comes from the hook's decoding:
 
-```
+```text
 decoding.tag = "ipv4"
   └─ field tag = "flags"  (type: group)
        └─ field tag = "df"
@@ -300,11 +300,11 @@ Aliases provide shortcuts: a field with `aliases: [ip.proto]` can be referenced 
 ### Size & Position
 
 | Property | Type | Description |
-|----------|------|-------------|
+| -------- | ---- | ----------- |
 | `length` | int \| expr | Size in **bits**. Can be a constant or expression (e.g. `^.data_length * 8`). |
-| `start` | int \| expr | Bit offset within the current buffer. Creates an **overlay** field that does not advance the buffer position. Can be negative (see below). |
+| `start` | int \| expr | Bit offset within the current buffer. Creates an **overlay** field that does not advance the buffer position. Can be negative. |
 | `end` | int | End bit offset. Used with `start` to define a range. `length` can be omitted if `start` and `end` are both present. |
-| `enable` | expr | Conditional — field is only parsed when expression is truthy. Supports complex boolean expressions (e.g. `^.hwtype != 1 \|\| ^.hwsize != 6`). |
+| `enable` | expr | Conditional — field is only parsed when expression is truthy. Supports complex boolean expressions. |
 
 #### Negative `start` Values
 
@@ -334,7 +334,7 @@ This is also used in state ranges to define value ranges (see [States](#states-e
 ### Display
 
 | Property | Type | Description |
-|----------|------|-------------|
+| -------- | ---- | ----------- |
 | `format` | string | Display format (see table below). |
 | `endian` | string | `big` (default) or `little`. Byte order for multi-byte fields. |
 | `states` | array | Enumerated value→name mappings (see [States](#states-enumerations)). |
@@ -343,7 +343,7 @@ This is also used in state ranges to define value ranges (see [States](#states-e
 #### Format Values
 
 | Value | Description | Example |
-|-------|-------------|---------|
+| ----- | ----------- | ------- |
 | `decimal` | Decimal integer display (default) | `42` |
 | `hex` | Hexadecimal display | `0x2A` |
 | `hex_decimal` | Both hex and decimal | `0x2A (42)` |
@@ -360,7 +360,7 @@ This is also used in state ranges to define value ranges (see [States](#states-e
 ### Structure
 
 | Property | Type | Description |
-|----------|------|-------------|
+| -------- | ---- | ----------- |
 | `type` | string | Field type: `group`, `hook`, `switch`, `else_if` (see [Field Types](#field-types)). |
 | `fields` | array | Child fields (for `group`, `switch`, `else_if`). |
 | `extend` | string | Reference a named decoding to inline its definition. |
@@ -388,7 +388,7 @@ Expressions are used in `expression`, `length`, `start`, `enable`, `recursion.ex
 ### Operators
 
 | Category | Operators |
-|----------|-----------|
+| -------- | --------- |
 | Comparison | `==` `!=` `>` `>=` `<` `<=` |
 | Logical | `&&` `\|\|` `!` |
 | Arithmetic | `+` `-` `*` `/` `**` |
@@ -516,7 +516,7 @@ Selects one of multiple child fields based on a discriminator value. Only the ma
 ```
 
 | Property | Type | Description |
-|----------|------|-------------|
+| -------- | ---- | ----------- |
 | `type` | `"switch"` | Marks this as a switch field. |
 | `switch` | expr | Expression whose result is compared against each `case`. |
 | `fields` | array | Child fields, each with a `case` property. |
@@ -542,7 +542,7 @@ Evaluates child fields as a chain of conditions — the first child whose `enabl
 ```
 
 | Property | Type | Description |
-|----------|------|-------------|
+| -------- | ---- | ----------- |
 | `type` | `"else_if"` | Marks this as a conditional chain. |
 | `start` | int \| expr | Optional bit offset (can be negative). |
 | `fields` | array | Children evaluated in order; first truthy `enable` wins. |
@@ -617,7 +617,7 @@ Fields can define named values for human-readable display:
 ### State Properties
 
 | Property | Type | Description |
-|----------|------|-------------|
+| -------- | ---- | ----------- |
 | `value` | int | Exact numeric value to match. |
 | `name` | string | Display name for this state. |
 | `tag` | string | Optional. Programmatic tag for `#` references in expressions. |
@@ -769,7 +769,7 @@ The `do_while` property is a shorthand for `recursion: { type: do_while, express
 ### Recursion Types
 
 | Type | Description | Expression |
-|------|-------------|------------|
+| ---- | ----------- | ---------- |
 | `while` | Repeat while expression is truthy. Checked **before** each iteration. | Boolean expression |
 | `do_while` | Execute once, then repeat while truthy. Checked **after** each iteration. | Boolean expression |
 | `count` | Repeat a fixed number of times. Expression evaluated once. | Numeric expression |

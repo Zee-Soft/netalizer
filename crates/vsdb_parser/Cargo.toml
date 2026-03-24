@@ -6,10 +6,10 @@ edition = "2024"
 
 [dependencies]
 xml-rs = "0.8.2"
-regex = "1.10.4"
-thiserror = "1.0.63"
-anyhow = "1.0.86"
-log = "0.4.22"
+regex.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+log.workspace = true
 
 [dependencies.binary_parser]
 path = "../binary_parser"

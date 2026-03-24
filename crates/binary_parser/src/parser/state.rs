@@ -9,7 +9,6 @@ use crate::schemas::StaticSchemaBuilder;
 use crate::tags::Tag;
 use crate::traits::PreprocessedState;
 use crate::traits::ProcessedState;
-use crate::traits::Schema;
 use crate::traits::SchemaInitializer;
 use crate::traits::SchemaInstance;
 use crate::traits::State;
@@ -29,7 +28,7 @@ pub struct ParseState {
 }
 
 impl ParseState {
-  pub fn new(buffer: Arc<Buffer>, hooks: Arc<Hooks>) -> Arc<RwLock<dyn State>> {
+  pub fn initialize(buffer: Arc<Buffer>, hooks: Arc<Hooks>) -> Arc<RwLock<dyn State>> {
     let buffer_len = buffer.get_buffer_bit_size() as f64;
     debug!(
       "[ParseState] new: buffer={} bits ({} bytes), {} hook locations",
@@ -131,13 +130,11 @@ impl ProcessedState for ParseState {
   }
 
   fn get_variable_instance(&self, tag: &std::sync::Arc<Tag>) -> Option<Arc<dyn VariableInstance>> {
-    Some(
-      self
-        .instances
-        .iter()
-        .rev()
-        .find_map(|inst| inst.read().unwrap().get_variable_instance(tag))?,
-    )
+    self
+      .instances
+      .iter()
+      .rev()
+      .find_map(|inst| inst.read().unwrap().get_variable_instance(tag))
   }
 
   fn get_variable_instances(&self) -> Vec<Arc<dyn VariableInstance>> {
@@ -147,10 +144,7 @@ impl ProcessedState for ParseState {
       .flat_map(|inst| {
         inst
           .read()
-          .and_then(|x| {
-            let x = x.get_variable_instances();
-            Ok(x)
-          })
+          .map(|x| x.get_variable_instances())
           .unwrap_or_default()
       })
       .collect()
@@ -167,12 +161,12 @@ impl ProcessedState for ParseState {
     bit_end: u64,
   ) -> Option<Arc<dyn VariableInstance>> {
     self.instances.iter().rev().find_map(|inst| {
-      if let Ok(inst) = inst.read() {
-        if let Some(inst) = inst.get_variable_instance(tag) {
-          if inst.get_start() >= bit_start && inst.get_end() <= bit_end {
-            return Some(inst);
-          }
-        }
+      if let Ok(inst) = inst.read()
+        && let Some(inst) = inst.get_variable_instance(tag)
+        && inst.get_start() >= bit_start
+        && inst.get_end() <= bit_end
+      {
+        return Some(inst);
       }
       None
     })
@@ -195,7 +189,7 @@ impl ProcessedState for ParseState {
       .flat_map(|inst| {
         inst
           .read()
-          .and_then(|x| Ok(x.get_variable_instances()))
+          .map(|x| x.get_variable_instances())
           .unwrap_or_default()
       })
       .collect()

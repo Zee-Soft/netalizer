@@ -2,7 +2,7 @@ services:
   server:
     build:
       context: .
-      dockerfile: infra/Dockerfile.rust
+      dockerfile: infra/dockerfile/Dockerfile.rust
     ports:
       - "9002:9002"
     environment:

@@ -6,4 +6,4 @@ edition = "2024"
 
 
 [dependencies]
-mlua = { version = "0.9.9", features = ["lua54", "vendored"] }
+mlua = { workspace = true, features = ["lua54", "vendored"] }

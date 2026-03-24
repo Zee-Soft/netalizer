@@ -4,10 +4,10 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-anyhow = "1.0.86"
-log = "0.4.22"
-env_logger = "0.11.5"
-clap = { version = "=4.4.18", features = ["derive"] }
+anyhow.workspace = true
+log.workspace = true
+env_logger.workspace = true
+clap = { workspace = true, features = ["derive"] }
 
 [dependencies.binary_parser]
 path = "../../../crates/binary_parser"

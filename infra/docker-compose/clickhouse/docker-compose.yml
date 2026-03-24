@@ -78,10 +78,10 @@ services:
         soft: 262144
         hard: 262144
     volumes:
-      - ./infra/clickhouse/config.xml:/etc/clickhouse-server/config.xml:ro
-      - ./infra/clickhouse/users.xml:/etc/clickhouse-server/users.xml:ro
-      - ./infra/clickhouse/custom-function.xml:/etc/clickhouse-server/custom-function.xml:ro
-      - ./infra/clickhouse/cluster.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
+      - ./infra/docker-compose/clickhouse/config.xml:/etc/clickhouse-server/config.xml:ro
+      - ./infra/docker-compose/clickhouse/users.xml:/etc/clickhouse-server/users.xml:ro
+      - ./infra/docker-compose/clickhouse/custom-function.xml:/etc/clickhouse-server/custom-function.xml:ro
+      - ./infra/docker-compose/clickhouse/cluster.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
       - clickhouse:/var/lib/clickhouse
       - clickhouse-user-scripts:/var/lib/clickhouse/user_scripts
 

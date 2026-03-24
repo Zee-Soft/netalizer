@@ -1,0 +1,8 @@
+name: nats
+kind: infra
+dependencies:
+  - ./infra/docker-compose/base/service.yml
+compose:
+  local: ./infra/docker-compose/nats/docker-compose.yml
+  prod: ./infra/docker-compose/nats/docker-compose.yml
+  ci-cd: ./infra/docker-compose/nats/docker-compose.yml

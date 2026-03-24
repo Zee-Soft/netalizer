@@ -33,7 +33,7 @@ fn extract_state_from_decoding(
       }
       Field::Switch(switch) => {
         for case in switch.cases.iter() {
-          states = extract_state_from_decoding(states, &case.1.as_ref());
+          states = extract_state_from_decoding(states, case.1.as_ref());
         }
       }
       Field::ElseIf(else_if) => {
@@ -50,8 +50,10 @@ fn extract_state_from_decoding(
     DecodingSchema::Variable(variable) => {
       if let Some(var_states) = variable.states.as_ref() {
         for state in var_states {
-          if let Some(tag) = state.tag.as_ref() {
-            state.value.and_then(|x| states.insert(tag.clone(), x));
+          if let Some(tag) = state.tag.as_ref()
+            && let Some(value) = state.value
+          {
+            states.insert(tag.clone(), value);
           }
         }
       }

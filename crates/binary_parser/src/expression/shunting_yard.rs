@@ -76,16 +76,13 @@ fn is_left_associativity(operator: &OperatorType) -> bool {
 }
 
 fn is_ignored(operator: &OperatorType) -> bool {
-  match operator {
-    OperatorType::Comma => true,
-    _ => false,
-  }
+  matches!(operator, OperatorType::Comma)
 }
 
 pub(super) fn solve_static_expression(tokens: &Vec<Token>) -> Option<Vec<Token>> {
-  assert!(tokens.len() > 0);
-  return reverse_polish_compressor(tokens, |_, _| None, |_| None)
-    .map(|x| x.iter().map(|x| Token::Constant(*x)).collect());
+  assert!(!tokens.is_empty());
+  reverse_polish_compressor(tokens, |_, _| None, |_| None)
+    .map(|x| x.iter().map(|x| Token::Constant(*x)).collect())
 }
 
 // returns output Reverse polish notation
@@ -99,7 +96,7 @@ pub(super) fn shunting_yard_rec(tokens: Vec<Token>) -> Vec<Token> {
         'operatorLoop: loop {
           if let Some(prev_token) = operator_list.last() {
             let token_precedence = get_operator_precedence(&token);
-            let previous_token_precedence = get_operator_precedence(&prev_token);
+            let previous_token_precedence = get_operator_precedence(prev_token);
             if (token_precedence > previous_token_precedence
               || (token_precedence == previous_token_precedence
                 && is_left_associativity(&operator_type)))
@@ -140,7 +137,7 @@ pub(super) fn shunting_yard_rec(tokens: Vec<Token>) -> Vec<Token> {
   if let Some(x) = val {
     operand_variable_list = x;
   }
-  return operand_variable_list;
+  operand_variable_list
 }
 
 #[cfg(test)]

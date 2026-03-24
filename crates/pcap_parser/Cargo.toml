@@ -4,6 +4,6 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-thiserror = "1.0.63"
-anyhow = "1.0.86"
-log = "0.4.22"
+thiserror.workspace = true
+anyhow.workspace = true
+log.workspace = true

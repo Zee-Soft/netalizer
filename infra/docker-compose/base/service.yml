@@ -1,0 +1,7 @@
+name: base
+kind: infra
+dependencies: []
+compose:
+  local: ./infra/docker-compose/base/docker-compose.yml
+  prod: ./infra/docker-compose/base/docker-compose.yml
+  ci-cd: ./infra/docker-compose/base/docker-compose.yml

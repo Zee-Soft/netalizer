@@ -14,7 +14,7 @@ pub fn gen_hook_from_dbc_string(dbc_string: &str) -> Result<Protocol> {
     Error::msg("Decode Error")
   })?;
 
-  let messages = dbc.messages().iter().map(|message|  {
+  let messages = dbc.messages().iter().map(|message| {
     let id = message.message_id();
     let name = message.message_name();
     let length = message.message_size();
@@ -34,7 +34,7 @@ pub fn gen_hook_from_dbc_string(dbc_string: &str) -> Result<Protocol> {
       let max = signal.max();
       let min = signal.min();
       let value_type = signal.value_type();
-      let states = dbc.value_descriptions_for_signal(id.clone(), name);
+      let states = dbc.value_descriptions_for_signal(*id, name);
 
       let factor = signal.factor();
       let offset = signal.offset();
@@ -49,17 +49,21 @@ pub fn gen_hook_from_dbc_string(dbc_string: &str) -> Result<Protocol> {
         aliases: None,
         extend: None,
         format: None,
-        length: Some(ExpressionValue::Integer(length.clone())),
+        length: Some(ExpressionValue::Integer(*length)),
         value: None,
-        states: states.map(|s| s.iter().map(|val| State {
-          name: val.b().clone(),
-          description: None,
-          tag: None,
-          start: None,
-          end: None,
-          value: Some(val.a().clone() as u64),
-        }).collect()),
-        start: Some(ExpressionValue::Integer(start_bit.clone() )),
+        states: states.map(|s| {
+          s.iter()
+            .map(|val| State {
+              name: val.b().clone(),
+              description: None,
+              tag: None,
+              start: None,
+              end: None,
+              value: Some(*val.a() as u64),
+            })
+            .collect()
+        }),
+        start: Some(ExpressionValue::Integer(*start_bit)),
         enable: None,
         summary: None,
         endian: Some(match byte_order {
@@ -82,7 +86,7 @@ pub fn gen_hook_from_dbc_string(dbc_string: &str) -> Result<Protocol> {
           name: Some(name.to_string()),
           recursion: None,
           short_name: None,
-          start: Some(ExpressionValue::Integer(length.clone())),
+          start: Some(ExpressionValue::Integer(*length)),
           tag: Some(name.to_lowercase()),      
         }))),
     }
@@ -99,7 +103,7 @@ mod tests {
 
   use super::*;
 
-  use anyhow::{Context, Result};
+  use anyhow::Result;
 
   #[test]
   fn test_read_db() -> Result<()> {
@@ -246,7 +250,7 @@ VAL_ 984 Lines_Hud 15 "none" 11 "grey_yellow" 8 "green_red" 7 "yellow_grey" 6 "g
     )?;
 
     let hooks = gen_hook_from_protocol(protocol)?;
-    let mut parser = hooks
+    let parser = hooks
       .into_iter()
       .map(Arc::new)
       .fold(Parser::new(), |mut parser, hook| {

@@ -19,7 +19,7 @@ use binary_parser::{Endianess, Tag};
 
 /// Builds a full dot-separated tag path: `"{tag_path}.{x}"`, or just `x` if tag_path is empty.
 pub fn get_full_path_tag_as_string(x: &str, tag_path: &str) -> String {
-  if tag_path.len() > 0 {
+  if !tag_path.is_empty() {
     format!("{}.{}", tag_path, x)
   } else {
     x.to_string()
@@ -70,7 +70,7 @@ pub fn get_full_path_tag_from_name(
 pub fn get_variable(
   variable: &Variable,
   states: &HashMap<String, u64>,
-  tag_path: &String,
+  tag_path: &str,
 ) -> Arc<dyn EditableVariable> {
   let tag = get_full_path_tag_from_name_as_string(&variable.tag, &variable.name, tag_path);
   Arc::new(RawEditableVariable::new(
