@@ -1,0 +1,6 @@
+dependencies:
+  - ./infra/clickhouse/service_dependency.yml
+
+# Shared monitoring now points at the SigNoz services which consume shared ClickHouse.
+prod: ./infra/monitoring/docker-compose-signoz.yml
+local: ./infra/monitoring/docker-compose-signoz.yml

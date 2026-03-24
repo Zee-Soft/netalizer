@@ -1,0 +1,27 @@
+# Dockerfile
+FROM golang:1.25-alpine AS builder
+ENV GOPRIVATE=github.com/MyFunded/*
+
+WORKDIR /app
+
+COPY . .
+
+RUN echo "Current directory:" && pwd
+RUN echo "Contents of /app:" && ls -la /app
+
+# Install git and ssh
+RUN apk add --no-cache git make curl tzdata
+
+# When building from a git worktree the copied .git file can point to a host path
+# that doesn't exist in the container (e.g. /Users/.../.git/worktrees/branch). This
+# causes git operations to error. Remove the worktree reference file if present
+# and clear any inherited git env vars.
+RUN if [ -f .git ] && grep -qi worktrees .git; then rm .git; fi && \
+	unset GIT_DIR GIT_WORK_TREE
+
+RUN go install github.com/mitranim/gow@latest
+RUN --mount=type=secret,id=github_username \
+    --mount=type=secret,id=github_token \
+    GITHUB_USERNAME="$(cat /run/secrets/github_username)" && \
+    GITHUB_TOKEN="$(cat /run/secrets/github_token)" && \
+    git config --global "url.https://${GITHUB_USERNAME}:${GITHUB_TOKEN}@github.com/.insteadOf" "https://github.com/"

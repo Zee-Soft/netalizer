@@ -2,19 +2,18 @@ services:
   server:
     build:
       context: .
-      dockerfile: rust/Dockerfile
+      dockerfile: infra/Dockerfile.rust
     ports:
       - "9002:9002"
     environment:
       - NETALIZER_SERVER_BIND=0.0.0.0:9002
-      - NETALIZER_PROTOCOL_ROOT=/app/ANDF-files
+      - NETALIZER_PROTOCOL_ROOT=/app/data/andf-files
       - RUST_LOG=info
     volumes:
-      - ./rust:/app
-      - ./ANDF-files:/app/ANDF-files
+      - ./:/app
       - cargo-cache:/usr/local/cargo/registry
       - target-cache:/app/target
-    command: cargo watch -x "run -p netalizer_server" -w apps -w libs -w /app/ANDF-files
+    command: cargo watch -x "run -p netalizer_server" -w services -w crates -w tools -w /app/data/andf-files
 
   web:
     image: node:22-alpine
@@ -24,7 +23,7 @@ services:
     environment:
       - VITE_PARSER_API_URL=http://localhost:9002
     volumes:
-      - ./web:/app
+      - ./apps/web/netalizer:/app
       - node-modules:/app/node_modules
     command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
     depends_on:

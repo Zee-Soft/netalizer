@@ -1,0 +1,5 @@
+dependencies:
+  - ./infra/base/service_dependency.yml
+
+prod: ./infra/nats/docker-compose.yml
+local: ./infra/nats/docker-compose.yml

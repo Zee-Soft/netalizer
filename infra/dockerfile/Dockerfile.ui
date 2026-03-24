@@ -1,0 +1,43 @@
+# Dockerfile for Next.js SSR web app builds
+FROM node:22-alpine AS builder
+ARG SERVICE
+ARG APP_ROOT
+ARG NEXT_PUBLIC_BASE_PATH=""
+
+WORKDIR /app
+
+# Copy package files first for layer caching
+COPY ${APP_ROOT}/package.json ${APP_ROOT}/package-lock.json ./
+
+RUN npm ci
+
+# Copy the rest of the UI source
+COPY ${APP_ROOT}/ .
+
+# NEXT_PUBLIC_* vars must be present at build time — they get inlined by next build.
+ENV NEXT_PUBLIC_BASE_PATH=${NEXT_PUBLIC_BASE_PATH}
+
+RUN npm run build
+
+# Ensure public/ exists so COPY never fails (not every UI has static assets)
+RUN mkdir -p /app/public
+
+FROM node:22-alpine
+
+WORKDIR /app
+
+RUN addgroup --system --gid 1001 nodejs && \
+    adduser --system --uid 1001 nextjs
+
+COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
+COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+COPY --from=builder --chown=nextjs:nodejs /app/public ./public
+
+USER nextjs
+
+EXPOSE 3000
+
+ENV PORT=3000
+ENV HOSTNAME="0.0.0.0"
+
+CMD ["node", "server.js"]

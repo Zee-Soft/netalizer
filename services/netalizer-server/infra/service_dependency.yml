@@ -1,0 +1,6 @@
+dependencies:
+  - ./apps/web/netalizer/infra/service_dependency.yml
+
+local: ./services/netalizer-server/infra/docker-compose-local.yml
+prod: ./services/netalizer-server/infra/docker-compose-local.yml
+ci-cd: ./services/netalizer-server/infra/docker-compose-local.yml

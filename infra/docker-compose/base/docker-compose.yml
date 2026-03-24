@@ -1,0 +1,9 @@
+volumes:
+  keys_volume:
+
+networks:
+  default:
+    driver: bridge
+  database:
+  public:
+  private:

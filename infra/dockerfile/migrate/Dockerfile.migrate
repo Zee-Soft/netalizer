@@ -1,0 +1,25 @@
+# Dockerfile
+FROM migrate/migrate
+
+ARG SERVICE
+
+ENV DB_USER=postgres
+ENV DB_PASSWORD=postgres
+ENV DB_HOST=postgres
+ENV DB_PORT=5432
+ENV DB_NAME=postgres
+ENV DB_SSL_MODE=require
+ENV DB_CREATE_IF_MISSING=true
+
+WORKDIR /migrations
+
+COPY ./services/${SERVICE}/database/schema .
+
+# jq for safe URL escaping; postgresql-client for psql (DB existence checks); curl for ClickHouse
+RUN apk add --no-cache jq postgresql-client curl
+
+# Copy entrypoint script and use exec-form ENTRYPOINT
+COPY ./infra/migrate-entrypoint.sh /usr/local/bin/migrate-entrypoint.sh
+RUN chmod +x /usr/local/bin/migrate-entrypoint.sh
+
+ENTRYPOINT ["sh", "/usr/local/bin/migrate-entrypoint.sh"]

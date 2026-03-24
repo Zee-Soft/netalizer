@@ -1,0 +1,46 @@
+# Dockerfile
+FROM golang:1.25-alpine AS builder
+ENV GOPRIVATE=github.com/MyFunded/*
+ARG CMD_NAME=""
+ARG SERVICE
+
+WORKDIR /app
+
+COPY . .
+
+RUN echo "Current directory:" && pwd
+RUN echo "Contents of /app:" && ls -la /app
+RUN echo "Contents of /app/services/${SERVICE}:" && ls -la /app/services/${SERVICE}
+
+# Install git and ssh
+RUN apk add --no-cache git
+
+RUN mv .cache /go/pkg/ 2>/dev/null || echo "No .cache directory found"
+RUN --mount=type=secret,id=github_username \
+    --mount=type=secret,id=github_token \
+    GITHUB_USERNAME="$(cat /run/secrets/github_username)" && \
+    GITHUB_TOKEN="$(cat /run/secrets/github_token)" && \
+    GIT_CONFIG_COUNT=1 \
+    GIT_CONFIG_KEY_0="url.https://${GITHUB_USERNAME}:${GITHUB_TOKEN}@github.com/.insteadOf" \
+    GIT_CONFIG_VALUE_0="https://github.com/" \
+    go mod download
+ARG VERSION=0.0.0-dev
+RUN if [ -z "${CMD_NAME}" ]; then \
+	go build -ldflags "-X github.com/MyFunded/mf-go/pkg/buildinfo.Version=${VERSION}" -o executable ./services/${SERVICE}/cmd/main.go; \
+else \
+	go build -ldflags "-X github.com/MyFunded/mf-go/pkg/buildinfo.Version=${VERSION}" -o executable -tags ${CMD_NAME} ./services/${SERVICE}/cmd/${CMD_NAME}/main.go; \
+fi
+
+FROM alpine:3.21.3
+
+RUN apk update && apk add --no-cache tzdata
+
+WORKDIR /root/
+
+VOLUME /config
+
+COPY --from=builder /app/executable .
+
+EXPOSE 8080
+
+ENTRYPOINT ["./executable"]

@@ -1,0 +1,22 @@
+FROM node:22-alpine
+
+ARG SERVICE=mobile
+ARG APP_ROOT=apps/mobile
+
+WORKDIR /app
+
+RUN corepack enable
+
+# Copy workspace metadata first so dependency resolution can be cached.
+COPY package.json pnpm-workspace.yaml turbo.json ./
+COPY ${APP_ROOT}/package.json ./${APP_ROOT}/package.json
+COPY packages/sdk-ts/package.json ./packages/sdk-ts/package.json
+
+# Copy only the packages currently required by the mobile scaffold.
+COPY ${APP_ROOT}/ ./${APP_ROOT}/
+COPY packages/sdk-ts/ ./packages/sdk-ts/
+
+RUN pnpm install --no-frozen-lockfile
+RUN pnpm --filter @mf/${SERVICE} build
+
+CMD ["pnpm", "--filter", "@mf/mobile", "build"]

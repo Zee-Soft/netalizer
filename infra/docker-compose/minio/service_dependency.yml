@@ -1,0 +1,5 @@
+dependencies:
+  - ./infra/base/service_dependency.yml
+
+prod: ./infra/minio/docker-compose.yml
+local: ./infra/minio/docker-compose.yml

@@ -1,0 +1,94 @@
+x-common: &common
+  restart: unless-stopped
+  networks:
+    - private
+  logging:
+    options:
+      max-size: 50m
+      max-file: "3"
+
+services:
+  init-clickhouse:
+    <<: *common
+    image: clickhouse/clickhouse-server:25.5.6
+    restart: on-failure
+    command:
+      - bash
+      - -c
+      - |
+        version="v0.0.1"
+        node_os=$$(uname -s | tr '[:upper:]' '[:lower:]')
+        node_arch=$$(uname -m | sed 's/aarch64/arm64/' | sed 's/x86_64/amd64/')
+        echo "Fetching histogram binary for $${node_os}/$${node_arch}"
+        cd /tmp
+        wget -O histogram-quantile.tar.gz "https://github.com/SigNoz/signoz/releases/download/histogram-quantile%2F$${version}/histogram-quantile_$${node_os}_$${node_arch}.tar.gz"
+        tar -xvzf histogram-quantile.tar.gz
+        mv histogram-quantile /var/lib/clickhouse/user_scripts/histogramQuantile
+    volumes:
+      - clickhouse-user-scripts:/var/lib/clickhouse/user_scripts
+
+  zookeeper-1:
+    <<: *common
+    image: signoz/zookeeper:3.7.1
+    user: root
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - curl -s -m 2 http://localhost:8080/commands/ruok | grep error | grep null
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    environment:
+      ZOO_SERVER_ID: 1
+      ALLOW_ANONYMOUS_LOGIN: "yes"
+      ZOO_AUTOPURGE_INTERVAL: 1
+      ZOO_ENABLE_PROMETHEUS_METRICS: "yes"
+      ZOO_PROMETHEUS_METRICS_PORT_NUMBER: 9141
+    volumes:
+      - zookeeper-1:/bitnami/zookeeper
+
+  clickhouse:
+    <<: *common
+    image: clickhouse/clickhouse-server:25.5.6
+    tty: true
+    depends_on:
+      init-clickhouse:
+        condition: service_completed_successfully
+      zookeeper-1:
+        condition: service_healthy
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+      - "9363:9363"
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - --spider
+        - -q
+        - 0.0.0.0:8123/ping
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    environment:
+      CLICKHOUSE_SKIP_USER_SETUP: "1"
+    ulimits:
+      nproc: 65535
+      nofile:
+        soft: 262144
+        hard: 262144
+    volumes:
+      - ./infra/clickhouse/config.xml:/etc/clickhouse-server/config.xml:ro
+      - ./infra/clickhouse/users.xml:/etc/clickhouse-server/users.xml:ro
+      - ./infra/clickhouse/custom-function.xml:/etc/clickhouse-server/custom-function.xml:ro
+      - ./infra/clickhouse/cluster.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
+      - clickhouse:/var/lib/clickhouse
+      - clickhouse-user-scripts:/var/lib/clickhouse/user_scripts
+
+volumes:
+  clickhouse:
+    name: signoz-clickhouse
+  clickhouse-user-scripts:
+    name: signoz-clickhouse-user-scripts
+  zookeeper-1:
+    name: signoz-zookeeper-1

@@ -1,0 +1,9 @@
+name: netalizer-server
+language: rust
+kind: service
+entrypoint: cargo run -p netalizer_server
+protocol_root: data/andf-files
+ui:
+  app: apps/web/netalizer
+infra:
+  dependency_file: services/netalizer-server/infra/service_dependency.yml

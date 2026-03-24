@@ -1,7 +1,0 @@
-[workspace]
-members = ["./libs/*", "./apps/*"]
-resolver = "2"
-
-# [[bin]]
-# name = "permission-gateway"
-# path = "./apps/permission-gateway/src/main.rs"

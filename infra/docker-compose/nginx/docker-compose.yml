@@ -1,0 +1,9 @@
+services:
+  nginx:
+    image: nginx:latest
+    ports:
+      - "8082:80"
+    networks:
+      - private
+      - public
+    restart: always
