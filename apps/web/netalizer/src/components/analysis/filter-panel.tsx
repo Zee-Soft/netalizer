@@ -11,6 +11,7 @@ interface FilterPanelProps {
   filters: Filters;
   onFiltersChange: (filters: Filters) => void;
   filteredCount: number;
+  totalCount?: number;
 }
 
 interface FacetEntry {
@@ -124,6 +125,7 @@ export function FilterPanel({
   filters,
   onFiltersChange,
   filteredCount,
+  totalCount,
 }: Readonly<FilterPanelProps>) {
   const sources = useMemo(
     () => extractFacet(capture, "ipv4.src", "eth.source"),
@@ -165,7 +167,7 @@ export function FilterPanel({
       {/* Filter count + clear */}
       <div className="flex shrink-0 items-center justify-between border-b border-border px-2 py-1">
         <span className="text-[10px] tabular-nums text-muted-foreground">
-          {filteredCount} / {capture.messages.length}
+          {filteredCount} / {totalCount ?? capture.messages.length}
         </span>
         {hasActiveFilters && (
           <button
@@ -196,7 +198,7 @@ export function FilterPanel({
             >
               <span>ALL</span>
               <span className="tabular-nums text-[10px]">
-                {capture.messages.length}
+                {totalCount ?? capture.messages.length}
               </span>
             </button>
             {capture.protocols.map((p) => (

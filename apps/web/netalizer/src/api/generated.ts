@@ -4,6 +4,118 @@
  */
 
 export interface paths {
+    "/captures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_captures"];
+        put?: never;
+        post: operations["upload_capture"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/captures/{capture_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_capture_messages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/captures/{capture_id}/parsed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["parse_saved_capture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/captures/{capture_id}/shares/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["share_capture_with_group"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/evaluate-expression": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["evaluate_expression"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_groups"];
+        put?: never;
+        post: operations["create_group"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{group_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["add_group_member"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -40,54 +152,379 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AddGroupMemberRequestDto: {
+            displayName?: string | null;
+            email?: string | null;
+            preferredUsername?: string | null;
+            role: components["schemas"]["GroupRoleDto"];
+            subject: string;
+        };
+        CaptureGroupGrantDto: {
+            /**
+             * @description Capture id the grant applies to.
+             * @example 20f6a030-c353-45ca-8dfa-f35fa8351dc5
+             */
+            captureId: string;
+            /**
+             * @description Timestamp when the grant was created or last updated.
+             * @example 2026-03-23T11:47:02.000000000+00:00
+             */
+            grantedAt: string;
+            /**
+             * @description Group id receiving the grant.
+             * @example 1123d6e3-981b-4e53-af19-b3ae95db52c7
+             */
+            groupId: string;
+            /**
+             * @description Resolved group name included for immediate UI display.
+             * @example Powertrain Team
+             */
+            groupName: string;
+            /** @description Permission level granted to the group for this capture. */
+            permission: components["schemas"]["PermissionLevelDto"];
+        };
+        CaptureRecordDto: {
+            /**
+             * @description SHA-256 checksum of the uploaded raw capture used for integrity and de-duplication workflows.
+             * @example f84c62df6f8fc8dbbda6f2f6f8c6dd42c9a5d4af6eb8ee85f8d554ad71138b28
+             */
+            checksumSha256: string;
+            /** @description Detected or supplied content type for the uploaded capture object. */
+            contentType?: string | null;
+            /**
+             * Format: int32
+             * @description Number of cached decoded sectors/pages currently materialized for this capture.
+             * @example 74
+             */
+            decodedSectorCount: number;
+            /**
+             * @description Effective permission of the current caller with respect to this capture.
+             * @example owner
+             */
+            effectivePermission: string;
+            /**
+             * @description Original capture filename stored with the record.
+             * @example capture-session-01.pcapng
+             */
+            fileName: string;
+            /**
+             * Format: int64
+             * @description Raw capture file size in bytes.
+             * @example 24576
+             */
+            fileSize: number;
+            /**
+             * @description Persistent capture id used for subsequent read, paging, and sharing operations.
+             * @example 20f6a030-c353-45ca-8dfa-f35fa8351dc5
+             */
+            id: string;
+            /** @description Optional human-readable owner name derived from the authenticated identity provider profile. */
+            ownerDisplayName?: string | null;
+            /**
+             * @description External auth subject that owns the uploaded capture.
+             * @example 5ac0f3db-bad0-4e60-a2eb-5e899ce5296f
+             */
+            ownerSubject: string;
+            /**
+             * Format: int64
+             * @description Total number of decoded messages available for this capture.
+             * @example 18342
+             */
+            totalMessageCount: number;
+            /**
+             * @description Timestamp when the capture record was persisted.
+             * @example 2026-03-23T11:44:18.000000000+00:00
+             */
+            uploadedAt: string;
+        };
+        CreateGroupRequestDto: {
+            description?: string | null;
+            name: string;
+            slug?: string | null;
+        };
         ErrorResponseDto: {
+            /**
+             * @description Human-readable error message describing why the request failed.
+             * @example multipart field `file` is required
+             */
             error: string;
         };
+        EvaluateExpressionRequestDto: {
+            /**
+             * @description Boolean-like expression evaluated against each message's flattened signal map.
+             * @example tcp.dst_port == 443 && ipv4.ttl > 1
+             */
+            expression: string;
+            /** @description Messages to evaluate. Only the supplied messages participate in matching. */
+            messages: components["schemas"]["ExpressionFilterMessageDto"][];
+        };
+        EvaluateExpressionResponseDto: {
+            /**
+             * @description Number of input messages whose flattened signals satisfied the expression.
+             * @example 3
+             */
+            matchedCount: number;
+            /** @description Ids of the messages that matched the expression, in the same logical message id space used by the client. */
+            matchingIds: string[];
+        };
+        ExpressionFilterMessageDto: {
+            /** @description Flat signal map made available to the expression evaluator for this message. */
+            flattenedSignals: {
+                [key: string]: components["schemas"]["SignalValueDto"];
+            };
+            /**
+             * @description Message identifier used when returning matching ids from expression evaluation.
+             * @example msg-42
+             */
+            id: string;
+        };
+        GroupDto: {
+            /**
+             * @description Timestamp when the group was created.
+             * @example 2026-03-23T11:45:02.000000000+00:00
+             */
+            createdAt: string;
+            /** @description Optional free-form description for the group. */
+            description?: string | null;
+            /**
+             * @description Persistent group id.
+             * @example 1123d6e3-981b-4e53-af19-b3ae95db52c7
+             */
+            id: string;
+            /** @description Current member list for the group. */
+            members: components["schemas"]["GroupMemberDto"][];
+            /** @description Current caller's membership role within this group. */
+            membershipRole: components["schemas"]["GroupRoleDto"];
+            /**
+             * @description Human-readable group name.
+             * @example Powertrain Team
+             */
+            name: string;
+            /**
+             * @description Stable slug used for naming and future lookup use cases.
+             * @example powertrain-team
+             */
+            slug: string;
+        };
+        GroupMemberDto: {
+            /** @description Optional display name shown in collaboration views. */
+            displayName?: string | null;
+            /** @description Optional e-mail stored for the member when known. */
+            email?: string | null;
+            /** @description Optional username/preferred login name for the member. */
+            preferredUsername?: string | null;
+            /** @description Role this user has inside the group. */
+            role: components["schemas"]["GroupRoleDto"];
+            /**
+             * @description External auth subject for the group member.
+             * @example 5ac0f3db-bad0-4e60-a2eb-5e899ce5296f
+             */
+            subject: string;
+        };
+        /** @enum {string} */
+        GroupRoleDto: "owner" | "admin" | "member";
         HealthResponseDto: {
+            /**
+             * @description Whether the service considers itself healthy enough to respond.
+             * @example true
+             */
             ok: boolean;
+            /**
+             * @description Service identifier returned by the health endpoint.
+             * @example netalizer_server
+             */
             service: string;
+        };
+        MessagePageFiltersDto: {
+            /** @description Protocol filter applied server-side when building the current page, if any. */
+            protocol?: string | null;
+            /** @description Free-text query applied server-side when building the current page, if any. */
+            query?: string | null;
         };
         ParseCaptureRequestDto: {
             /** Format: binary */
             file: string;
         };
         ParsedCaptureDto: {
+            /**
+             * @description Original uploaded file name.
+             * @example sample.pcap
+             */
             fileName: string;
+            /**
+             * @description Uploaded file size in bytes.
+             * @example 24576
+             */
             fileSize: number;
+            /**
+             * @description Transient capture identifier for stateless parse results.
+             * @example sample.pcap-24576
+             */
             id: string;
+            /**
+             * @description Server-side ingestion timestamp for this parse response.
+             * @example 2026-03-23T09:15:02.000000000+00:00
+             */
             ingestedAt: string;
+            /** @description All decoded messages in the capture. This response is intended for smaller or stateless parsing flows. */
             messages: components["schemas"]["ParsedMessageDto"][];
+            /** @description Protocol counts aggregated across the returned messages. */
             protocols: components["schemas"]["ProtocolSummaryDto"][];
         };
+        ParsedCaptureMessagesPageDto: {
+            /**
+             * @description Persistent capture id the page belongs to.
+             * @example 20f6a030-c353-45ca-8dfa-f35fa8351dc5
+             */
+            captureId: string;
+            /**
+             * @description Original uploaded filename for the capture.
+             * @example capture-session-01.pcapng
+             */
+            fileName: string;
+            /**
+             * Format: int64
+             * @description Raw capture file size in bytes.
+             * @example 24576
+             */
+            fileSize: number;
+            /** @description Filter values the server actually applied when building this page. */
+            filters: components["schemas"]["MessagePageFiltersDto"];
+            /**
+             * @description Timestamp when the persisted capture was ingested.
+             * @example 2026-03-23T11:44:18.000000000+00:00
+             */
+            ingestedAt: string;
+            /**
+             * @description Maximum number of messages requested for this page.
+             * @example 100
+             */
+            limit: number;
+            /** @description Decoded messages contained in this page window. */
+            messages: components["schemas"]["ParsedMessageDto"][];
+            /** @description Offset to request for the next page, omitted when the current page reaches the end of the filtered result set. */
+            nextOffset?: number | null;
+            /**
+             * @description Zero-based offset used to start this page within the filtered result set.
+             * @example 0
+             */
+            offset: number;
+            /** @description Protocol histogram for the capture scope returned alongside the page. */
+            protocols: components["schemas"]["ProtocolSummaryDto"][];
+            /**
+             * @description Number of messages matching the current server-side filter set.
+             * @example 401
+             */
+            totalMatchingMessages: number;
+            /**
+             * @description Total number of decoded messages in the capture, regardless of the current filters.
+             * @example 18342
+             */
+            totalMessages: number;
+            /**
+             * @description Number of cached decode sectors/pages tracked for this capture.
+             * @example 74
+             */
+            totalSectors: number;
+        };
         ParsedMessageDto: {
+            /** @description Flat signal map keyed by dotted tag path for filtering, search, and grid rendering. */
             flattenedSignals: {
                 [key: string]: components["schemas"]["SignalValueDto"];
             };
+            /**
+             * @description Stable message id inside the capture response.
+             * @example msg-0
+             */
             id: string;
+            /**
+             * @description Zero-based message index within the decoded capture.
+             * @example 0
+             */
             index: number;
+            /**
+             * @description Best-effort top-level protocol inferred from decoded tags.
+             * @example TCP
+             */
             protocol: string;
+            /**
+             * @description Hex dump of the raw frame bytes for detail inspection.
+             * @example 01 00 00 00 00 67 e0 ef 2c 00 12 d6 87 03 00 ff ff ff ff
+             */
             rawHex: string;
+            /** @description Optional formatting hints for individual flattened signals. */
             signalFormats?: {
                 [key: string]: string;
             };
+            /** @description Hierarchical signal tree used by the UI detail panel. */
             signalTree: components["schemas"]["SignalNodeDto"][];
+            /**
+             * @description Raw frame size in bytes.
+             * @example 98
+             */
             sizeBytes: number;
+            /**
+             * @description Short human-readable summary shown in message lists.
+             * @example TCP · 18 signals
+             */
             summary: string;
+            /**
+             * @description Timestamp associated with the frame as parsed from the capture.
+             * @example 2026-03-23T09:14:52.123456789+00:00
+             */
             timestamp: string;
         };
+        /** @enum {string} */
+        PermissionLevelDto: "read" | "write" | "admin";
         ProtocolSummaryDto: {
+            /**
+             * @description Number of messages in the current response scope attributed to this protocol.
+             * @example 24
+             */
             count: number;
+            /**
+             * @description Protocol name as displayed in summary charts and filters.
+             * @example TCP
+             */
             name: string;
         };
+        ShareCaptureWithGroupRequestDto: {
+            /** @example 1123d6e3-981b-4e53-af19-b3ae95db52c7 */
+            groupId: string;
+            permission: components["schemas"]["PermissionLevelDto"];
+        };
         SignalNodeDto: {
+            /** @description Nested decoded child signals under this node. */
             children?: components["schemas"]["SignalNodeDto"][];
+            /**
+             * @description Optional presentation format hint used by the client when rendering the value.
+             * @example ipv4_address
+             */
             format?: string | null;
+            /**
+             * @description Stable identifier for the node within the decoded signal tree.
+             * @example ipv4.src
+             */
             id: string;
+            /**
+             * @description Display name for this node segment.
+             * @example src
+             */
             name: string;
+            /**
+             * @description Full dotted signal path from the decoded message root.
+             * @example ipv4.src
+             */
             path: string;
             value?: null | components["schemas"]["SignalValueDto"];
         };
         SignalValueDto: number | string | boolean;
+        UploadCaptureResponseDto: {
+            /** @description Persistent capture metadata created by the upload. */
+            capture: components["schemas"]["CaptureRecordDto"];
+            /** @description First page of decoded messages returned immediately so the client can render without an extra round trip. */
+            firstPage: components["schemas"]["ParsedCaptureMessagesPageDto"];
+        };
     };
     responses: never;
     parameters: never;
@@ -97,6 +534,460 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_captures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All captures visible to the authenticated caller, including ownership and effective permission metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureRecordDto"][];
+                };
+            };
+            /** @description Authentication is required to list persisted captures */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Capture listing failed while reading from the repository */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    upload_capture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Packet capture file to persist, decode, and seed with the first message page. */
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["ParseCaptureRequestDto"];
+            };
+        };
+        responses: {
+            /** @description Capture stored successfully with persisted metadata and the first decoded message page */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadCaptureResponseDto"];
+                };
+            };
+            /** @description Missing upload payload or unsupported multipart content */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Authentication is required to persist a capture */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Storage, decode, or database persistence failed */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    list_capture_messages: {
+        parameters: {
+            query?: {
+                /** @description Zero-based offset into the filtered message set. */
+                offset?: number;
+                /** @description Maximum number of messages to return. Values are capped server-side. */
+                limit?: number;
+                /** @description Optional free-text query matched against indexed sector search text. */
+                query?: string;
+                /** @description Optional top-level protocol filter such as TCP, UDP, or IPV4. */
+                protocol?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Persistent capture id to page through decoded messages for. */
+                capture_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paged decoded messages for a persisted capture, including total counts, filters, and nextOffset for incremental loading */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParsedCaptureMessagesPageDto"];
+                };
+            };
+            /** @description Authentication is required to read paged capture messages */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Capture does not exist or is not accessible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Loading filtered sector metadata or decoding the requested page failed */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    parse_saved_capture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Persistent capture id to fully materialize into a single response. */
+                capture_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Complete decoded capture response for smaller persisted captures */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParsedCaptureDto"];
+                };
+            };
+            /** @description Capture is too large to return in one response; use the paged messages endpoint instead */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Authentication is required to read persisted captures */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Capture does not exist or is not accessible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Loading decoded sectors or building the full capture response failed */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    share_capture_with_group: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Persistent capture id to share with a group. */
+                capture_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShareCaptureWithGroupRequestDto"];
+            };
+        };
+        responses: {
+            /** @description Capture shared with the target group at the requested permission level */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureGroupGrantDto"];
+                };
+            };
+            /** @description The request contains an invalid group id or permission payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Authentication is required to share persisted captures */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Caller is not allowed to share this capture or manage the target group */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Grant creation failed while updating capture sharing state */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    evaluate_expression: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvaluateExpressionRequestDto"];
+            };
+        };
+        responses: {
+            /** @description Expression evaluated successfully */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluateExpressionResponseDto"];
+                };
+            };
+            /** @description Invalid expression request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    list_groups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All collaboration groups the authenticated caller belongs to, including membership roster and effective role */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupDto"][];
+                };
+            };
+            /** @description Authentication is required to list groups */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Group listing failed while reading membership data */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    create_group: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateGroupRequestDto"];
+            };
+        };
+        responses: {
+            /** @description Group created successfully with the caller added as the initial owner */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupDto"];
+                };
+            };
+            /** @description The request is missing a valid group name */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Authentication is required to create groups */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Group creation failed while writing to the repository */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    add_group_member: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Persistent group id to add a member to. */
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddGroupMemberRequestDto"];
+            };
+        };
+        responses: {
+            /** @description Member added to the group successfully */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is missing a valid member subject */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Authentication is required to manage group membership */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Caller does not have permission to manage the target group */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Adding the member failed while writing membership state */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
     health: {
         parameters: {
             query?: never;
@@ -106,7 +997,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Server health status */
+            /** @description Process-level health response identifying the running service instance */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -124,14 +1015,13 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Upload a PCAP/PCAPNG capture file */
         requestBody: {
             content: {
                 "multipart/form-data": components["schemas"]["ParseCaptureRequestDto"];
             };
         };
         responses: {
-            /** @description Parsed capture response */
+            /** @description Capture parsed successfully */
             200: {
                 headers: {
                     [name: string]: unknown;

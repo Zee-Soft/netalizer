@@ -3,6 +3,7 @@ language: rust
 kind: service
 dependencies:
   - ./infra/docker-compose/db/service.yml
+  - ./infra/docker-compose/minio/service.yml
 commands:
   build: cargo build -p netalizer_server
 compose:

@@ -1,45 +1,78 @@
+mod auth;
+mod config;
+mod repository;
 mod response;
 mod source;
+mod storage;
 
 use std::{
     collections::BTreeMap,
     collections::HashMap,
-    env,
-    path::{Path, PathBuf},
+    path::Path,
     sync::Arc,
 };
 
 use anyhow::{Context, Result};
+use auth::{AuthService, AuthenticatedToken};
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, Multipart, State},
-    http::StatusCode,
-    response::IntoResponse,
-    routing::{get, post},
+    extract::{DefaultBodyLimit, Multipart, Path as AxumPath, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{Html, IntoResponse},
+    routing::get,
 };
 use binary_parser::{Buffer, ProcessedState};
 use chrono::Utc;
+use config::AppConfig;
 use indexmap::IndexMap;
 use message_parser::MessageParser;
 use protocol_to_hook::{ExpressionValue, gen_expression};
-use response::{
-    ErrorResponseDto, EvaluateExpressionRequestDto, EvaluateExpressionResponseDto,
-    ExpressionFilterMessageDto, HealthResponseDto, ParseCaptureRequestDto, ParsedCaptureDto,
-    ParsedMessageDto, ProtocolSummaryDto, SignalNodeDto, SignalValueDto,
+use repository::{
+    CaptureDecodeSectorWrite, DbCapture, DbCaptureDecodeSector, DbGroupMember,
+    DbGroupMembership, DbUser, Repository,
 };
+use response::{
+    AddGroupMemberRequestDto, CaptureGroupGrantDto, CaptureRecordDto, CreateGroupRequestDto,
+    ErrorResponseDto, EvaluateExpressionRequestDto, EvaluateExpressionResponseDto,
+    ExpressionFilterMessageDto, GroupDto, GroupMemberDto, GroupRoleDto, HealthResponseDto,
+    MessagePageFiltersDto, ParseCaptureRequestDto, ParsedCaptureDto,
+    ParsedCaptureMessagesPageDto, ParsedMessageDto, PermissionLevelDto, ProtocolSummaryDto,
+    ShareCaptureWithGroupRequestDto, SignalNodeDto, SignalValueDto, UploadCaptureResponseDto,
+};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use source::parse_pcap_frames;
+use storage::CaptureStorage;
 use tower_http::cors::CorsLayer;
 use utoipa::OpenApi;
-use utoipa_swagger_ui::SwaggerUi;
+use utoipa_scalar::Scalar;
+use uuid::Uuid;
 
 #[derive(Clone)]
 struct AppState {
     parser: Arc<MessageParser>,
+    repository: Arc<Repository>,
+    storage: Arc<CaptureStorage>,
+    auth: Arc<AuthService>,
+    decode_sector_size: usize,
+    dev_auth_subject: Option<String>,
 }
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(health, parse_capture, evaluate_expression),
+    paths(
+        health,
+        parse_capture,
+        evaluate_expression,
+        upload_capture,
+        list_captures,
+        parse_saved_capture,
+        list_capture_messages,
+        create_group,
+        list_groups,
+        add_group_member,
+        share_capture_with_group
+    ),
     components(schemas(
         HealthResponseDto,
         ErrorResponseDto,
@@ -51,36 +84,121 @@ struct AppState {
         SignalValueDto,
         ExpressionFilterMessageDto,
         EvaluateExpressionRequestDto,
-        EvaluateExpressionResponseDto
+        EvaluateExpressionResponseDto,
+        PermissionLevelDto,
+        GroupRoleDto,
+        CaptureRecordDto,
+        UploadCaptureResponseDto,
+        MessagePageFiltersDto,
+        ParsedCaptureMessagesPageDto,
+        GroupMemberDto,
+        GroupDto,
+        CreateGroupRequestDto,
+        AddGroupMemberRequestDto,
+        ShareCaptureWithGroupRequestDto,
+        CaptureGroupGrantDto
     )),
     tags(
-        (name = "netalizer_server", description = "Capture parsing API backed by the Rust parser stack")
+        (
+            name = "netalizer_server",
+            description = "Endpoints for ingesting packet captures, decoding packets into flattened and hierarchical signal views, evaluating expressions, and managing persisted capture ownership and group sharing."
+        )
     )
 )]
 struct ApiDoc;
+
+#[derive(Debug, Clone)]
+struct CurrentUser {
+    record: DbUser,
+}
+
+struct UploadedFile {
+    file_name: String,
+    content_type: Option<String>,
+    bytes: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CaptureMessagesQuery {
+    offset: Option<usize>,
+    limit: Option<usize>,
+    query: Option<String>,
+    protocol: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct NormalizedCaptureMessagesQuery {
+    offset: usize,
+    limit: usize,
+    query: Option<String>,
+    protocol: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct DecodedCapture {
+    ingested_at: String,
+    messages: Vec<ParsedMessageDto>,
+    protocols: Vec<ProtocolSummaryDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct StoredDecodedSector {
+    messages: Vec<ParsedMessageDto>,
+}
+
+const DEFAULT_MESSAGE_PAGE_SIZE: usize = 100;
+const MAX_MESSAGE_PAGE_SIZE: usize = 500;
+const MAX_FULL_CAPTURE_MESSAGES: usize = 2_000;
+
+type ApiResult<T> = Result<T, (StatusCode, Json<ErrorResponseDto>)>;
 
 #[tokio::main]
 async fn main() -> Result<()> {
     env_logger::init();
 
-    let parser = Arc::new(build_message_parser()?);
-    let state = AppState { parser };
+    let config = AppConfig::from_env()?;
+    let parser = Arc::new(build_message_parser(&config.protocol_root)?);
+    let repository = Arc::new(Repository::connect(&config.database_url).await?);
+    let storage = Arc::new(CaptureStorage::new(&config.s3)?);
+    let auth = Arc::new(AuthService::new(config.keycloak));
+
+    let state = AppState {
+        parser,
+        repository,
+        storage,
+        auth,
+        decode_sector_size: config.decode_sector_size,
+        dev_auth_subject: config.dev_auth_subject,
+    };
 
     let app = Router::new()
         .route("/health", get(health))
-        .route("/parse-capture", post(parse_capture))
-        .route("/evaluate-expression", post(evaluate_expression))
-        .merge(SwaggerUi::new("/docs").url("/openapi.json", ApiDoc::openapi()))
+        .route("/docs", get(scalar_docs))
+        .route("/openapi.json", get(openapi_json))
+        .route("/parse-capture", axum::routing::post(parse_capture))
+        .route("/evaluate-expression", axum::routing::post(evaluate_expression))
+        .route("/captures", get(list_captures).post(upload_capture))
+        .route("/captures/:capture_id/parsed", get(parse_saved_capture))
+        .route("/captures/:capture_id/messages", get(list_capture_messages))
+        .route(
+            "/captures/:capture_id/shares/groups",
+            axum::routing::post(share_capture_with_group),
+        )
+        .route("/groups", get(list_groups).post(create_group))
+        .route(
+            "/groups/:group_id/members",
+            axum::routing::post(add_group_member),
+        )
         .layer(DefaultBodyLimit::max(1024 * 1024 * 1024))
         .layer(CorsLayer::permissive())
         .with_state(state);
 
-    let bind = env::var("NETALIZER_SERVER_BIND").unwrap_or_else(|_| "0.0.0.0:9002".to_string());
-    let listener = tokio::net::TcpListener::bind(&bind)
+    let listener = tokio::net::TcpListener::bind(&config.bind)
         .await
-        .with_context(|| format!("Failed to bind to {bind}"))?;
+        .with_context(|| format!("Failed to bind to {}", config.bind))?;
 
-    log::info!("netalizer_server listening on http://{bind}");
+    log::info!("netalizer_server listening on http://{}", config.bind);
     axum::serve(listener, app).await?;
     Ok(())
 }
@@ -89,8 +207,10 @@ async fn main() -> Result<()> {
     get,
     path = "/health",
     tag = "netalizer_server",
+    summary = "Check service health",
+    description = "Returns a lightweight health payload that confirms the API process is running and identifies the service instance answering the request.",
     responses(
-        (status = 200, description = "Server health status", body = HealthResponseDto)
+        (status = 200, description = "Health probe succeeded. The response body indicates the service is up and includes the stable service name used by local tooling and observability.", body = HealthResponseDto)
     )
 )]
 async fn health() -> Json<serde_json::Value> {
@@ -100,48 +220,38 @@ async fn health() -> Json<serde_json::Value> {
     }))
 }
 
+async fn openapi_json() -> Json<utoipa::openapi::OpenApi> {
+    Json(ApiDoc::openapi())
+}
+
+async fn scalar_docs() -> Html<String> {
+    Html(Scalar::new(ApiDoc::openapi()).to_html())
+}
+
 #[utoipa::path(
     post,
     path = "/parse-capture",
     tag = "netalizer_server",
+    summary = "Parse a capture without persisting it",
+    description = "Accepts a multipart packet capture upload, decodes the entire file in-memory, and returns a fully materialized response. This endpoint is intended for stateless or small-capture workflows rather than long-lived persisted sessions.",
     request_body(
         content = ParseCaptureRequestDto,
         content_type = "multipart/form-data",
-        description = "Upload a PCAP/PCAPNG capture file"
+        description = "Multipart form-data payload containing a required `file` field with the uploaded packet capture bytes."
     ),
     responses(
-        (status = 200, description = "Parsed capture response", body = ParsedCaptureDto),
-        (status = 400, description = "Missing or invalid upload", body = ErrorResponseDto),
-        (status = 500, description = "Parser or server error", body = ErrorResponseDto)
+        (status = 200, description = "The upload was decoded successfully. The response includes all parsed messages, protocol counts, flattened signal maps, and hierarchical signal trees for the entire capture.", body = ParsedCaptureDto),
+        (status = 400, description = "The request could not be parsed as a valid multipart upload or the required `file` field was missing.", body = ErrorResponseDto),
+        (status = 500, description = "Capture parsing failed because the server could not decode the uploaded bytes or encountered an internal processing error.", body = ErrorResponseDto)
     )
 )]
 async fn parse_capture(
     State(state): State<AppState>,
-    mut multipart: Multipart,
-) -> Result<impl IntoResponse, (StatusCode, Json<ErrorResponseDto>)> {
-    let mut file_name: Option<String> = None;
-    let mut file_bytes: Option<Vec<u8>> = None;
-
-    while let Some(field) = multipart.next_field().await.map_err(internal_error)? {
-        if field.name() == Some("file") {
-            file_name = field.file_name().map(|name| name.to_string());
-            file_bytes = Some(field.bytes().await.map_err(internal_error)?.to_vec());
-            break;
-        }
-    }
-
-    let file_name = file_name.unwrap_or_else(|| "capture.pcap".to_string());
-    let file_bytes = file_bytes.ok_or_else(|| {
-        (
-            StatusCode::BAD_REQUEST,
-            Json(ErrorResponseDto {
-                error: "multipart field `file` is required".to_string(),
-            }),
-        )
-    })?;
-
-    let capture =
-        build_capture_response(&state.parser, &file_name, &file_bytes).map_err(internal_error)?;
+    multipart: Multipart,
+) -> ApiResult<impl IntoResponse> {
+    let upload = read_uploaded_file(multipart).await?;
+    let capture = build_capture_response(&state.parser, &upload.file_name, &upload.bytes)
+        .map_err(internal_error)?;
     Ok((StatusCode::OK, Json(capture)))
 }
 
@@ -149,15 +259,17 @@ async fn parse_capture(
     post,
     path = "/evaluate-expression",
     tag = "netalizer_server",
+    summary = "Evaluate an expression against decoded messages",
+    description = "Runs a boolean-like expression against the flattened signal map of each provided message and returns the ids of the messages that matched. The endpoint does not fetch captures from storage; it only evaluates the request payload supplied by the caller.",
     request_body = EvaluateExpressionRequestDto,
     responses(
-        (status = 200, description = "Expression evaluated against provided messages", body = EvaluateExpressionResponseDto),
-        (status = 400, description = "Invalid expression request", body = ErrorResponseDto)
+        (status = 200, description = "Expression evaluation completed successfully. The response contains the number of matching messages together with the ids of the messages whose flattened signals satisfied the expression.", body = EvaluateExpressionResponseDto),
+        (status = 400, description = "The expression request was invalid, for example because the payload structure was malformed or the expression could not be interpreted.", body = ErrorResponseDto)
     )
 )]
 async fn evaluate_expression(
     Json(request): Json<EvaluateExpressionRequestDto>,
-) -> Result<impl IntoResponse, (StatusCode, Json<ErrorResponseDto>)> {
+) -> ApiResult<impl IntoResponse> {
     if request.expression.trim().is_empty() {
         let matching_ids = request
             .messages
@@ -196,10 +308,466 @@ async fn evaluate_expression(
     ))
 }
 
-fn build_message_parser() -> Result<MessageParser> {
+#[utoipa::path(
+    post,
+    path = "/captures",
+    tag = "netalizer_server",
+    summary = "Upload and persist a capture",
+    description = "Stores a packet capture in object storage, creates a persistent metadata record, decodes the capture into cached sectors, and returns the persisted capture record together with the first message page so the client can render immediately.",
+    request_body(
+        content = ParseCaptureRequestDto,
+        content_type = "multipart/form-data",
+        description = "Multipart form-data payload containing the packet capture file to persist, decode, and seed with the first message page. The uploaded file must be provided in the `file` field."
+    ),
+    responses(
+        (status = 201, description = "The capture was persisted successfully. The response includes the durable capture record, ownership metadata, decoded message counts, and the first paged window of parsed messages for immediate client use.", body = UploadCaptureResponseDto),
+        (status = 400, description = "The upload request was invalid, such as a missing `file` part, malformed multipart payload, or otherwise unsupported upload content.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated, so the server could not create a persisted capture owned by a user identity.", body = ErrorResponseDto),
+        (status = 500, description = "Persistence failed while writing the raw capture, decoding messages, caching decoded sectors, or committing metadata to the database.", body = ErrorResponseDto)
+    )
+)]
+async fn upload_capture(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    multipart: Multipart,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let upload = read_uploaded_file(multipart).await?;
+
+    let object_id = Uuid::new_v4();
+    let checksum_sha256 = sha256_hex(&upload.bytes);
+    let s3_key = state
+        .storage
+        .put_capture(
+            &current_user.record.external_subject,
+            object_id,
+            &upload.file_name,
+            &upload.bytes,
+        )
+        .await
+        .map_err(internal_error)?;
+
+    let capture = state
+        .repository
+        .create_capture(
+            current_user.record.id,
+            &upload.file_name,
+            upload.content_type.as_deref(),
+            upload.bytes.len() as i64,
+            state.storage.bucket(),
+            &s3_key,
+            &checksum_sha256,
+        )
+        .await
+        .map_err(internal_error)?;
+
+    let decoded = decode_capture(&state.parser, &upload.file_name, &upload.bytes)
+        .map_err(internal_error)?;
+
+    cache_decoded_capture(&state, capture.id, &decoded)
+        .await
+        .map_err(internal_error)?;
+
+    let capture = state
+        .repository
+        .get_accessible_capture(capture.id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| internal_error("Capture disappeared after decode cache write"))?;
+
+    let first_page_query = NormalizedCaptureMessagesQuery {
+        offset: 0,
+        limit: DEFAULT_MESSAGE_PAGE_SIZE.min(decoded.messages.len()),
+        query: None,
+        protocol: None,
+    };
+    let first_page = build_messages_page_from_messages(
+        &capture,
+        &decoded.protocols,
+        &decoded.messages,
+        &first_page_query,
+        decoded.messages.len(),
+    );
+
+    Ok((
+        StatusCode::CREATED,
+        Json(UploadCaptureResponseDto {
+            capture: map_capture_record(&capture),
+            first_page,
+        }),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/captures",
+    tag = "netalizer_server",
+    summary = "List accessible captures",
+    description = "Returns every persisted capture the authenticated caller can access, including captures they own directly and captures made visible through group grants.",
+    responses(
+        (status = 200, description = "Capture listing succeeded. Each item includes identity, file metadata, message totals, cached decode-sector counts, and the caller's effective permission for that capture.", body = [CaptureRecordDto]),
+        (status = 401, description = "The caller was not authenticated, so the service could not determine which persisted captures should be visible.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed to load the caller's accessible captures from the repository.", body = ErrorResponseDto)
+    )
+)]
+async fn list_captures(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let captures = state
+        .repository
+        .list_accessible_captures(current_user.record.id)
+        .await
+        .map_err(internal_error)?;
+
+    let response = captures.iter().map(map_capture_record).collect::<Vec<_>>();
+    Ok((StatusCode::OK, Json(response)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/captures/{capture_id}/parsed",
+    tag = "netalizer_server",
+    summary = "Return a fully materialized persisted capture",
+    description = "Loads a persisted capture and returns every decoded message in a single response. This route is only suitable for smaller captures; larger captures must be consumed through the paged messages endpoint.",
+    params(
+        ("capture_id" = String, Path, description = "Persistent capture id to fully materialize into a single response.")
+    ),
+    responses(
+        (status = 200, description = "The persisted capture was loaded successfully and returned as a single fully decoded response, including every parsed message and protocol summary.", body = ParsedCaptureDto),
+        (status = 400, description = "The capture exists but is too large for a single-response materialization. Clients should switch to `/captures/{capture_id}/messages` with paging parameters.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated, so the service could not authorize access to the persisted capture.", body = ErrorResponseDto),
+        (status = 404, description = "No persisted capture matching the supplied id was found for the caller, or the caller lacks permission to access it.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while loading decoded sectors from storage or constructing the full parsed capture response.", body = ErrorResponseDto)
+    )
+)]
+async fn parse_saved_capture(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(capture_id): AxumPath<Uuid>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let capture = state
+        .repository
+        .get_accessible_capture(capture_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Capture not found or not accessible"))?;
+
+    if capture.total_message_count as usize > MAX_FULL_CAPTURE_MESSAGES {
+        return Err(bad_request_error(
+            "Capture is too large to return in one response; use /captures/:capture_id/messages with offset and limit",
+        ));
+    }
+
+    let sectors = ensure_capture_decode_sectors(&state, &capture).await?;
+    let mut messages = Vec::new();
+    for sector in sectors {
+        let stored: StoredDecodedSector = state
+            .storage
+            .get_json(&sector.s3_key)
+            .await
+            .map_err(internal_error)?;
+        messages.extend(stored.messages);
+    }
+
+    let protocols = protocol_summaries_from_sector_index(&state, capture.id, &messages, None)
+        .await
+        .map_err(internal_error)?;
+
+    let parsed_capture = ParsedCaptureDto {
+        id: capture.id.to_string(),
+        file_name: capture.file_name.clone(),
+        file_size: capture.file_size as usize,
+        ingested_at: capture.uploaded_at.to_rfc3339(),
+        messages,
+        protocols,
+    };
+
+    Ok((StatusCode::OK, Json(parsed_capture)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/captures/{capture_id}/messages",
+    tag = "netalizer_server",
+    summary = "Page through decoded messages for a persisted capture",
+    description = "Returns a filtered window of decoded messages for a persisted capture. The response includes totals, active filters, protocol summaries, and `nextOffset` so clients can implement incremental loading, jump-to, and server-side search.",
+    params(
+        ("capture_id" = String, Path, description = "Persistent capture id to page through decoded messages for."),
+        ("offset" = Option<usize>, Query, description = "Zero-based offset into the filtered message set."),
+        ("limit" = Option<usize>, Query, description = "Maximum number of messages to return. Values are capped server-side."),
+        ("query" = Option<String>, Query, description = "Optional free-text query matched against indexed sector search text."),
+        ("protocol" = Option<String>, Query, description = "Optional top-level protocol filter such as TCP, UDP, or IPV4.")
+    ),
+    responses(
+        (status = 200, description = "The requested page was loaded successfully. The response includes the current page of messages, total matching counts, protocol histogram data, the applied filters, and the next offset when more results remain.", body = ParsedCaptureMessagesPageDto),
+        (status = 401, description = "The caller was not authenticated, so the service could not authorize paged access to the capture.", body = ErrorResponseDto),
+        (status = 404, description = "No persisted capture matching the supplied id was found for the caller, or the caller lacks permission to access it.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while reading filtered sector metadata, loading cached decoded sectors, or constructing the paged message response.", body = ErrorResponseDto)
+    )
+)]
+async fn list_capture_messages(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(capture_id): AxumPath<Uuid>,
+    Query(query): Query<CaptureMessagesQuery>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let capture = state
+        .repository
+        .get_accessible_capture(capture_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Capture not found or not accessible"))?;
+    let sectors = ensure_capture_decode_sectors(&state, &capture).await?;
+    let normalized = normalize_capture_messages_query(query);
+
+    let protocols = protocol_summaries_from_sector_metadata(&sectors);
+    let filtered_sectors = state
+        .repository
+        .list_capture_decode_sectors_filtered(
+            capture.id,
+            normalized.protocol.as_deref(),
+            normalized.query.as_deref(),
+        )
+        .await
+        .map_err(internal_error)?;
+    let page = load_capture_messages_page(&state, &capture, &filtered_sectors, &protocols, &normalized)
+        .await?;
+
+    Ok((StatusCode::OK, Json(page)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/groups",
+    tag = "netalizer_server",
+    summary = "Create a collaboration group",
+    description = "Creates a new group owned by the authenticated caller. The creator is added as the initial owner and the response returns the fully populated group record, including the starting membership roster.",
+    request_body(
+        content = CreateGroupRequestDto,
+        description = "JSON body describing the group to create, including a required human-readable name and optional slug and description fields."
+    ),
+    responses(
+        (status = 201, description = "The group was created successfully. The response includes the persisted group id, slug, membership role for the caller, and the initial member list containing the owner.", body = GroupDto),
+        (status = 400, description = "The request body was invalid, such as a missing or blank group name after trimming.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated, so the service could not create a group tied to a user identity.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while creating the group or loading its initial membership state from the repository.", body = ErrorResponseDto)
+    )
+)]
+async fn create_group(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<CreateGroupRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let name = request.name.trim();
+    if name.is_empty() {
+        return Err(bad_request_error("Group name is required"));
+    }
+
+    let requested_slug = request.slug.as_deref().unwrap_or(name);
+    let slug = slugify(requested_slug);
+    let group = state
+        .repository
+        .create_group(
+            current_user.record.id,
+            name,
+            &slug,
+            request.description.as_deref(),
+        )
+        .await
+        .map_err(internal_error)?;
+
+    let members = state
+        .repository
+        .list_group_members(group.id)
+        .await
+        .map_err(internal_error)?;
+
+    Ok((StatusCode::CREATED, Json(map_group(group, members)?)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/groups",
+    tag = "netalizer_server",
+    summary = "List groups for the current user",
+    description = "Returns every collaboration group the authenticated caller belongs to, including the caller's membership role and the current group member roster.",
+    responses(
+        (status = 200, description = "Group listing succeeded. Each group includes its persisted metadata, the caller's membership role, and the currently resolved set of group members.", body = [GroupDto]),
+        (status = 401, description = "The caller was not authenticated, so the service could not determine which groups should be visible.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while loading group memberships or member rosters from the repository.", body = ErrorResponseDto)
+    )
+)]
+async fn list_groups(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let groups = state
+        .repository
+        .list_groups_for_user(current_user.record.id)
+        .await
+        .map_err(internal_error)?;
+
+    let mut response = Vec::with_capacity(groups.len());
+    for group in groups {
+        let members = state
+            .repository
+            .list_group_members(group.id)
+            .await
+            .map_err(internal_error)?;
+        response.push(map_group(group, members)?);
+    }
+
+    Ok((StatusCode::OK, Json(response)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/groups/{group_id}/members",
+    tag = "netalizer_server",
+    summary = "Add a member to a group",
+    description = "Adds or updates a user membership for the target group. The caller must be allowed to manage the group, and the request may include optional identity fields used to seed or refresh the known user profile.",
+    params(
+        ("group_id" = String, Path, description = "Persistent group id to add a member to.")
+    ),
+    request_body(
+        content = AddGroupMemberRequestDto,
+        description = "JSON body describing the user to add to the group, including the required subject and the role that should be granted within the group."
+    ),
+    responses(
+        (status = 204, description = "The membership mutation succeeded. No response body is returned when the member was added or updated successfully."),
+        (status = 400, description = "The request body was invalid, such as a missing or blank member subject.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated, so the service could not authorize a group membership change.", body = ErrorResponseDto),
+        (status = 403, description = "The caller does not have sufficient permissions to manage the specified group.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while ensuring the target user exists or while writing the membership update to the repository.", body = ErrorResponseDto)
+    )
+)]
+async fn add_group_member(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(group_id): AxumPath<Uuid>,
+    Json(request): Json<AddGroupMemberRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_group(group_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error("You do not have permission to manage this group"));
+    }
+
+    let subject = request.subject.trim();
+    if subject.is_empty() {
+        return Err(bad_request_error("Member subject is required"));
+    }
+
+    let target_user = state
+        .repository
+        .ensure_user(&AuthenticatedToken {
+            subject: subject.to_string(),
+            email: request.email.clone(),
+            preferred_username: request.preferred_username.clone(),
+            display_name: request.display_name.clone(),
+        })
+        .await
+        .map_err(internal_error)?;
+
+    state
+        .repository
+        .add_group_member(group_id, target_user.id, request.role.as_db_value())
+        .await
+        .map_err(internal_error)?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/captures/{capture_id}/shares/groups",
+    tag = "netalizer_server",
+    summary = "Share a capture with a group",
+    description = "Creates or updates a group grant for a persisted capture. The caller must own the capture and also be able to manage the target group in order to assign a permission level.",
+    params(
+        ("capture_id" = String, Path, description = "Persistent capture id to share with a group.")
+    ),
+    request_body(
+        content = ShareCaptureWithGroupRequestDto,
+        description = "JSON body naming the target group and the permission level that group should receive for the persisted capture."
+    ),
+    responses(
+        (status = 201, description = "The share grant was created successfully. The response includes the capture id, target group id and name, granted permission level, and the timestamp of the resulting grant record.", body = CaptureGroupGrantDto),
+        (status = 400, description = "The request body was invalid, such as a malformed group id or unsupported permission payload.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated, so the service could not authorize capture sharing.", body = ErrorResponseDto),
+        (status = 403, description = "The caller either does not own the capture or lacks permission to manage the target group.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while creating or updating the persisted capture-to-group grant in the repository.", body = ErrorResponseDto)
+    )
+)]
+async fn share_capture_with_group(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(capture_id): AxumPath<Uuid>,
+    Json(request): Json<ShareCaptureWithGroupRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let group_id = Uuid::parse_str(&request.group_id)
+        .map_err(|_| bad_request_error("groupId must be a valid UUID"))?;
+
+    if !state
+        .repository
+        .user_owns_capture(capture_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error("Only the capture owner can share this capture"));
+    }
+
+    if !state
+        .repository
+        .user_can_manage_group(group_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You must be a group owner or admin to share captures to this group",
+        ));
+    }
+
+    let grant = state
+        .repository
+        .share_capture_with_group(
+            capture_id,
+            group_id,
+            current_user.record.id,
+            request.permission.as_db_value(),
+        )
+        .await
+        .map_err(internal_error)?;
+
+    let permission = PermissionLevelDto::from_db_value(&grant.permission)
+        .ok_or_else(|| internal_error("Unexpected permission value in database"))?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(CaptureGroupGrantDto {
+            capture_id: grant.capture_id.to_string(),
+            group_id: grant.group_id.to_string(),
+            group_name: grant.group_name,
+            permission,
+            granted_at: grant.granted_at.to_rfc3339(),
+        }),
+    ))
+}
+
+fn build_message_parser(protocol_root: &Path) -> Result<MessageParser> {
     let mut parser = MessageParser::new().context("Failed to initialize MessageParser")?;
-    let protocol_root = protocol_root();
-    load_protocol_dir(&protocol_root, &mut parser)?;
+    load_protocol_dir(protocol_root, &mut parser)?;
     Ok(parser)
 }
 
@@ -228,17 +796,6 @@ fn signal_value_to_number(value: &SignalValueDto) -> Option<f64> {
     }
 }
 
-fn protocol_root() -> PathBuf {
-    if let Ok(root) = env::var("NETALIZER_PROTOCOL_ROOT") {
-        return PathBuf::from(root);
-    }
-
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join("data")
-        .join("andf-files")
-}
-
 fn load_protocol_dir(dir: &Path, parser: &mut MessageParser) -> Result<()> {
     for entry in std::fs::read_dir(dir)
         .with_context(|| format!("Failed to read protocol dir {}", dir.display()))?
@@ -264,11 +821,20 @@ fn load_protocol_dir(dir: &Path, parser: &mut MessageParser) -> Result<()> {
     Ok(())
 }
 
-fn build_capture_response(
-    parser: &MessageParser,
-    file_name: &str,
-    file_bytes: &[u8],
-) -> Result<ParsedCaptureDto> {
+fn build_capture_response(parser: &MessageParser, file_name: &str, file_bytes: &[u8]) -> Result<ParsedCaptureDto> {
+    let decoded = decode_capture(parser, file_name, file_bytes)?;
+
+    Ok(ParsedCaptureDto {
+        id: format!("{}-{}", file_name, file_bytes.len()),
+        file_name: file_name.to_string(),
+        file_size: file_bytes.len(),
+        ingested_at: decoded.ingested_at,
+        messages: decoded.messages,
+        protocols: decoded.protocols,
+    })
+}
+
+fn decode_capture(parser: &MessageParser, _file_name: &str, file_bytes: &[u8]) -> Result<DecodedCapture> {
     let captured_frames = parse_pcap_frames(file_bytes)?;
     let messages = captured_frames
         .into_iter()
@@ -296,10 +862,7 @@ fn build_capture_response(
         .map(|(name, count)| ProtocolSummaryDto { name, count })
         .collect::<Vec<_>>();
 
-    Ok(ParsedCaptureDto {
-        id: format!("{}-{}", file_name, file_bytes.len()),
-        file_name: file_name.to_string(),
-        file_size: file_bytes.len(),
+    Ok(DecodedCapture {
         ingested_at: Utc::now().to_rfc3339(),
         messages,
         protocols,
@@ -463,6 +1026,467 @@ fn resolve_signal_format(formats: &BTreeMap<String, String>, path: &str) -> Opti
         .iter()
         .find(|(candidate, _)| candidate.starts_with(&prefix))
         .map(|(_, format)| format.clone())
+}
+
+async fn require_authenticated_user(headers: &HeaderMap, state: &AppState) -> ApiResult<CurrentUser> {
+    let principal = if let Some(bearer) = bearer_token(headers) {
+        state
+            .auth
+            .authenticate_bearer(&bearer)
+            .await
+            .map_err(unauthorized_error)?
+    } else if let Some(subject) = &state.dev_auth_subject {
+        AuthenticatedToken {
+            subject: subject.clone(),
+            email: None,
+            preferred_username: Some(subject.clone()),
+            display_name: Some(subject.clone()),
+        }
+    } else {
+        return Err(unauthorized_error("Missing Authorization header"));
+    };
+    let record = state
+        .repository
+        .ensure_user(&principal)
+        .await
+        .map_err(internal_error)?;
+    Ok(CurrentUser { record })
+}
+
+fn bearer_token(headers: &HeaderMap) -> Option<String> {
+    let value = headers.get(axum::http::header::AUTHORIZATION)?;
+    let value = value
+        .to_str()
+        .ok()?;
+    let token = value
+        .strip_prefix("Bearer ")?;
+    if token.trim().is_empty() {
+        return None;
+    }
+    Some(token.to_string())
+}
+
+async fn read_uploaded_file(mut multipart: Multipart) -> ApiResult<UploadedFile> {
+    while let Some(field) = multipart.next_field().await.map_err(internal_error)? {
+        if field.name() != Some("file") {
+            continue;
+        }
+
+        let file_name = field
+            .file_name()
+            .map(|name| name.to_string())
+            .unwrap_or_else(|| "capture.pcap".to_string());
+        let content_type = field.content_type().map(|value| value.to_string());
+        let bytes = field.bytes().await.map_err(internal_error)?.to_vec();
+
+        return Ok(UploadedFile {
+            file_name,
+            content_type,
+            bytes,
+        });
+    }
+
+    Err(bad_request_error("multipart field `file` is required"))
+}
+
+fn map_capture_record(capture: &DbCapture) -> CaptureRecordDto {
+    CaptureRecordDto {
+        id: capture.id.to_string(),
+        owner_subject: capture.owner_subject.clone(),
+        owner_display_name: capture.owner_display_name.clone(),
+        file_name: capture.file_name.clone(),
+        content_type: capture.content_type.clone(),
+        file_size: capture.file_size,
+        checksum_sha256: capture.checksum_sha256.clone(),
+        uploaded_at: capture.uploaded_at.to_rfc3339(),
+        total_message_count: capture.total_message_count,
+        decoded_sector_count: capture.decoded_sector_count,
+        effective_permission: capture.effective_permission.clone(),
+    }
+}
+
+fn normalize_capture_messages_query(query: CaptureMessagesQuery) -> NormalizedCaptureMessagesQuery {
+    NormalizedCaptureMessagesQuery {
+        offset: query.offset.unwrap_or(0),
+        limit: query
+            .limit
+            .unwrap_or(DEFAULT_MESSAGE_PAGE_SIZE)
+            .clamp(1, MAX_MESSAGE_PAGE_SIZE),
+        query: query.query.map(|value| value.trim().to_string()).filter(|value| !value.is_empty()),
+        protocol: query
+            .protocol
+            .map(|value| value.trim().to_ascii_uppercase())
+            .filter(|value| !value.is_empty()),
+    }
+}
+
+async fn ensure_capture_decode_sectors(
+    state: &AppState,
+    capture: &DbCapture,
+) -> ApiResult<Vec<DbCaptureDecodeSector>> {
+    let sectors = state
+        .repository
+        .list_capture_decode_sectors(capture.id)
+        .await
+        .map_err(internal_error)?;
+    if !sectors.is_empty() || capture.total_message_count == 0 {
+        return Ok(sectors);
+    }
+
+    let bytes = state
+        .storage
+        .get_capture(&capture.s3_key)
+        .await
+        .map_err(internal_error)?;
+    let decoded = decode_capture(&state.parser, &capture.file_name, bytes.as_ref()).map_err(internal_error)?;
+    cache_decoded_capture(state, capture.id, &decoded)
+        .await
+        .map_err(internal_error)?;
+
+    state
+        .repository
+        .list_capture_decode_sectors(capture.id)
+        .await
+        .map_err(internal_error)
+}
+
+async fn cache_decoded_capture(
+    state: &AppState,
+    capture_id: Uuid,
+    decoded: &DecodedCapture,
+) -> Result<()> {
+    let mut writes = Vec::new();
+
+    for (sector_index, chunk) in decoded.messages.chunks(state.decode_sector_size).enumerate() {
+        let payload = StoredDecodedSector {
+            messages: chunk.to_vec(),
+        };
+        let protocol_counts = protocol_counts_from_messages(chunk);
+        let s3_key = state
+            .storage
+            .put_decoded_sector(capture_id, sector_index, &payload)
+            .await?;
+
+        writes.push(CaptureDecodeSectorWrite {
+            sector_index: sector_index as i32,
+            message_start_index: chunk.first().map(|message| message.index as i64).unwrap_or(0),
+            message_count: chunk.len() as i32,
+            s3_key,
+            protocol_names: protocol_counts.keys().cloned().collect(),
+            protocol_counts_json: serde_json::to_string(&protocol_counts)?,
+            search_text: build_sector_search_text(chunk),
+        });
+    }
+
+    state
+        .repository
+        .replace_capture_decode_sectors(capture_id, decoded.messages.len() as i64, &writes)
+        .await?;
+
+    Ok(())
+}
+
+async fn load_capture_messages_page(
+    state: &AppState,
+    capture: &DbCapture,
+    sectors: &[DbCaptureDecodeSector],
+    protocols: &[ProtocolSummaryDto],
+    query: &NormalizedCaptureMessagesQuery,
+) -> ApiResult<ParsedCaptureMessagesPageDto> {
+    if query.query.is_none() && query.protocol.is_none() {
+        let end = query.offset.saturating_add(query.limit);
+        let mut messages = Vec::new();
+
+        for sector in sectors {
+            let sector_start = sector.message_start_index as usize;
+            let sector_end = sector_start.saturating_add(sector.message_count as usize);
+            if sector_end <= query.offset || sector_start >= end {
+                continue;
+            }
+
+            let stored: StoredDecodedSector = state
+                .storage
+                .get_json(&sector.s3_key)
+                .await
+                .map_err(internal_error)?;
+            for message in stored.messages {
+                if message.index < query.offset {
+                    continue;
+                }
+                if message.index >= end {
+                    break;
+                }
+                messages.push(message);
+            }
+        }
+
+        return Ok(build_messages_page_from_messages(
+            capture,
+            protocols,
+            &messages,
+            query,
+            capture.total_message_count as usize,
+        ));
+    }
+
+    let mut total_matching_messages = 0usize;
+    let mut page_messages = Vec::new();
+
+    for sector in sectors {
+        let stored: StoredDecodedSector = state
+            .storage
+            .get_json(&sector.s3_key)
+            .await
+            .map_err(internal_error)?;
+
+        for message in stored.messages {
+            if !message_matches_filters(&message, query) {
+                continue;
+            }
+
+            if total_matching_messages >= query.offset && page_messages.len() < query.limit {
+                page_messages.push(message.clone());
+            }
+
+            total_matching_messages += 1;
+        }
+    }
+
+    Ok(build_messages_page_from_messages(
+        capture,
+        protocols,
+        &page_messages,
+        query,
+        total_matching_messages,
+    ))
+}
+
+fn build_messages_page_from_messages(
+    capture: &DbCapture,
+    protocols: &[ProtocolSummaryDto],
+    messages: &[ParsedMessageDto],
+    query: &NormalizedCaptureMessagesQuery,
+    total_matching_messages: usize,
+) -> ParsedCaptureMessagesPageDto {
+    let next_offset = query
+        .offset
+        .checked_add(messages.len())
+        .filter(|next| *next < total_matching_messages);
+
+    ParsedCaptureMessagesPageDto {
+        capture_id: capture.id.to_string(),
+        file_name: capture.file_name.clone(),
+        file_size: capture.file_size,
+        ingested_at: capture.uploaded_at.to_rfc3339(),
+        total_messages: capture.total_message_count as usize,
+        total_matching_messages,
+        total_sectors: capture.decoded_sector_count as usize,
+        offset: query.offset,
+        limit: query.limit,
+        next_offset,
+        filters: MessagePageFiltersDto {
+            query: query.query.clone(),
+            protocol: query.protocol.clone(),
+        },
+        protocols: protocols.to_vec(),
+        messages: messages.to_vec(),
+    }
+}
+
+fn protocol_counts_from_messages(messages: &[ParsedMessageDto]) -> BTreeMap<String, usize> {
+    let mut protocol_counts = BTreeMap::<String, usize>::new();
+    for message in messages {
+        *protocol_counts.entry(message.protocol.clone()).or_insert(0) += 1;
+    }
+    protocol_counts
+}
+
+fn protocol_summaries_from_sector_metadata(sectors: &[DbCaptureDecodeSector]) -> Vec<ProtocolSummaryDto> {
+    let mut total = BTreeMap::<String, usize>::new();
+    for sector in sectors {
+        let counts: BTreeMap<String, usize> =
+            serde_json::from_str(&sector.protocol_counts_json).unwrap_or_default();
+        for (protocol, count) in counts {
+            *total.entry(protocol).or_insert(0) += count;
+        }
+    }
+
+    total
+        .into_iter()
+        .map(|(name, count)| ProtocolSummaryDto { name, count })
+        .collect()
+}
+
+async fn protocol_summaries_from_sector_index(
+    state: &AppState,
+    capture_id: Uuid,
+    fallback_messages: &[ParsedMessageDto],
+    sectors: Option<&[DbCaptureDecodeSector]>,
+) -> Result<Vec<ProtocolSummaryDto>> {
+    let sector_slice;
+    let sector_list = if let Some(existing) = sectors {
+        existing
+    } else {
+        sector_slice = state.repository.list_capture_decode_sectors(capture_id).await?;
+        &sector_slice
+    };
+
+    if sector_list.is_empty() {
+        return Ok(protocol_counts_from_messages(fallback_messages)
+            .into_iter()
+            .map(|(name, count)| ProtocolSummaryDto { name, count })
+            .collect());
+    }
+
+    Ok(protocol_summaries_from_sector_metadata(sector_list))
+}
+
+fn build_sector_search_text(messages: &[ParsedMessageDto]) -> String {
+    let mut tokens = Vec::new();
+
+    for message in messages {
+        tokens.push(message.id.to_ascii_lowercase());
+        tokens.push(message.protocol.to_ascii_lowercase());
+        tokens.push(message.summary.to_ascii_lowercase());
+        for (key, value) in &message.flattened_signals {
+            tokens.push(key.to_ascii_lowercase());
+            match value {
+                SignalValueDto::Number(number) => tokens.push(number.to_string()),
+                SignalValueDto::Text(text) => tokens.push(text.to_ascii_lowercase()),
+                SignalValueDto::Bool(flag) => tokens.push(flag.to_string()),
+            }
+        }
+    }
+
+    tokens.join(" ")
+}
+
+fn message_matches_filters(message: &ParsedMessageDto, query: &NormalizedCaptureMessagesQuery) -> bool {
+    if let Some(protocol) = &query.protocol
+        && &message.protocol != protocol
+    {
+        return false;
+    }
+
+    if let Some(text_query) = &query.query {
+        let lower = text_query.to_ascii_lowercase();
+        if message.id.to_ascii_lowercase().contains(&lower)
+            || message.protocol.to_ascii_lowercase().contains(&lower)
+            || message.summary.to_ascii_lowercase().contains(&lower)
+            || message.raw_hex.to_ascii_lowercase().contains(&lower)
+            || message
+                .flattened_signals
+                .iter()
+                .any(|(key, value)| key.to_ascii_lowercase().contains(&lower) || signal_value_matches(value, &lower))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    true
+}
+
+fn signal_value_matches(value: &SignalValueDto, query: &str) -> bool {
+    match value {
+        SignalValueDto::Number(number) => number.to_string().contains(query),
+        SignalValueDto::Text(text) => text.to_ascii_lowercase().contains(query),
+        SignalValueDto::Bool(flag) => flag.to_string().contains(query),
+    }
+}
+
+fn map_group(group: DbGroupMembership, members: Vec<DbGroupMember>) -> ApiResult<GroupDto> {
+    let membership_role = GroupRoleDto::from_db_value(&group.membership_role)
+        .ok_or_else(|| internal_error("Unexpected group role in database"))?;
+
+    let members = members
+        .into_iter()
+        .map(|member| {
+            let role = GroupRoleDto::from_db_value(&member.role)
+                .ok_or_else(|| internal_error("Unexpected group member role in database"))?;
+            Ok(GroupMemberDto {
+                subject: member.subject,
+                email: member.email,
+                preferred_username: member.preferred_username,
+                display_name: member.display_name,
+                role,
+            })
+        })
+        .collect::<ApiResult<Vec<_>>>()?;
+
+    Ok(GroupDto {
+        id: group.id.to_string(),
+        name: group.name,
+        slug: group.slug,
+        description: group.description,
+        membership_role,
+        members,
+        created_at: group.created_at.to_rfc3339(),
+    })
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn slugify(value: &str) -> String {
+    let mut slug = value
+        .chars()
+        .map(|char| match char {
+            'a'..='z' | '0'..='9' => char,
+            'A'..='Z' => char.to_ascii_lowercase(),
+            _ => '-',
+        })
+        .collect::<String>();
+
+    while slug.contains("--") {
+        slug = slug.replace("--", "-");
+    }
+
+    let slug = slug.trim_matches('-').to_string();
+    if slug.is_empty() {
+        format!("group-{}", Uuid::new_v4().simple())
+    } else {
+        slug
+    }
+}
+
+fn bad_request_error(message: impl Into<String>) -> (StatusCode, Json<ErrorResponseDto>) {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(ErrorResponseDto {
+            error: message.into(),
+        }),
+    )
+}
+
+fn unauthorized_error(message: impl std::fmt::Display) -> (StatusCode, Json<ErrorResponseDto>) {
+    (
+        StatusCode::UNAUTHORIZED,
+        Json(ErrorResponseDto {
+            error: message.to_string(),
+        }),
+    )
+}
+
+fn forbidden_error(message: impl Into<String>) -> (StatusCode, Json<ErrorResponseDto>) {
+    (
+        StatusCode::FORBIDDEN,
+        Json(ErrorResponseDto {
+            error: message.into(),
+        }),
+    )
+}
+
+fn not_found_error(message: impl Into<String>) -> (StatusCode, Json<ErrorResponseDto>) {
+    (
+        StatusCode::NOT_FOUND,
+        Json(ErrorResponseDto {
+            error: message.into(),
+        }),
+    )
 }
 
 fn internal_error(error: impl std::fmt::Display) -> (StatusCode, Json<ErrorResponseDto>) {

@@ -12,7 +12,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   clearCaptureSession,
   evaluateCaptureExpression,
+  fetchCaptureMessages,
   loadCaptureSession,
+  saveCaptureSession,
 } from "@/lib/parser-client";
 import {
   createExpressionModel,
@@ -20,7 +22,12 @@ import {
   type ExpressionModel,
 } from "@/lib/expression-builder";
 import { formatSignalValue, getSignalFormat } from "@/lib/signal-format";
-import type { ParsedCapture, ParsedMessage } from "@/types/analysis";
+import type {
+  CaptureSession,
+  ParsedCapture,
+  ParsedCaptureMessagesPage,
+  ParsedMessage,
+} from "@/types/analysis";
 
 function formatHexDump(hex: string): string {
   const bytes = hex.split(/\s+/).filter(Boolean);
@@ -44,8 +51,14 @@ function formatHexDump(hex: string): string {
 
 export default function AnalysisPage() {
   const navigate = useNavigate();
-  const [capture, setCapture] = useState<ParsedCapture | null>(() =>
+  const [session, setSession] = useState<CaptureSession | null>(() =>
     loadCaptureSession(),
+  );
+  const [page, setPage] = useState<ParsedCaptureMessagesPage | null>(
+    () => loadCaptureSession()?.page ?? null,
+  );
+  const [messages, setMessages] = useState<ParsedMessage[]>(
+    () => loadCaptureSession()?.page.messages ?? [],
   );
   const [selectedMessageId, setSelectedMessageId] = useState<string | null>(
     null,
@@ -53,6 +66,9 @@ export default function AnalysisPage() {
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [activeTab, setActiveTab] = useState("messages");
   const [signalColumns, setSignalColumns] = useState<string[]>([]);
+  const [pagingError, setPagingError] = useState<string | null>(null);
+  const [pagingPending, setPagingPending] = useState(false);
+  const [jumpOffsetText, setJumpOffsetText] = useState("0");
   const [expressionMatchingIds, setExpressionMatchingIds] =
     useState<Set<string> | null>(null);
   const [expressionMatchedCount, setExpressionMatchedCount] = useState<
@@ -66,11 +82,68 @@ export default function AnalysisPage() {
     [filters.expression],
   );
 
+  const capture = useMemo<ParsedCapture | null>(() => {
+    if (!session || !page) return null;
+    return {
+      id: session.capture.id,
+      fileName: session.capture.fileName,
+      fileSize: session.capture.fileSize,
+      ingestedAt: page.ingestedAt,
+      messages,
+      protocols: page.protocols,
+    };
+  }, [messages, page, session]);
+
+  useEffect(() => {
+    setExpressionMatchingIds(null);
+    setExpressionMatchedCount(null);
+  }, [messages]);
+
+  useEffect(() => {
+    if (!session || session.mockCapture) {
+      return;
+    }
+
+    let cancelled = false;
+    setPagingPending(true);
+    setPagingError(null);
+
+    void fetchCaptureMessages(session.capture.id, {
+      offset: 0,
+      limit: 100,
+      query: filters.quickFilter || undefined,
+      protocol: filters.protocol ?? undefined,
+    })
+      .then((nextPage) => {
+        if (cancelled) return;
+        setPage(nextPage);
+        setMessages(nextPage.messages);
+        setSelectedMessageId(nextPage.messages[0]?.id ?? null);
+        setJumpOffsetText(String(nextPage.offset));
+        const nextSession = { ...session, page: nextPage };
+        setSession(nextSession);
+        saveCaptureSession(nextSession);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setPagingError(
+          error instanceof Error ? error.message : "Failed to load messages",
+        );
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setPagingPending(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [filters.protocol, filters.quickFilter, session?.capture.id, session?.mockCapture]);
+
   const candidateMessages = useMemo(() => {
     if (!capture) return [];
     return capture.messages.filter((m) => {
-      if (filters.protocol !== null && m.protocol !== filters.protocol)
-        return false;
       if (filters.sources.size > 0) {
         const sourceKey =
           m.flattenedSignals["ipv4.src"] == null ? "eth.source" : "ipv4.src";
@@ -186,6 +259,60 @@ export default function AnalysisPage() {
     );
   }
 
+  function loadMoreMessages() {
+    if (!session || !page?.nextOffset || pagingPending) {
+      return;
+    }
+
+    setPagingPending(true);
+    setPagingError(null);
+    void fetchCaptureMessages(session.capture.id, {
+      offset: page.nextOffset,
+      limit: page.limit,
+      query: filters.quickFilter || undefined,
+      protocol: filters.protocol ?? undefined,
+    })
+      .then((nextPage) => {
+        setPage(nextPage);
+        setMessages((current) => [...current, ...nextPage.messages]);
+      })
+      .catch((error: unknown) => {
+        setPagingError(
+          error instanceof Error ? error.message : "Failed to load more messages",
+        );
+      })
+      .finally(() => setPagingPending(false));
+  }
+
+  function jumpToOffset() {
+    if (!session) return;
+    const parsed = Number.parseInt(jumpOffsetText, 10);
+    if (Number.isNaN(parsed) || parsed < 0) {
+      setPagingError("Jump offset must be a non-negative integer");
+      return;
+    }
+
+    setPagingPending(true);
+    setPagingError(null);
+    void fetchCaptureMessages(session.capture.id, {
+      offset: parsed,
+      limit: page?.limit ?? 100,
+      query: filters.quickFilter || undefined,
+      protocol: filters.protocol ?? undefined,
+    })
+      .then((nextPage) => {
+        setPage(nextPage);
+        setMessages(nextPage.messages);
+        setSelectedMessageId(nextPage.messages[0]?.id ?? null);
+      })
+      .catch((error: unknown) => {
+        setPagingError(
+          error instanceof Error ? error.message : "Failed to jump to offset",
+        );
+      })
+      .finally(() => setPagingPending(false));
+  }
+
   if (!capture) return <Navigate to="/upload" replace />;
 
   return (
@@ -203,26 +330,39 @@ export default function AnalysisPage() {
           </span>
           <span className="text-border">·</span>
           <span className="text-[11px] tabular-nums text-muted-foreground">
-            {capture.messages.length} msgs
+            {page?.totalMatchingMessages ?? session?.capture.totalMessageCount ?? capture.messages.length} msgs
           </span>
           <span className="text-border">·</span>
           <span className="text-[11px] tabular-nums text-muted-foreground">
             {(capture.fileSize / 1024).toFixed(1)} KB
           </span>
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
-          onClick={() => {
-            clearCaptureSession();
-            setCapture(null);
-            navigate("/upload");
-          }}
-        >
-          <FileUp className="h-3 w-3" />
-          New
-        </Button>
+        <div className="flex items-center gap-2">
+          <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
+            Jump
+            <input
+              value={jumpOffsetText}
+              onChange={(event) => setJumpOffsetText(event.target.value)}
+              className="h-6 w-20 rounded border border-border bg-background px-2 text-[11px] text-foreground outline-none focus:border-primary/40"
+            />
+          </label>
+          <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" onClick={jumpToOffset}>
+            Go
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+            onClick={() => {
+              clearCaptureSession();
+              setSession(null);
+              navigate("/upload");
+            }}
+          >
+            <FileUp className="h-3 w-3" />
+            New
+          </Button>
+        </div>
       </header>
 
       {/* ─── Body: filters | content ─── */}
@@ -233,6 +373,7 @@ export default function AnalysisPage() {
           filters={filters}
           onFiltersChange={setFilters}
           filteredCount={filteredMessages.length}
+          totalCount={page?.totalMatchingMessages ?? session?.capture.totalMessageCount}
         />
 
         {/* Content: tabs with message layout / signal view */}
@@ -348,7 +489,18 @@ export default function AnalysisPage() {
                         onSelectMessage={(m) => setSelectedMessageId(m.id)}
                         quickFilter={filters.quickFilter}
                         signalColumns={signalColumns}
+                        hasMore={Boolean(page?.nextOffset)}
+                        loadingMore={pagingPending}
+                        onReachEnd={loadMoreMessages}
                       />
+                    </div>
+                    <div className="flex h-7 shrink-0 items-center justify-between border-t border-border bg-card/20 px-2 text-[10px] text-muted-foreground">
+                      <span>
+                        Loaded {messages.length} / {page?.totalMatchingMessages ?? messages.length}
+                      </span>
+                      <span>
+                        {pagingPending ? "Loading…" : page?.nextOffset != null ? `Next ${page.nextOffset}` : "End"}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -496,6 +648,11 @@ export default function AnalysisPage() {
         }
         expressionError={expressionError}
       />
+      {pagingError ? (
+        <div className="absolute bottom-3 right-3 rounded border border-destructive/30 bg-destructive/10 px-3 py-2 text-[11px] text-destructive">
+          {pagingError}
+        </div>
+      ) : null}
     </main>
   );
 }

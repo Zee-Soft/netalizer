@@ -1,0 +1,595 @@
+use anyhow::{Context, Result};
+use chrono::{DateTime, Utc};
+use sqlx::{FromRow, PgPool, postgres::PgPoolOptions};
+use uuid::Uuid;
+
+use crate::auth::AuthenticatedToken;
+
+#[derive(Clone)]
+pub struct Repository {
+    pool: PgPool,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct DbUser {
+    pub id: Uuid,
+    pub external_subject: String,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct DbCapture {
+    pub id: Uuid,
+    pub owner_subject: String,
+    pub owner_display_name: Option<String>,
+    pub file_name: String,
+    pub content_type: Option<String>,
+    pub file_size: i64,
+    pub checksum_sha256: String,
+    pub s3_key: String,
+    pub uploaded_at: DateTime<Utc>,
+    pub total_message_count: i64,
+    pub decoded_sector_count: i32,
+    pub effective_permission: String,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct DbCaptureDecodeSector {
+    pub message_start_index: i64,
+    pub message_count: i32,
+    pub s3_key: String,
+    pub protocol_counts_json: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct CaptureDecodeSectorWrite {
+    pub sector_index: i32,
+    pub message_start_index: i64,
+    pub message_count: i32,
+    pub s3_key: String,
+    pub protocol_names: Vec<String>,
+    pub protocol_counts_json: String,
+    pub search_text: String,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct DbGroupMembership {
+    pub id: Uuid,
+    pub name: String,
+    pub slug: String,
+    pub description: Option<String>,
+    pub membership_role: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct DbGroupMember {
+    pub subject: String,
+    pub email: Option<String>,
+    pub preferred_username: Option<String>,
+    pub display_name: Option<String>,
+    pub role: String,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct DbCaptureGroupGrant {
+    pub capture_id: Uuid,
+    pub group_id: Uuid,
+    pub group_name: String,
+    pub permission: String,
+    pub granted_at: DateTime<Utc>,
+}
+
+impl Repository {
+    pub async fn connect(database_url: &str) -> Result<Self> {
+        let pool = PgPoolOptions::new()
+            .max_connections(10)
+            .connect(database_url)
+            .await
+            .with_context(|| format!("Failed to connect to Postgres {database_url}"))?;
+
+        Ok(Self { pool })
+    }
+
+    pub async fn ensure_user(&self, principal: &AuthenticatedToken) -> Result<DbUser> {
+        let user = sqlx::query_as::<_, DbUser>(
+            r#"
+            INSERT INTO app_user (external_subject, email, preferred_username, display_name)
+            VALUES ($1, $2, $3, $4)
+            ON CONFLICT (external_subject)
+            DO UPDATE SET
+                email = COALESCE(EXCLUDED.email, app_user.email),
+                preferred_username = COALESCE(EXCLUDED.preferred_username, app_user.preferred_username),
+                display_name = COALESCE(EXCLUDED.display_name, app_user.display_name),
+                updated_at = now()
+            RETURNING id, external_subject
+            "#,
+        )
+        .bind(&principal.subject)
+        .bind(&principal.email)
+        .bind(&principal.preferred_username)
+        .bind(&principal.display_name)
+        .fetch_one(&self.pool)
+        .await?;
+
+        Ok(user)
+    }
+
+    pub async fn create_group(
+        &self,
+        owner_user_id: Uuid,
+        name: &str,
+        slug: &str,
+        description: Option<&str>,
+    ) -> Result<DbGroupMembership> {
+        let mut tx = self.pool.begin().await?;
+
+        let group_id = sqlx::query_scalar::<_, Uuid>(
+            r#"
+            INSERT INTO capture_group (name, slug, description, owner_user_id)
+            VALUES ($1, $2, $3, $4)
+            RETURNING id
+            "#,
+        )
+        .bind(name)
+        .bind(slug)
+        .bind(description)
+        .bind(owner_user_id)
+        .fetch_one(&mut *tx)
+        .await?;
+
+        sqlx::query(
+            r#"
+            INSERT INTO capture_group_member (group_id, user_id, role)
+            VALUES ($1, $2, 'owner')
+            ON CONFLICT (group_id, user_id) DO UPDATE SET role = EXCLUDED.role
+            "#,
+        )
+        .bind(group_id)
+        .bind(owner_user_id)
+        .execute(&mut *tx)
+        .await?;
+
+        tx.commit().await?;
+
+        self.group_membership(group_id, owner_user_id)
+            .await?
+            .context("Created group membership was not found")
+    }
+
+    pub async fn list_groups_for_user(&self, user_id: Uuid) -> Result<Vec<DbGroupMembership>> {
+        let groups = sqlx::query_as::<_, DbGroupMembership>(
+            r#"
+            SELECT
+                g.id,
+                g.name,
+                g.slug,
+                g.description,
+                gm.role AS membership_role,
+                g.created_at
+            FROM capture_group g
+            JOIN capture_group_member gm ON gm.group_id = g.id
+            WHERE gm.user_id = $1
+            ORDER BY g.created_at DESC
+            "#,
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(groups)
+    }
+
+    pub async fn list_group_members(&self, group_id: Uuid) -> Result<Vec<DbGroupMember>> {
+        let members = sqlx::query_as::<_, DbGroupMember>(
+            r#"
+            SELECT
+                u.external_subject AS subject,
+                u.email,
+                u.preferred_username,
+                u.display_name,
+                gm.role
+            FROM capture_group_member gm
+            JOIN app_user u ON u.id = gm.user_id
+            WHERE gm.group_id = $1
+            ORDER BY gm.created_at ASC
+            "#,
+        )
+        .bind(group_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(members)
+    }
+
+    pub async fn user_can_manage_group(&self, group_id: Uuid, user_id: Uuid) -> Result<bool> {
+        let count = sqlx::query_scalar::<_, i64>(
+            r#"
+            SELECT COUNT(*)
+            FROM capture_group_member
+            WHERE group_id = $1 AND user_id = $2 AND role IN ('owner', 'admin')
+            "#,
+        )
+        .bind(group_id)
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await?;
+
+        Ok(count > 0)
+    }
+
+    pub async fn add_group_member(&self, group_id: Uuid, user_id: Uuid, role: &str) -> Result<()> {
+        sqlx::query(
+            r#"
+            INSERT INTO capture_group_member (group_id, user_id, role)
+            VALUES ($1, $2, $3)
+            ON CONFLICT (group_id, user_id)
+            DO UPDATE SET role = EXCLUDED.role
+            "#,
+        )
+        .bind(group_id)
+        .bind(user_id)
+        .bind(role)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(())
+    }
+
+    pub async fn create_capture(
+        &self,
+        owner_user_id: Uuid,
+        file_name: &str,
+        content_type: Option<&str>,
+        file_size: i64,
+        s3_bucket: &str,
+        s3_key: &str,
+        checksum_sha256: &str,
+    ) -> Result<DbCapture> {
+        let capture_id = sqlx::query_scalar::<_, Uuid>(
+            r#"
+            INSERT INTO capture_file (
+                owner_user_id,
+                file_name,
+                content_type,
+                file_size,
+                s3_bucket,
+                s3_key,
+                checksum_sha256
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            RETURNING id
+            "#,
+        )
+        .bind(owner_user_id)
+        .bind(file_name)
+        .bind(content_type)
+        .bind(file_size)
+        .bind(s3_bucket)
+        .bind(s3_key)
+        .bind(checksum_sha256)
+        .fetch_one(&self.pool)
+        .await?;
+
+        self.get_accessible_capture(capture_id, owner_user_id)
+            .await?
+            .context("Created capture was not found")
+    }
+
+    pub async fn list_accessible_captures(&self, user_id: Uuid) -> Result<Vec<DbCapture>> {
+        let captures = sqlx::query_as::<_, DbCapture>(ACCESSIBLE_CAPTURES_QUERY)
+            .bind(user_id)
+            .fetch_all(&self.pool)
+            .await?;
+
+        Ok(captures)
+    }
+
+    pub async fn get_accessible_capture(
+        &self,
+        capture_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Option<DbCapture>> {
+        let capture = sqlx::query_as::<_, DbCapture>(
+            r#"
+            SELECT *
+            FROM (
+                SELECT
+                    cf.id,
+                    owner.external_subject AS owner_subject,
+                    owner.display_name AS owner_display_name,
+                    cf.file_name,
+                    cf.content_type,
+                    cf.file_size,
+                    cf.checksum_sha256,
+                    cf.s3_key,
+                    cf.created_at AS uploaded_at,
+                    cf.total_message_count,
+                    cf.decoded_sector_count,
+                    CASE
+                        WHEN cf.owner_user_id = $2 THEN 'owner'
+                        ELSE COALESCE((
+                            SELECT CASE MAX(
+                                CASE cgg.permission
+                                    WHEN 'admin' THEN 3
+                                    WHEN 'write' THEN 2
+                                    ELSE 1
+                                END
+                            )
+                                WHEN 3 THEN 'admin'
+                                WHEN 2 THEN 'write'
+                                ELSE 'read'
+                            END
+                            FROM capture_group_grant cgg
+                            JOIN capture_group_member cgm ON cgm.group_id = cgg.group_id
+                            WHERE cgg.capture_id = cf.id AND cgm.user_id = $2
+                        ), 'none')
+                    END AS effective_permission
+                FROM capture_file cf
+                JOIN app_user owner ON owner.id = cf.owner_user_id
+                WHERE cf.id = $1
+            ) captures
+            WHERE effective_permission <> 'none'
+            "#,
+        )
+        .bind(capture_id)
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(capture)
+    }
+
+    pub async fn user_owns_capture(&self, capture_id: Uuid, user_id: Uuid) -> Result<bool> {
+        let count = sqlx::query_scalar::<_, i64>(
+            r#"
+            SELECT COUNT(*)
+            FROM capture_file
+            WHERE id = $1 AND owner_user_id = $2
+            "#,
+        )
+        .bind(capture_id)
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await?;
+
+        Ok(count > 0)
+    }
+
+    pub async fn replace_capture_decode_sectors(
+        &self,
+        capture_id: Uuid,
+        total_message_count: i64,
+        sectors: &[CaptureDecodeSectorWrite],
+    ) -> Result<()> {
+        let mut tx = self.pool.begin().await?;
+
+        sqlx::query(
+            r#"
+            DELETE FROM capture_decode_sector
+            WHERE capture_id = $1
+            "#,
+        )
+        .bind(capture_id)
+        .execute(&mut *tx)
+        .await?;
+
+        for sector in sectors {
+            sqlx::query(
+                r#"
+                INSERT INTO capture_decode_sector (
+                    capture_id,
+                    sector_index,
+                    message_start_index,
+                    message_count,
+                    s3_key,
+                    protocol_names,
+                    protocol_counts_json,
+                    search_text
+                )
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                "#,
+            )
+            .bind(capture_id)
+            .bind(sector.sector_index)
+            .bind(sector.message_start_index)
+            .bind(sector.message_count)
+            .bind(&sector.s3_key)
+            .bind(&sector.protocol_names)
+            .bind(&sector.protocol_counts_json)
+            .bind(&sector.search_text)
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        sqlx::query(
+            r#"
+            UPDATE capture_file
+            SET total_message_count = $2,
+                decoded_sector_count = $3,
+                updated_at = now()
+            WHERE id = $1
+            "#,
+        )
+        .bind(capture_id)
+        .bind(total_message_count)
+        .bind(sectors.len() as i32)
+        .execute(&mut *tx)
+        .await?;
+
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn list_capture_decode_sectors(
+        &self,
+        capture_id: Uuid,
+    ) -> Result<Vec<DbCaptureDecodeSector>> {
+        let sectors = sqlx::query_as::<_, DbCaptureDecodeSector>(
+            r#"
+            SELECT
+                message_start_index,
+                message_count,
+                s3_key,
+                protocol_counts_json
+            FROM capture_decode_sector
+            WHERE capture_id = $1
+            ORDER BY sector_index ASC
+            "#,
+        )
+        .bind(capture_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(sectors)
+    }
+
+    pub async fn list_capture_decode_sectors_filtered(
+        &self,
+        capture_id: Uuid,
+        protocol: Option<&str>,
+        query: Option<&str>,
+    ) -> Result<Vec<DbCaptureDecodeSector>> {
+        let sectors = sqlx::query_as::<_, DbCaptureDecodeSector>(
+            r#"
+            SELECT
+                message_start_index,
+                message_count,
+                s3_key,
+                protocol_counts_json
+            FROM capture_decode_sector
+            WHERE capture_id = $1
+              AND ($2::TEXT IS NULL OR protocol_names @> ARRAY[$2::TEXT])
+              AND ($3::TEXT IS NULL OR search_text ILIKE '%' || $3 || '%')
+            ORDER BY sector_index ASC
+            "#,
+        )
+        .bind(capture_id)
+        .bind(protocol)
+        .bind(query)
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(sectors)
+    }
+
+    pub async fn share_capture_with_group(
+        &self,
+        capture_id: Uuid,
+        group_id: Uuid,
+        granted_by_user_id: Uuid,
+        permission: &str,
+    ) -> Result<DbCaptureGroupGrant> {
+        sqlx::query(
+            r#"
+            INSERT INTO capture_group_grant (capture_id, group_id, granted_by_user_id, permission)
+            VALUES ($1, $2, $3, $4)
+            ON CONFLICT (capture_id, group_id)
+            DO UPDATE SET
+                granted_by_user_id = EXCLUDED.granted_by_user_id,
+                permission = EXCLUDED.permission,
+                created_at = now()
+            "#,
+        )
+        .bind(capture_id)
+        .bind(group_id)
+        .bind(granted_by_user_id)
+        .bind(permission)
+        .execute(&self.pool)
+        .await?;
+
+        let grant = sqlx::query_as::<_, DbCaptureGroupGrant>(
+            r#"
+            SELECT
+                cgg.capture_id,
+                cgg.group_id,
+                g.name AS group_name,
+                cgg.permission,
+                cgg.created_at AS granted_at
+            FROM capture_group_grant cgg
+            JOIN capture_group g ON g.id = cgg.group_id
+            WHERE cgg.capture_id = $1 AND cgg.group_id = $2
+            "#,
+        )
+        .bind(capture_id)
+        .bind(group_id)
+        .fetch_one(&self.pool)
+        .await?;
+
+        Ok(grant)
+    }
+
+    async fn group_membership(
+        &self,
+        group_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Option<DbGroupMembership>> {
+        let membership = sqlx::query_as::<_, DbGroupMembership>(
+            r#"
+            SELECT
+                g.id,
+                g.name,
+                g.slug,
+                g.description,
+                gm.role AS membership_role,
+                g.created_at
+            FROM capture_group g
+            JOIN capture_group_member gm ON gm.group_id = g.id
+            WHERE g.id = $1 AND gm.user_id = $2
+            "#,
+        )
+        .bind(group_id)
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(membership)
+    }
+}
+
+const ACCESSIBLE_CAPTURES_QUERY: &str = r#"
+    SELECT *
+    FROM (
+        SELECT
+            cf.id,
+            owner.external_subject AS owner_subject,
+            owner.display_name AS owner_display_name,
+            cf.file_name,
+            cf.content_type,
+            cf.file_size,
+            cf.checksum_sha256,
+            cf.s3_key,
+            cf.created_at AS uploaded_at,
+            cf.total_message_count,
+            cf.decoded_sector_count,
+            CASE
+                WHEN cf.owner_user_id = $1 THEN 'owner'
+                ELSE COALESCE((
+                    SELECT CASE MAX(
+                        CASE cgg.permission
+                            WHEN 'admin' THEN 3
+                            WHEN 'write' THEN 2
+                            ELSE 1
+                        END
+                    )
+                        WHEN 3 THEN 'admin'
+                        WHEN 2 THEN 'write'
+                        ELSE 'read'
+                    END
+                    FROM capture_group_grant cgg
+                    JOIN capture_group_member cgm ON cgm.group_id = cgg.group_id
+                    WHERE cgg.capture_id = cf.id AND cgm.user_id = $1
+                ), 'none')
+            END AS effective_permission
+        FROM capture_file cf
+        JOIN app_user owner ON owner.id = cf.owner_user_id
+        WHERE cf.owner_user_id = $1
+           OR EXISTS (
+               SELECT 1
+               FROM capture_group_grant cgg
+               JOIN capture_group_member cgm ON cgm.group_id = cgg.group_id
+               WHERE cgg.capture_id = cf.id AND cgm.user_id = $1
+           )
+    ) captures
+    WHERE effective_permission <> 'none'
+    ORDER BY uploaded_at DESC
+"#;

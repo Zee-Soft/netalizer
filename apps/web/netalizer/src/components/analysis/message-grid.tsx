@@ -13,6 +13,9 @@ interface MessageGridProps {
   onSelectMessage: (message: ParsedMessage) => void;
   quickFilter?: string;
   signalColumns?: string[];
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onReachEnd?: () => void;
 }
 
 function signalGetter(key: string) {
@@ -34,6 +37,9 @@ export function MessageGrid({
   onSelectMessage,
   quickFilter,
   signalColumns = [],
+  hasMore = false,
+  loadingMore = false,
+  onReachEnd,
 }: Readonly<MessageGridProps>) {
   const columnDefs = useMemo<ColDef<ParsedMessage>[]>(() => {
     const baseColumns: ColDef<ParsedMessage>[] = [
@@ -109,6 +115,15 @@ export function MessageGrid({
         animateRows={false}
         getRowId={(params) => params.data.id}
         rowSelection="single"
+        onBodyScrollEnd={(event) => {
+          if (!hasMore || loadingMore || !onReachEnd) {
+            return;
+          }
+          const verticalRange = event.api.getVerticalPixelRange();
+          if (verticalRange.bottom >= verticalRange.top) {
+            onReachEnd();
+          }
+        }}
         onRowClicked={(event) => {
           if (event.data) {
             onSelectMessage(event.data);
