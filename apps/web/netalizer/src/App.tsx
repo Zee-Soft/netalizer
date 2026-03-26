@@ -1,10 +1,10 @@
 import { Suspense, lazy } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
-const MessagesPage = lazy(() => import("@/pages/messages-page"));
-const MessagesDataSelectPage = lazy(() => import("@/pages/messages-data-select-page"));
-const SignalsPage = lazy(() => import("@/pages/signals-page"));
-const SignalsDataSelectPage = lazy(() => import("@/pages/signals-data-select-page"));
+const MessagesPage = lazy(() => import("@/features/analysis/pages/messages-page"));
+const MessagesDataSelectPage = lazy(() => import("@/features/analysis/pages/messages-data-select-page"));
+const SignalsPage = lazy(() => import("@/features/analysis/pages/signals-page"));
+const SignalsDataSelectPage = lazy(() => import("@/features/analysis/pages/signals-data-select-page"));
 const DatabasesPage = lazy(() => import("@/pages/databases-page"));
 const NotFoundPage = lazy(() => import("@/pages/not-found-page"));
 

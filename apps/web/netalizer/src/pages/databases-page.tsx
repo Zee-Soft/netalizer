@@ -1,14 +1,14 @@
 import { Database, FileArchive } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AnalysisShell } from "@/components/analysis/analysis-shell";
+import { AnalysisShell } from "@/features/analysis/components/analysis-shell";
 import { Button } from "@/components/ui/button";
 import {
   listProtocolDatabases,
   loadCaptureSession,
   uploadProtocolDatabase,
-} from "@/lib/parser-client";
-import type { ProtocolDatabaseRecord } from "@/types/analysis";
+} from "@/features/analysis/lib/parser-client";
+import type { ProtocolDatabaseRecord } from "@/features/analysis/types/analysis";
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;

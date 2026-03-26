@@ -36,7 +36,8 @@ use repository::{
 };
 use response::{
     AddGroupMemberRequestDto, CaptureGroupGrantDto, CaptureRecordDto, CreateGroupRequestDto,
-    ErrorResponseDto, EvaluateExpressionRequestDto, EvaluateExpressionResponseDto,
+    ErrorResponseDto, EvaluateCaptureSignalPointDto, EvaluateCaptureSignalRequestDto,
+    EvaluateCaptureSignalResponseDto, EvaluateExpressionRequestDto, EvaluateExpressionResponseDto,
     EvaluateSignalPointDto, EvaluateSignalRequestDto, EvaluateSignalResponseDto,
     ExpressionFilterMessageDto, GroupDto, GroupMemberDto, GroupRoleDto, HealthResponseDto,
     MessagePageFiltersDto, ParseCaptureRequestDto, ParsedCaptureDto, ParsedCaptureMessagesPageDto,
@@ -70,6 +71,7 @@ struct AppState {
         health,
         evaluate_expression,
         evaluate_signal,
+        evaluate_capture_signal,
         upload_capture,
         list_databases,
         upload_database,
@@ -95,6 +97,9 @@ struct AppState {
         ExpressionFilterMessageDto,
         EvaluateExpressionRequestDto,
         EvaluateExpressionResponseDto,
+        EvaluateCaptureSignalPointDto,
+        EvaluateCaptureSignalRequestDto,
+        EvaluateCaptureSignalResponseDto,
         EvaluateSignalPointDto,
         EvaluateSignalRequestDto,
         EvaluateSignalResponseDto,
@@ -197,6 +202,10 @@ async fn main() -> Result<()> {
             axum::routing::post(evaluate_expression),
         )
         .route("/evaluate-signal", axum::routing::post(evaluate_signal))
+        .route(
+            "/captures/:capture_id/signals/evaluate",
+            axum::routing::post(evaluate_capture_signal),
+        )
         .route("/databases", get(list_databases).post(upload_database))
         .route("/captures", get(list_captures).post(upload_capture))
         .route("/captures/:capture_id/parsed", get(parse_saved_capture))
@@ -383,6 +392,118 @@ async fn evaluate_signal(
     Ok((
         StatusCode::OK,
         Json(EvaluateSignalResponseDto {
+            matched_count: points.len(),
+            points,
+        }),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/captures/{capture_id}/signals/evaluate",
+    tag = "netalizer_server",
+    summary = "Evaluate a derived signal across a persisted capture",
+    description = "Loads decoded sectors for a persisted capture, evaluates the supplied value and include expressions on the server, and returns timestamped signal points for the entire accessible capture.",
+    params(
+        ("capture_id" = String, Path, description = "Persistent capture id to evaluate the derived signal against.")
+    ),
+    request_body = EvaluateCaptureSignalRequestDto,
+    responses(
+        (status = 200, description = "Signal evaluation completed successfully across the persisted capture.", body = EvaluateCaptureSignalResponseDto),
+        (status = 400, description = "The signal request was invalid, for example because the value expression was blank or malformed.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 404, description = "No persisted capture matching the supplied id was found for the caller, or the caller lacks permission to access it.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while loading decoded sectors or evaluating the signal.", body = ErrorResponseDto)
+    )
+)]
+async fn evaluate_capture_signal(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(capture_id): AxumPath<Uuid>,
+    Json(request): Json<EvaluateCaptureSignalRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let capture = state
+        .repository
+        .get_accessible_capture(capture_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Capture not found or not accessible"))?;
+
+    if request.value_expression.trim().is_empty() {
+        return Err(bad_request_error("Value expression is required"));
+    }
+
+    validate_expression(
+        &ExpressionValue::String(request.value_expression.clone()),
+        &HashMap::new(),
+        "",
+    )
+    .map_err(|error| bad_request_error(error.to_string()))?;
+
+    if !request.include_expression.trim().is_empty() {
+        validate_expression(
+            &ExpressionValue::String(request.include_expression.clone()),
+            &HashMap::new(),
+            "",
+        )
+        .map_err(|error| bad_request_error(error.to_string()))?;
+    }
+
+    let value_expression = gen_expression(
+        &ExpressionValue::String(request.value_expression.clone()),
+        &HashMap::new(),
+        "",
+    );
+    let include_expression = if request.include_expression.trim().is_empty() {
+        None
+    } else {
+        Some(gen_expression(
+            &ExpressionValue::String(request.include_expression.clone()),
+            &HashMap::new(),
+            "",
+        ))
+    };
+
+    let sectors = ensure_capture_decode_sectors(&state, &capture, current_user.record.id).await?;
+    let mut points = Vec::new();
+
+    for sector in sectors {
+        let stored: StoredDecodedSector = state
+            .storage
+            .get_json(&sector.s3_key)
+            .await
+            .map_err(internal_error)?;
+
+        for message in stored.messages {
+            let expression_message = ExpressionFilterMessageDto {
+                id: message.id.clone(),
+                flattened_signals: flatten_signal_tree(&message.signal_tree),
+            };
+
+            if include_expression.as_ref().is_some_and(|expression| {
+                !evaluate_message_expression(expression, &expression_message)
+            }) {
+                continue;
+            }
+
+            let Some(value) = solve_message_expression(&value_expression, &expression_message)
+            else {
+                continue;
+            };
+
+            points.push(EvaluateCaptureSignalPointDto {
+                message_id: message.id,
+                index: message.index,
+                timestamp: message.timestamp,
+                value: number_to_signal_value(&value),
+            });
+        }
+    }
+
+    Ok((
+        StatusCode::OK,
+        Json(EvaluateCaptureSignalResponseDto {
             matched_count: points.len(),
             points,
         }),

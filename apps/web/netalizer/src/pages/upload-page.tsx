@@ -8,8 +8,8 @@ import {
   saveCaptureSession,
   uploadCapture,
   uploadProtocolDatabase,
-} from "@/lib/parser-client";
-import type { ProtocolDatabaseRecord } from "@/types/analysis";
+} from "@/features/analysis/lib/parser-client";
+import type { ProtocolDatabaseRecord } from "@/features/analysis/types/analysis";
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
