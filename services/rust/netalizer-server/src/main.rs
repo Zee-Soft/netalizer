@@ -31,6 +31,7 @@ use repository::{
 use response::{
     AddGroupMemberRequestDto, CaptureGroupGrantDto, CaptureRecordDto, CreateGroupRequestDto,
     ErrorResponseDto, EvaluateExpressionRequestDto, EvaluateExpressionResponseDto,
+    EvaluateSignalPointDto, EvaluateSignalRequestDto, EvaluateSignalResponseDto,
     ExpressionFilterMessageDto, GroupDto, GroupMemberDto, GroupRoleDto, HealthResponseDto,
     MessagePageFiltersDto, ParseCaptureRequestDto, ParsedCaptureDto, ParsedCaptureMessagesPageDto,
     ParsedMessageDto, PermissionLevelDto, ProtocolSummaryDto, ShareCaptureWithGroupRequestDto,
@@ -38,7 +39,7 @@ use response::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use source::parse_pcap_frames;
+use source::parse_capture_frames;
 use storage::CaptureStorage;
 use tower_http::cors::CorsLayer;
 use utoipa::OpenApi;
@@ -60,6 +61,7 @@ struct AppState {
     paths(
         health,
         evaluate_expression,
+        evaluate_signal,
         upload_capture,
         list_captures,
         parse_saved_capture,
@@ -81,6 +83,9 @@ struct AppState {
         ExpressionFilterMessageDto,
         EvaluateExpressionRequestDto,
         EvaluateExpressionResponseDto,
+        EvaluateSignalPointDto,
+        EvaluateSignalRequestDto,
+        EvaluateSignalResponseDto,
         PermissionLevelDto,
         GroupRoleDto,
         CaptureRecordDto,
@@ -178,6 +183,7 @@ async fn main() -> Result<()> {
             "/evaluate-expression",
             axum::routing::post(evaluate_expression),
         )
+        .route("/evaluate-signal", axum::routing::post(evaluate_signal))
         .route("/captures", get(list_captures).post(upload_capture))
         .route("/captures/:capture_id/parsed", get(parse_saved_capture))
         .route("/captures/:capture_id/messages", get(list_capture_messages))
@@ -277,6 +283,65 @@ async fn evaluate_expression(
         Json(EvaluateExpressionResponseDto {
             matched_count: matching_ids.len(),
             matching_ids,
+        }),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/evaluate-signal",
+    tag = "netalizer_server",
+    summary = "Evaluate a signal against decoded messages",
+    description = "Runs a value expression and an include-expression against the flattened signal map of each provided message and returns the resulting signal points.",
+    request_body = EvaluateSignalRequestDto,
+    responses(
+        (status = 200, description = "Signal evaluation completed successfully. The response contains one point per included message for which the value expression produced a result.", body = EvaluateSignalResponseDto),
+        (status = 400, description = "The signal request was invalid, for example because the value expression was blank or the payload could not be interpreted.", body = ErrorResponseDto)
+    )
+)]
+async fn evaluate_signal(
+    Json(request): Json<EvaluateSignalRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    if request.value_expression.trim().is_empty() {
+        return Err(bad_request_error("Value expression is required"));
+    }
+
+    let value_expression = gen_expression(
+        &ExpressionValue::String(request.value_expression.clone()),
+        &HashMap::new(),
+        "",
+    );
+    let include_expression = if request.include_expression.trim().is_empty() {
+        None
+    } else {
+        Some(gen_expression(
+            &ExpressionValue::String(request.include_expression.clone()),
+            &HashMap::new(),
+            "",
+        ))
+    };
+
+    let points = request
+        .messages
+        .iter()
+        .filter(|message| {
+            include_expression
+                .as_ref()
+                .is_none_or(|expression| evaluate_message_expression(expression, message))
+        })
+        .filter_map(|message| {
+            solve_message_expression(&value_expression, message).map(|value| EvaluateSignalPointDto {
+                message_id: message.id.clone(),
+                value: number_to_signal_value(&value),
+            })
+        })
+        .collect::<Vec<_>>();
+
+    Ok((
+        StatusCode::OK,
+        Json(EvaluateSignalResponseDto {
+            matched_count: points.len(),
+            points,
         }),
     ))
 }
@@ -757,17 +822,22 @@ fn evaluate_message_expression(
     expression: &binary_parser::Expression,
     message: &ExpressionFilterMessageDto,
 ) -> bool {
-    expression
-        .solve(
-            |tag, _var_type| {
-                message
-                    .flattened_signals
-                    .get(tag.get_name())
-                    .and_then(signal_value_to_number)
-            },
-            |_| None,
-        )
-        .is_some_and(|value| !number_is_zero(&value))
+    solve_message_expression(expression, message).is_some_and(|value| !number_is_zero(&value))
+}
+
+fn solve_message_expression(
+    expression: &binary_parser::Expression,
+    message: &ExpressionFilterMessageDto,
+) -> Option<Number> {
+    expression.solve(
+        |tag, _var_type| {
+            message
+                .flattened_signals
+                .get(tag.get_name())
+                .and_then(signal_value_to_number)
+        },
+        |_| None,
+    )
 }
 
 fn signal_value_to_number(value: &SignalValueDto) -> Option<Number> {
@@ -818,7 +888,7 @@ fn decode_capture(
     _file_name: &str,
     file_bytes: &[u8],
 ) -> Result<DecodedCapture> {
-    let captured_frames = parse_pcap_frames(file_bytes)?;
+    let captured_frames = parse_capture_frames(file_bytes)?;
     let mut messages = Vec::new();
     let mut signal_formats = BTreeMap::new();
 
@@ -1451,7 +1521,7 @@ mod tests {
         let mut parser = MessageParser::new().expect("parser loads protocol files");
         load_protocol_dir(&data_root, &mut parser).expect("loads checked-in protocol files");
         let capture = fs::read(capture_path).expect("reads dhcp capture");
-        let frames = parse_pcap_frames(&capture).expect("extracts captured frames");
+        let frames = parse_capture_frames(&capture).expect("extracts captured frames");
         let buffer = Arc::new(Buffer::new(Arc::new(frames[0].frame.clone())));
         let parsed = parser
             .parse_buffer(buffer)

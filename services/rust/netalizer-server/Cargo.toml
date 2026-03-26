@@ -48,3 +48,6 @@ path = "../../../crates/protocol_to_hook"
 
 [dependencies.pcap_parser]
 path = "../../../crates/pcap_parser"
+
+[dependencies.mf4_parser]
+path = "../../../crates/mf4_parser"

@@ -608,6 +608,7 @@ export default function AnalysisPage() {
               <SignalView
                 messages={filteredMessages}
                 selectedMessageId={selectedMessage?.id ?? null}
+                signalFormats={page?.signalFormats ?? {}}
               />
             </TabsContent>
           </section>

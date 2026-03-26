@@ -133,7 +133,7 @@ pub struct Variable {
   pub aliases: Option<Vec<String>>,
   /// Reference to a named decoding to inherit properties from.
   pub extend: Option<String>,
-  /// Display format: "decimal", "hex", "hex_decimal", "mac_address", "tf".
+  /// Display format: "decimal", "hex", "hex_decimal", "mac_address", "boolean".
   pub format: Option<String>,
   /// Size in bits. Can be constant or expression (e.g. `"^.data_length * 8"`).
   pub length: Option<ExpressionValue>,

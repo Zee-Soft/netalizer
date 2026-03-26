@@ -13,9 +13,9 @@ use message_parser::MessageParser;
 use source::{FileFormat, FrameSource};
 
 #[derive(ClapParser, Debug)]
-#[command(name = "file_reader", about = "Read and parse PCAP/VSB capture files")]
+#[command(name = "file_reader", about = "Read and parse PCAP/MF4/VSB capture files")]
 struct Args {
-  /// Path to the capture file (.pcap, .pcapng, .vsb)
+  /// Path to the capture file (.pcap, .pcapng, .mf4, .vsb)
   #[arg(short, long)]
   input: PathBuf,
 

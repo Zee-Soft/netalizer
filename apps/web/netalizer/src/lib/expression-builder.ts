@@ -11,9 +11,18 @@ export type ExpressionBuilderOperator =
 export interface ExpressionBuilderClause {
 	id: string;
 	signalPath: string;
+	signalFormat?: string;
 	operator: ExpressionBuilderOperator;
 	value: string;
 }
+
+type TimestampSignalFormat =
+	| "unix_timestamp"
+	| "unix_timestamp_ms"
+	| "unix_timestamp_us"
+	| "unix_timestamp_ns"
+	| "ntp_timestamp"
+	| "unix_timespec";
 
 export interface ExpressionBuilderGroup {
 	id: string;
@@ -128,7 +137,234 @@ export function buildClauseExpression(
 	clause: ExpressionBuilderClause,
 ): string | null {
 	if (!clause.signalPath.trim() || !clause.value.trim()) return null;
-	return `${clause.signalPath.trim()} ${clause.operator} ${clause.value.trim()}`;
+	switch (clause.signalFormat) {
+		case "boolean":
+		case "tf":
+			return buildBooleanClauseExpression(clause);
+		case "ipv4_address":
+			return buildIpv4ClauseExpression(clause);
+		case "ipv6_address":
+			return buildIpv6ClauseExpression(clause);
+		case "mac_address":
+			return buildMacClauseExpression(clause);
+		case "hex":
+		case "hex_decimal":
+			return buildNumericLiteralClauseExpression(clause);
+		case "unix_timestamp":
+		case "unix_timestamp_ms":
+		case "unix_timestamp_us":
+		case "unix_timestamp_ns":
+		case "ntp_timestamp":
+		case "unix_timespec":
+			return buildTimestampClauseExpression(clause, clause.signalFormat);
+		default:
+			return `${clause.signalPath.trim()} ${clause.operator} ${clause.value.trim()}`;
+	}
+}
+
+function buildBooleanClauseExpression(
+	clause: ExpressionBuilderClause,
+): string | null {
+	if (clause.operator !== "==" && clause.operator !== "!=") return null;
+
+	const normalized = clause.value.trim().toLowerCase();
+	if (normalized === "true") {
+		return `${clause.signalPath.trim()} ${clause.operator} 1`;
+	}
+	if (normalized === "false") {
+		return `${clause.signalPath.trim()} ${clause.operator} 0`;
+	}
+
+	return null;
+}
+
+function buildIpv4ClauseExpression(
+	clause: ExpressionBuilderClause,
+): string | null {
+	const octets = parseIpv4Pattern(clause.value);
+	if (!octets) return null;
+
+	return buildMaskedClauseExpression(clause, octets, 8);
+}
+
+function buildIpv6ClauseExpression(
+	clause: ExpressionBuilderClause,
+): string | null {
+	const segments = parseIpv6Pattern(clause.value);
+	if (!segments) return null;
+
+	return buildMaskedClauseExpression(clause, segments, 16);
+}
+
+function buildMacClauseExpression(
+	clause: ExpressionBuilderClause,
+): string | null {
+	const bytes = parseMacPattern(clause.value);
+	if (!bytes) return null;
+
+	return buildMaskedClauseExpression(clause, bytes, 8);
+}
+
+function buildMaskedClauseExpression(
+	clause: ExpressionBuilderClause,
+	segments: Array<number | null>,
+	segmentBits: number,
+): string | null {
+	if (clause.operator !== "==" && clause.operator !== "!=") return null;
+
+	let mask = 0n;
+	let expected = 0n;
+	let specifiedSegments = 0;
+	const segmentMask = (1n << BigInt(segmentBits)) - 1n;
+
+	for (const [index, segment] of segments.entries()) {
+		if (segment == null) continue;
+		const shift = BigInt((segments.length - 1 - index) * segmentBits);
+		mask |= segmentMask << shift;
+		expected |= BigInt(segment) << shift;
+		specifiedSegments += 1;
+	}
+
+	if (specifiedSegments === 0) {
+		return clause.operator === "==" ? "1" : "0";
+	}
+
+	return `((${clause.signalPath.trim()} & ${formatMaskedLiteral(mask)}) ${clause.operator} ${formatMaskedLiteral(expected)})`;
+}
+
+function formatMaskedLiteral(value: bigint): string {
+	const maxSignedHexLiteral = (1n << 63n) - 1n;
+	if (value >= 0n && value <= maxSignedHexLiteral) {
+		return `0x${value.toString(16)}`;
+	}
+
+	return value.toString();
+}
+
+function parseIpv4Pattern(value: string): Array<number | null> | null {
+	const parts = value
+		.trim()
+		.split(".")
+		.map((part) => part.trim());
+
+	if (parts.length !== 4) return null;
+
+	const octets: Array<number | null> = [];
+	for (const part of parts) {
+		if (part === "" || part === "*") {
+			octets.push(null);
+			continue;
+		}
+
+		if (!/^\d+$/.test(part)) return null;
+		const parsed = Number.parseInt(part, 10);
+		if (parsed < 0 || parsed > 255) return null;
+		octets.push(parsed);
+	}
+
+	return octets;
+}
+
+function parseMacPattern(value: string): Array<number | null> | null {
+	const parts = value
+		.trim()
+		.split(":")
+		.map((part) => part.trim().toLowerCase());
+
+	if (parts.length !== 6) return null;
+
+	const bytes: Array<number | null> = [];
+	for (const part of parts) {
+		if (part === "" || part === "*") {
+			bytes.push(null);
+			continue;
+		}
+
+		if (!/^[0-9a-f]{1,2}$/i.test(part)) return null;
+		const parsed = Number.parseInt(part, 16);
+		if (parsed < 0 || parsed > 0xff) return null;
+		bytes.push(parsed);
+	}
+
+	return bytes;
+}
+
+function parseIpv6Pattern(value: string): Array<number | null> | null {
+	const segments = value
+		.trim()
+		.split(":")
+		.map((part) => part.trim().toLowerCase());
+
+	if (segments.length !== 8) return null;
+
+	const parts: Array<number | null> = [];
+	for (const segment of segments) {
+		if (segment === "" || segment === "*") {
+			parts.push(null);
+			continue;
+		}
+
+		if (!/^[0-9a-f]{1,4}$/i.test(segment)) return null;
+		const parsed = Number.parseInt(segment, 16);
+		if (parsed < 0 || parsed > 0xffff) return null;
+		parts.push(parsed);
+	}
+
+	return parts;
+}
+
+function buildNumericLiteralClauseExpression(
+	clause: ExpressionBuilderClause,
+): string | null {
+	const literal = normalizeNumericLiteral(clause.value);
+	if (!literal) return null;
+	return `${clause.signalPath.trim()} ${clause.operator} ${literal}`;
+}
+
+function normalizeNumericLiteral(value: string): string | null {
+	const trimmed = value.trim().toLowerCase();
+	if (!trimmed) return null;
+
+	if (/^-?0x[0-9a-f]+$/i.test(trimmed)) return trimmed;
+	if (/^-?0b[01]+$/i.test(trimmed)) return trimmed;
+	if (/^-?0o[0-7]+$/i.test(trimmed)) return trimmed;
+	if (/^-?\d+(\.\d+)?$/.test(trimmed)) return trimmed;
+
+	return null;
+}
+
+function buildTimestampClauseExpression(
+	clause: ExpressionBuilderClause,
+	format: TimestampSignalFormat,
+): string | null {
+	const literal = timestampInputToLiteral(clause.value, format);
+	if (!literal) return null;
+	return `${clause.signalPath.trim()} ${clause.operator} ${literal}`;
+}
+
+function timestampInputToLiteral(
+	value: string,
+	format: TimestampSignalFormat,
+): string | null {
+	const millis = Date.parse(value.trim());
+	if (!Number.isFinite(millis)) return null;
+
+	switch (format) {
+		case "unix_timestamp":
+		case "ntp_timestamp":
+		case "unix_timespec": {
+			const seconds = millis / 1000;
+			return seconds.toFixed(3).replace(/\.0+$/, "").replace(/(\.\d*?)0+$/, "$1");
+		}
+		case "unix_timestamp_ms":
+			return `${Math.trunc(millis)}`;
+		case "unix_timestamp_us":
+			return `${Math.trunc(millis) * 1000}`;
+		case "unix_timestamp_ns":
+			return `${Math.trunc(millis) * 1000000}`;
+	}
+
+	return null;
 }
 
 export function buildGroupExpression(

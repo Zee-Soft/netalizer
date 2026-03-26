@@ -59,6 +59,39 @@ pub struct EvaluateExpressionResponseDto {
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct EvaluateSignalRequestDto {
+    /// Expression evaluated for each included message to compute the signal value.
+    #[schema(example = "udp.length * 8")]
+    pub value_expression: String,
+    /// Boolean-like expression used to decide whether a message participates in the signal.
+    #[schema(example = "dhcp || udp.dstport == 67")]
+    pub include_expression: String,
+    /// Messages to evaluate. Only the supplied messages participate in matching.
+    pub messages: Vec<ExpressionFilterMessageDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EvaluateSignalPointDto {
+    /// Message identifier used by the client to associate the returned point with an existing decoded message.
+    #[schema(example = "msg-42")]
+    pub message_id: String,
+    /// Signal value produced by evaluating `valueExpression` for this message.
+    pub value: SignalValueDto,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EvaluateSignalResponseDto {
+    /// Number of returned signal points.
+    #[schema(example = 3)]
+    pub matched_count: usize,
+    /// Points returned in the same logical message id space used by the client.
+    pub points: Vec<EvaluateSignalPointDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ParsedMessageDto {
     /// Stable message id inside the capture response.
     #[schema(example = "msg-0")]

@@ -2,6 +2,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use log::info;
+use mf4_parser::{CanRecord, Record};
 
 use pcap_parser::LinkType;
 
@@ -9,6 +10,7 @@ use pcap_parser::LinkType;
 #[derive(Debug, Clone, Copy)]
 pub enum FileFormat {
   Pcap,
+  Mf4,
   Vsb,
 }
 
@@ -17,6 +19,7 @@ impl FileFormat {
   pub fn detect(path: &Path) -> Option<FileFormat> {
     path.extension().and_then(|ext| match ext.to_str()? {
       "pcap" | "pcapng" | "cap" => Some(FileFormat::Pcap),
+      "mf4" | "mdf4" => Some(FileFormat::Mf4),
       "vsb" => Some(FileFormat::Vsb),
       _ => None,
     })
@@ -26,6 +29,7 @@ impl FileFormat {
 /// A source that produces framed byte vectors ready for the binary parser.
 pub enum FrameSource {
   Pcap(Vec<pcap_parser::Packet>),
+  Mf4(Vec<mf4_parser::Record>),
   #[cfg(feature = "vsb")]
   Vsb {
     path: std::ffi::CString,
@@ -41,6 +45,11 @@ impl FrameSource {
         let packets = pcap_parser::parse(&data)?;
         info!("Loaded {} packets from PCAP", packets.len());
         Ok(FrameSource::Pcap(packets))
+      }
+      FileFormat::Mf4 => {
+        let records = mf4_parser::parse_file(path)?;
+        info!("Loaded {} records from MF4", records.len());
+        Ok(FrameSource::Mf4(records))
       }
       FileFormat::Vsb => {
         #[cfg(feature = "vsb")]
@@ -64,6 +73,7 @@ impl FrameSource {
   pub fn into_frames(self) -> Result<Vec<Vec<u8>>> {
     match self {
       FrameSource::Pcap(packets) => Ok(pcap_to_frames(packets)),
+      FrameSource::Mf4(records) => Ok(mf4_to_frames(records)),
       #[cfg(feature = "vsb")]
       FrameSource::Vsb { path } => vsb_to_frames(&path),
     }
@@ -94,6 +104,54 @@ fn pcap_to_frames(packets: Vec<pcap_parser::Packet>) -> Vec<Vec<u8>> {
       frame
     })
     .collect()
+}
+
+fn mf4_to_frames(records: Vec<mf4_parser::Record>) -> Vec<Vec<u8>> {
+  records
+    .into_iter()
+    .map(|record| match record {
+      Record::Ethernet(record) => build_frame(record.timestamp_nanos, 3, 0, record.frame),
+      Record::Can(record) => build_frame(record.timestamp_nanos, 1, 0, build_can_payload(record)),
+    })
+    .collect()
+}
+
+fn build_frame(timestamp_nanos: u64, frame_type: u8, network: u8, payload: Vec<u8>) -> Vec<u8> {
+  let ts_secs = timestamp_nanos / 1_000_000_000;
+  let ts_sub = timestamp_nanos % 1_000_000_000;
+
+  let mut frame = Vec::with_capacity(19 + payload.len());
+  frame.push(1);
+  frame.extend_from_slice(&ts_secs.to_le_bytes());
+  frame.extend_from_slice(&ts_sub.to_le_bytes());
+  frame.push(frame_type);
+  frame.push(network);
+  frame.extend_from_slice(&payload);
+  frame
+}
+
+fn build_can_payload(record: CanRecord) -> Vec<u8> {
+  let mut payload = Vec::with_capacity(6 + record.data.len());
+  payload.extend_from_slice(&record.message_id.to_le_bytes());
+
+  let mut flags = 0u8;
+  if record.is_extended {
+    flags |= 1 << 7;
+  }
+  if record.fd_flags.is_some() {
+    flags |= 1 << 4;
+  }
+  if record.fd_flags.unwrap_or_default() & 0x01 != 0 {
+    flags |= 1 << 2;
+  }
+  if record.fd_flags.unwrap_or_default() & 0x02 != 0 {
+    flags |= 1 << 1;
+  }
+
+  payload.push(flags);
+  payload.push(record.dlc);
+  payload.extend_from_slice(&record.data);
+  payload
 }
 
 /// Read VSB file and wrap messages into the frame.yml wire format.

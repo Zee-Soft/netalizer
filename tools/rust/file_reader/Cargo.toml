@@ -18,6 +18,9 @@ path = "../../../crates/message_parser"
 [dependencies.pcap_parser]
 path = "../../../crates/pcap_parser"
 
+[dependencies.mf4_parser]
+path = "../../../crates/mf4_parser"
+
 [dependencies.vsb-io]
 path = "../../../crates/vsb_io"
 optional = true

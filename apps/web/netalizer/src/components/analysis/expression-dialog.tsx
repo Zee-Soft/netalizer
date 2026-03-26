@@ -2,6 +2,12 @@ import { Plus, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  ClauseValueInput,
+  isRestrictedComparisonFormat,
+  isMaskedAddressOperator,
+} from "@/components/analysis/expression-dialog/clause-value-input";
+import { SavedFiltersPanel } from "@/components/analysis/expression-dialog/saved-filters-panel";
+import {
   Dialog,
   DialogBody,
   DialogClose,
@@ -45,9 +51,21 @@ interface SignalEntry {
   path: string;
   count: number;
   sample: string;
+  format?: string;
+  protocol: string;
+}
+
+interface SignalGroup {
+  protocol: string;
+  signals: SignalEntry[];
 }
 
 const TOKEN_RE = /[a-zA-Z0-9_.]/;
+
+function getProtocolPrefix(path: string) {
+  const prefix = path.split(".", 1)[0]?.trim();
+  return prefix || "other";
+}
 
 function getTokenAtCursor(text: string, cursor: number) {
   let start = cursor;
@@ -58,30 +76,81 @@ function getTokenAtCursor(text: string, cursor: number) {
 }
 
 function collectSignals(capture: ParsedCapture): SignalEntry[] {
-  const signals = new Map<string, { count: number; sample: string }>();
+  const signals = new Map<string, { count: number; sample: string; format?: string }>();
+
+  for (const [path, format] of Object.entries(capture.signalFormats)) {
+    signals.set(path, {
+      count: 0,
+      sample: "",
+      format,
+    });
+  }
 
   for (const message of capture.messages) {
     for (const [path, value] of Object.entries(message.flattenedSignals)) {
+      const format = getSignalFormat(
+        capture.signalFormats,
+        path,
+        value,
+        message.flattenedSignals,
+      );
+      const sample = formatSignalValue(
+        value,
+        format,
+        path,
+        message.flattenedSignals,
+      );
       const existing = signals.get(path);
       if (existing) {
         existing.count += 1;
+        if (!existing.sample && sample) {
+          existing.sample = sample;
+        }
+        if (!existing.format && format) {
+          existing.format = format;
+        }
         continue;
       }
       signals.set(path, {
         count: 1,
-        sample: formatSignalValue(
-          value,
-          getSignalFormat(capture.signalFormats, path, value, message.flattenedSignals),
-          path,
-          message.flattenedSignals,
-        ),
+        sample,
+        format,
       });
     }
   }
 
   return [...signals.entries()]
-    .map(([path, meta]) => ({ path, count: meta.count, sample: meta.sample }))
-    .sort((a, b) => b.count - a.count || a.path.localeCompare(b.path));
+    .map(([path, meta]) => ({
+      path,
+      count: meta.count,
+      sample: meta.sample || meta.format || "",
+      format: meta.format ?? capture.signalFormats[path],
+      protocol: getProtocolPrefix(path),
+    }))
+    .sort(
+      (a, b) =>
+        a.protocol.localeCompare(b.protocol) ||
+        b.count - a.count ||
+        a.path.localeCompare(b.path),
+    );
+}
+
+function groupSignalsByProtocol(signals: SignalEntry[]): SignalGroup[] {
+  const grouped = new Map<string, SignalEntry[]>();
+
+  for (const signal of signals) {
+    const existing = grouped.get(signal.protocol);
+    if (existing) {
+      existing.push(signal);
+      continue;
+    }
+    grouped.set(signal.protocol, [signal]);
+  }
+
+  return [...grouped.entries()].map(([protocol, protocolSignals]) => ({
+    protocol,
+    signals: protocolSignals,
+  }));
 }
 
 interface ExpressionDialogProps {
@@ -150,6 +219,10 @@ function ExpressionDialogContent({
   } | null>(null);
 
   const signals = useMemo(() => collectSignals(capture), [capture]);
+  const signalFormatByPath = useMemo(
+    () => new Map(signals.map((signal) => [signal.path, signal.format])),
+    [signals],
+  );
 
   // Filtered signal list for the active clause's signal-path input
   const builderFilteredSignals = useMemo(() => {
@@ -158,14 +231,17 @@ function ExpressionDialogContent({
     const group = draft.builder.groups.find((g) => g.id === target.groupId);
     const clause = group?.clauses.find((c) => c.id === target.clauseId);
     const query = (clause?.signalPath ?? "").trim().toLowerCase();
-    if (!query) return signals.slice(0, 20);
+    if (!query) return signals;
     // Exact match → show all signals so the user can pick a different one
     const isExact = signals.some((s) => s.path === clause?.signalPath);
-    if (isExact) return signals.slice(0, 20);
-    return signals
-      .filter((s) => s.path.toLowerCase().includes(query))
-      .slice(0, 20);
+    if (isExact) return signals;
+    return signals.filter((s) => s.path.toLowerCase().includes(query));
   }, [draft.builder.activeTarget, draft.builder.groups, signals]);
+
+  const builderSignalGroups = useMemo(
+    () => groupSignalsByProtocol(builderFilteredSignals),
+    [builderFilteredSignals],
+  );
 
   const draftExpressionText = useMemo(
     () => getExpressionModelExpression(draft),
@@ -260,13 +336,41 @@ function ExpressionDialogContent({
     clauseId: string,
     signalPath: string,
   ) {
+    const signalFormat = signalFormatByPath.get(signalPath) ?? capture.signalFormats[signalPath];
+    const group = draft.builder.groups.find((candidate) => candidate.id === groupId);
+    const clause = group?.clauses.find((candidate) => candidate.id === clauseId);
+
     replaceBuilder(
       setExpressionBuilderActiveTarget(
         updateExpressionBuilderClause(draft.builder, groupId, clauseId, {
           signalPath,
+          signalFormat,
+          ...(isRestrictedComparisonFormat(signalFormat) && clause && !isMaskedAddressOperator(clause.operator)
+            ? { operator: "==" as const }
+            : {}),
         }),
         null,
       ),
+    );
+  }
+
+  function updateBuilderClauseSignalPath(
+    groupId: string,
+    clauseId: string,
+    signalPath: string,
+  ) {
+    const signalFormat = signalFormatByPath.get(signalPath) ?? capture.signalFormats[signalPath];
+    const group = draft.builder.groups.find((candidate) => candidate.id === groupId);
+    const clause = group?.clauses.find((candidate) => candidate.id === clauseId);
+
+    replaceBuilder(
+      updateExpressionBuilderClause(draft.builder, groupId, clauseId, {
+        signalPath,
+        signalFormat,
+        ...(isRestrictedComparisonFormat(signalFormat) && clause && !isMaskedAddressOperator(clause.operator)
+          ? { operator: "==" as const }
+          : {}),
+      }),
     );
   }
 
@@ -340,87 +444,18 @@ function ExpressionDialogContent({
           </button>
         </div>
 
-        <div className="space-y-3 rounded border border-border bg-background/20 p-3">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <div className="text-xs font-semibold text-foreground">
-                Saved Filters
-              </div>
-              <div className="text-[11px] text-muted-foreground">
-                Name the current expression so you can load it later.
-              </div>
-            </div>
-            <div className="text-[10px] tabular-nums text-muted-foreground">
-              {savedFilters.length} saved
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              value={saveName}
-              onChange={(event) => {
-                setSaveName(event.target.value);
-                if (saveError) setSaveError(null);
-              }}
-              placeholder="Filter name"
-              className="h-8 min-w-0 flex-1 rounded border border-border bg-background/60 px-2 text-[12px] text-foreground placeholder:text-muted-foreground/60 outline-none focus:border-primary/40"
-            />
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={handleSaveFilter}
-              disabled={!saveName.trim()}
-            >
-              Save
-            </Button>
-          </div>
-
-          {saveError ? (
-            <div className="text-[11px] text-destructive">{saveError}</div>
-          ) : null}
-
-          {savedFilters.length > 0 ? (
-            <div className="max-h-40 space-y-1 overflow-y-auto pr-1">
-              {savedFilters.map((filter) => {
-                const filterExpression = getExpressionModelExpression(filter.expression);
-                return (
-                  <div
-                    key={filter.id}
-                    className="flex items-start gap-2 rounded border border-border bg-background/40 px-2 py-1.5"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleLoadFilter(filter)}
-                      className="min-w-0 flex-1 text-left"
-                    >
-                      <div className="truncate text-[12px] font-medium text-foreground hover:text-primary">
-                        {filter.name}
-                      </div>
-                      <div className="truncate font-mono text-[10px] text-muted-foreground">
-                        {filterExpression || "Empty expression"}
-                      </div>
-                    </button>
-                    <Button
-                      type="button"
-                      size="icon-xs"
-                      variant="ghost"
-                      onClick={() => handleDeleteFilter(filter.id)}
-                      aria-label={`Delete saved filter ${filter.name}`}
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </Button>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="rounded border border-dashed border-border px-3 py-4 text-[11px] text-muted-foreground">
-              No saved filters yet.
-            </div>
-          )}
-        </div>
+        <SavedFiltersPanel
+          savedFilters={savedFilters}
+          saveName={saveName}
+          saveError={saveError}
+          onSaveNameChange={(value) => {
+            setSaveName(value);
+            if (saveError) setSaveError(null);
+          }}
+          onSave={handleSaveFilter}
+          onLoad={handleLoadFilter}
+          onDelete={handleDeleteFilter}
+        />
 
         {/* ── Builder mode ── */}
         {isBuilderMode ? (
@@ -559,6 +594,10 @@ function ExpressionDialogContent({
                           const isActiveClause =
                             draft.builder.activeTarget?.groupId === group.id &&
                             draft.builder.activeTarget?.clauseId === clause.id;
+                          const clauseSignalFormat =
+                            clause.signalFormat ??
+                            signalFormatByPath.get(clause.signalPath) ??
+                            capture.signalFormats[clause.signalPath];
 
                           return (
                             <div
@@ -599,13 +638,10 @@ function ExpressionDialogContent({
                                     setDropdownRect(null);
                                   }}
                                   onChange={(e) => {
-                                    replaceBuilder(
-                                      updateExpressionBuilderClause(
-                                        draft.builder,
-                                        group.id,
-                                        clause.id,
-                                        { signalPath: e.target.value },
-                                      ),
+                                    updateBuilderClauseSignalPath(
+                                      group.id,
+                                      clause.id,
+                                      e.target.value,
                                     );
                                     setBuilderDropdownIndex(0);
                                     updateDropdownRect(e.target);
@@ -668,50 +704,64 @@ function ExpressionDialogContent({
                                 {isActiveClause &&
                                   builderFilteredSignals.length > 0 &&
                                   dropdownRect &&
-                                  createPortal(
-                                    <div
-                                      data-signal-dropdown
-                                      tabIndex={-1}
-                                      style={{
-                                        position: "fixed",
-                                        top: dropdownRect.top,
-                                        left: dropdownRect.left,
-                                        width: dropdownRect.width,
-                                      }}
-                                      className="z-[100] max-h-48 overflow-y-auto rounded-lg border border-border bg-background shadow-lg"
-                                    >
-                                      {builderFilteredSignals.map(
-                                        (signal, i) => (
-                                          <button
-                                            key={signal.path}
-                                            type="button"
-                                            tabIndex={-1}
-                                            onMouseDown={(e) => {
-                                              e.preventDefault();
-                                              pickBuilderSignal(
-                                                group.id,
-                                                clause.id,
-                                                signal.path,
+                                  (() => {
+                                    let flatIndex = -1;
+
+                                    return createPortal(
+                                      <div
+                                        data-signal-dropdown
+                                        tabIndex={-1}
+                                        style={{
+                                          position: "fixed",
+                                          top: dropdownRect.top,
+                                          left: dropdownRect.left,
+                                          width: dropdownRect.width,
+                                        }}
+                                        className="z-[100] max-h-48 overflow-y-auto rounded-lg border border-border bg-background shadow-lg"
+                                      >
+                                        {builderSignalGroups.map((signalGroup) => (
+                                          <div key={signalGroup.protocol}>
+                                            <div className="border-b border-border/50 bg-muted/40 px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                                              {signalGroup.protocol}
+                                            </div>
+                                            {signalGroup.signals.map((signal) => {
+                                              flatIndex += 1;
+                                              const signalIndex = flatIndex;
+
+                                              return (
+                                                <button
+                                                  key={signal.path}
+                                                  type="button"
+                                                  tabIndex={-1}
+                                                  onMouseDown={(e) => {
+                                                    e.preventDefault();
+                                                    pickBuilderSignal(
+                                                      group.id,
+                                                      clause.id,
+                                                      signal.path,
+                                                    );
+                                                  }}
+                                                  className={`flex w-full items-center justify-between gap-2 px-2 py-1 text-left text-[11px] transition-colors ${
+                                                    signalIndex === builderDropdownIndex
+                                                      ? "bg-primary/10 text-foreground"
+                                                      : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                                                  }`}
+                                                >
+                                                  <span className="min-w-0 flex-1 truncate font-mono text-[11px]">
+                                                    {signal.path}
+                                                  </span>
+                                                  <span className="max-w-24 shrink-0 truncate text-[10px] text-muted-foreground">
+                                                    {signal.sample}
+                                                  </span>
+                                                </button>
                                               );
-                                            }}
-                                            className={`flex w-full items-center justify-between gap-2 px-2 py-1 text-left text-[11px] transition-colors ${
-                                              i === builderDropdownIndex
-                                                ? "bg-primary/10 text-foreground"
-                                                : "text-muted-foreground hover:bg-accent hover:text-foreground"
-                                            }`}
-                                          >
-                                            <span className="min-w-0 flex-1 truncate font-mono text-[11px]">
-                                              {signal.path}
-                                            </span>
-                                            <span className="shrink-0 truncate text-[10px] text-muted-foreground max-w-24">
-                                              {signal.sample}
-                                            </span>
-                                          </button>
-                                        ),
-                                      )}
-                                    </div>,
-                                    document.body,
-                                  )}
+                                            })}
+                                          </div>
+                                        ))}
+                                      </div>,
+                                      document.body,
+                                    );
+                                  })()}
                               </div>
                               <select
                                 value={clause.operator}
@@ -732,25 +782,28 @@ function ExpressionDialogContent({
                               >
                                 <option value="==">==</option>
                                 <option value="!=">!=</option>
-                                <option value=">">&gt;</option>
-                                <option value=">=">&gt;=</option>
-                                <option value="<">&lt;</option>
-                                <option value="<=">&lt;=</option>
+                                {!isRestrictedComparisonFormat(clauseSignalFormat) && (
+                                  <>
+                                    <option value=">">&gt;</option>
+                                    <option value=">=">&gt;=</option>
+                                    <option value="<">&lt;</option>
+                                    <option value="<=">&lt;=</option>
+                                  </>
+                                )}
                               </select>
-                              <input
+                              <ClauseValueInput
+                                format={clauseSignalFormat}
                                 value={clause.value}
-                                onChange={(e) =>
+                                onChange={(value) =>
                                   replaceBuilder(
                                     updateExpressionBuilderClause(
                                       draft.builder,
                                       group.id,
                                       clause.id,
-                                      { value: e.target.value },
+                                      { value },
                                     ),
                                   )
                                 }
-                                placeholder="30490 or 0x0800"
-                                className="h-7 rounded border border-border bg-background/90 px-2 font-mono text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:border-primary/40"
                               />
                               <button
                                 type="button"

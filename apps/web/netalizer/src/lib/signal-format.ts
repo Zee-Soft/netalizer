@@ -27,6 +27,23 @@ function formatMac(value: number): string {
 	return parts.join(":");
 }
 
+function formatIpv6(value: string): string | null {
+	try {
+		const normalized = BigInt(value);
+		if (normalized < 0n || normalized > ((1n << 128n) - 1n)) {
+			return null;
+		}
+
+		const parts: string[] = [];
+		for (let shift = 112n; shift >= 0n; shift -= 16n) {
+			parts.push(((normalized >> shift) & 0xffffn).toString(16));
+		}
+		return parts.join(":");
+	} catch {
+		return null;
+	}
+}
+
 function formatTimestamp(value: number, divisor: number): string {
 	const ms = Math.trunc(value / divisor);
 	return new Date(ms).toISOString();
@@ -71,6 +88,9 @@ function formatByType(
 	signals?: Record<string, unknown> | null,
 ): string | null {
 	switch (format) {
+		case "boolean":
+		case "tf":
+			return Math.trunc(value) === 0 ? "false" : "true";
 		case "ipv4_address":
 			return formatIpv4(value);
 		case "mac_address":
@@ -133,7 +153,12 @@ export function formatSignalValue(
 	signals?: Record<string, unknown> | null,
 ): string {
 	if (value == null) return "";
-	if (typeof value === "string") return value;
+	if (typeof value === "string") {
+		if (format === "ipv6_address") {
+			return formatIpv6(value) ?? value;
+		}
+		return value;
+	}
 	if (typeof value === "boolean") return value ? "true" : "false";
 
 	if (typeof value === "number") {

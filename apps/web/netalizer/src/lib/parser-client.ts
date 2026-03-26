@@ -7,6 +7,7 @@ import type {
 	ParsedCapture,
 	ParsedCaptureMessagesPage,
 	ParsedMessage,
+	SignalValue,
 	UploadCaptureResponse,
 } from '@/types/analysis'
 
@@ -144,6 +145,36 @@ async function evaluateExpressionViaApi(
 	return response.json() as Promise<{ matchedCount: number; matchingIds: string[] }>
 }
 
+async function evaluateSignalViaApi(
+	valueExpression: string,
+	includeExpression: string,
+	messages: ParsedMessage[],
+	apiBaseUrl: string,
+): Promise<{ matchedCount: number; points: Array<{ messageId: string; value: SignalValue }> }> {
+	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/evaluate-signal`, {
+		method: 'POST',
+		headers: buildHeaders('application/json'),
+		body: JSON.stringify({
+			valueExpression,
+			includeExpression,
+			messages: messages.map((message) => ({
+				id: message.id,
+				flattenedSignals: message.flattenedSignals,
+			})),
+		}),
+	})
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Signal request failed with status ${response.status}`)
+	}
+
+	return response.json() as Promise<{
+		matchedCount: number
+		points: Array<{ messageId: string; value: SignalValue }>
+	}>
+}
+
 function buildMockPage(capture: ParsedCapture, params?: { offset?: number; limit?: number; query?: string; protocol?: string }) {
 	const offset = params?.offset ?? 0
 	const limit = params?.limit ?? 100
@@ -249,6 +280,15 @@ export async function evaluateCaptureExpression(
 ): Promise<{ matchedCount: number; matchingIds: string[] }> {
 	const apiBaseUrl = getApiBaseUrl()
 	return evaluateExpressionViaApi(expression, messages, apiBaseUrl)
+}
+
+export async function evaluateCaptureSignal(
+	valueExpression: string,
+	includeExpression: string,
+	messages: ParsedMessage[],
+): Promise<{ matchedCount: number; points: Array<{ messageId: string; value: SignalValue }> }> {
+	const apiBaseUrl = getApiBaseUrl()
+	return evaluateSignalViaApi(valueExpression, includeExpression, messages, apiBaseUrl)
 }
 
 export function saveCaptureSession(capture: CaptureSession) {

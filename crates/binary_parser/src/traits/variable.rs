@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
-use core::fmt::Debug;
 use core::fmt;
+use core::fmt::Debug;
 use core::str::FromStr;
+use num_traits::ToPrimitive;
 
 use crate::expression::Number;
 use crate::number_from_u64;
@@ -37,7 +38,7 @@ impl fmt::Display for SignalFormat {
       SignalFormat::MacAddress => write!(f, "mac_address"),
       SignalFormat::Ipv4Address => write!(f, "ipv4_address"),
       SignalFormat::Ipv6Address => write!(f, "ipv6_address"),
-      SignalFormat::TrueFalse => write!(f, "tf"),
+      SignalFormat::TrueFalse => write!(f, "boolean"),
       SignalFormat::UnixTimestamp => write!(f, "unix_timestamp"),
       SignalFormat::UnixTimespec => write!(f, "unix_timespec"),
     }
@@ -55,7 +56,7 @@ impl FromStr for SignalFormat {
       "mac_address" => Ok(SignalFormat::MacAddress),
       "ipv4_address" => Ok(SignalFormat::Ipv4Address),
       "ipv6_address" => Ok(SignalFormat::Ipv6Address),
-      "tf" => Ok(SignalFormat::TrueFalse),
+      "tf" | "boolean" => Ok(SignalFormat::TrueFalse),
       "unix_timestamp" => Ok(SignalFormat::UnixTimestamp),
       "unix_timespec" => Ok(SignalFormat::UnixTimespec),
       _ => Err(format!("unknown signal format: {s}")),
@@ -77,8 +78,99 @@ pub trait Variable: Send + Sync {
 
   fn get_value(&self, inst: &dyn VariableInstance) -> Option<Number>;
   fn get_value_as_string(&self, inst: &dyn VariableInstance) -> Option<String> {
-    self.get_value(inst).map(|f| f.to_string())
+    self
+      .get_value(inst)
+      .map(|value| format_number_with_signal_format(&value, self.get_format()))
   }
+}
+
+pub fn format_number_with_signal_format(value: &Number, format: Option<SignalFormat>) -> String {
+  match format {
+    Some(SignalFormat::Hex) => format_integer_hex(value).unwrap_or_else(|| value.to_string()),
+    Some(SignalFormat::HexDecimal) => {
+      format_integer_hex_decimal(value).unwrap_or_else(|| value.to_string())
+    }
+    Some(SignalFormat::Ipv4Address) => format_ipv4(value).unwrap_or_else(|| value.to_string()),
+    Some(SignalFormat::Ipv6Address) => format_ipv6(value).unwrap_or_else(|| value.to_string()),
+    Some(SignalFormat::MacAddress) => format_mac(value).unwrap_or_else(|| value.to_string()),
+    Some(SignalFormat::TrueFalse) => format_boolean(value).unwrap_or_else(|| value.to_string()),
+    _ => value.to_string(),
+  }
+}
+
+fn format_integer_hex(value: &Number) -> Option<String> {
+  if !value.is_integer() {
+    return None;
+  }
+
+  let integer = value.to_integer();
+  if integer < 0.into() {
+    Some(format!("-0x{}", (-integer).to_str_radix(16)))
+  } else {
+    Some(format!("0x{}", integer.to_str_radix(16)))
+  }
+}
+
+fn format_integer_hex_decimal(value: &Number) -> Option<String> {
+  Some(format!("{} ({})", value, format_integer_hex(value)?))
+}
+
+fn format_ipv4(value: &Number) -> Option<String> {
+  if !value.is_integer() {
+    return None;
+  }
+
+  let value = value.to_integer().to_u32()?;
+  Some(format!(
+    "{}.{}.{}.{}",
+    (value >> 24) & 0xff,
+    (value >> 16) & 0xff,
+    (value >> 8) & 0xff,
+    value & 0xff,
+  ))
+}
+
+fn format_ipv6(value: &Number) -> Option<String> {
+  if !value.is_integer() {
+    return None;
+  }
+
+  let value = value.to_integer().to_u128()?;
+  let mut parts = Vec::with_capacity(8);
+  for shift in (0..8).rev() {
+    let segment = ((value >> (shift * 16)) & 0xffff) as u16;
+    parts.push(format!("{:x}", segment));
+  }
+  Some(parts.join(":"))
+}
+
+fn format_mac(value: &Number) -> Option<String> {
+  if !value.is_integer() {
+    return None;
+  }
+
+  let value = value.to_integer().to_u64()?;
+  Some(format!(
+    "{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
+    (value >> 40) & 0xff,
+    (value >> 32) & 0xff,
+    (value >> 24) & 0xff,
+    (value >> 16) & 0xff,
+    (value >> 8) & 0xff,
+    value & 0xff,
+  ))
+}
+
+fn format_boolean(value: &Number) -> Option<String> {
+  if !value.is_integer() {
+    return None;
+  }
+
+  Some(if value.to_integer() == 0.into() {
+    "false".to_string()
+  } else {
+    "true".to_string()
+  })
 }
 
 impl Debug for dyn Variable {

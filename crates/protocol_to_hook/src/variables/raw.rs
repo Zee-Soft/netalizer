@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use binary_parser::{Endianess, Expression, Number, SignalFormat, Tag, Variable, VariableInstance};
+use binary_parser::{format_number_with_signal_format, Endianess, Expression, Number, SignalFormat, Tag, Variable, VariableInstance};
 
 use crate::traits::EditableVariable;
 
@@ -92,6 +92,6 @@ impl Variable for RawVariable {
   }
 
   fn get_value_as_string(&self, inst: &dyn VariableInstance) -> Option<String> {
-    Some(self.get_value(inst)?.to_string())
+    Some(format_number_with_signal_format(&self.get_value(inst)?, self.format))
   }
 }

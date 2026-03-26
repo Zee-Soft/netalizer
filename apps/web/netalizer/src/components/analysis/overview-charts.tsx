@@ -1,5 +1,14 @@
-import { useMemo, useState } from "react";
-import { getMessageSummary } from "@/lib/message-summary";
+import { Plus, Save } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { evaluateCaptureSignal } from "@/lib/parser-client";
+import { formatSignalValue, getSignalFormat } from "@/lib/signal-format";
+import {
+  createSavedSignalDefinition,
+  deleteSignalDefinition,
+  listSavedSignals,
+  saveSignalDefinition,
+  type SavedSignalDefinition,
+} from "@/lib/signal-presets";
 import {
   Area,
   AreaChart,
@@ -16,15 +25,27 @@ import type { ParsedMessage, SignalValue } from "@/types/analysis";
 interface SignalViewProps {
   messages: ParsedMessage[];
   selectedMessageId: string | null;
+  signalFormats?: Record<string, string>;
 }
 
 interface SignalPoint {
   messageId: string;
   index: number;
-  timestamp: string;
-  protocol: string;
-  summary: string;
   value: number;
+}
+
+interface SignalCatalogEntry {
+  path: string;
+  protocol: string;
+  count: number;
+  sample: string;
+  format?: string;
+  numericCount: number;
+}
+
+interface SignalCatalogGroup {
+  protocol: string;
+  signals: SignalCatalogEntry[];
 }
 
 function isNumericSignalValue(value: SignalValue): value is number {
@@ -42,62 +63,240 @@ function formatSignalNumber(value: number): string {
   return value.toLocaleString(undefined, { maximumFractionDigits: 6 });
 }
 
-export function SignalView({
-  messages,
-  selectedMessageId,
-}: Readonly<SignalViewProps>) {
-  const availableSignals = useMemo(() => {
-    const counts = new Map<string, number>();
+function getProtocolPrefix(path: string) {
+  const prefix = path.split(".", 1)[0]?.trim();
+  return prefix || "other";
+}
 
-    for (const message of messages) {
-      for (const [key, value] of Object.entries(message.flattenedSignals)) {
-        if (!isNumericSignalValue(value)) {
-          continue;
+function collectSignalCatalog(
+  messages: ParsedMessage[],
+  signalFormats: Record<string, string>,
+): SignalCatalogEntry[] {
+  const catalog = new Map<
+    string,
+    { count: number; sample: string; format?: string; numericCount: number }
+  >();
+
+  for (const [path, format] of Object.entries(signalFormats)) {
+    catalog.set(path, {
+      count: 0,
+      sample: "",
+      format,
+      numericCount: 0,
+    });
+  }
+
+  for (const message of messages) {
+    for (const [path, value] of Object.entries(message.flattenedSignals)) {
+      const format = getSignalFormat(signalFormats, path, value, message.flattenedSignals);
+      const sample = formatSignalValue(value, format, path, message.flattenedSignals);
+      const existing = catalog.get(path);
+      if (existing) {
+        existing.count += 1;
+        existing.numericCount += isNumericSignalValue(value) ? 1 : 0;
+        if (!existing.sample && sample) {
+          existing.sample = sample;
         }
-        counts.set(key, (counts.get(key) ?? 0) + 1);
+        if (!existing.format && format) {
+          existing.format = format;
+        }
+        continue;
       }
+
+      catalog.set(path, {
+        count: 1,
+        sample,
+        format,
+        numericCount: isNumericSignalValue(value) ? 1 : 0,
+      });
     }
+  }
 
-    return [...counts.entries()]
-      .sort(
-        (left, right) => right[1] - left[1] || left[0].localeCompare(right[0]),
-      )
-      .map(([key]) => key);
-  }, [messages]);
+  return [...catalog.entries()]
+    .map(([path, meta]) => ({
+      path,
+      protocol: getProtocolPrefix(path),
+      count: meta.count,
+      sample: meta.sample || meta.format || "",
+      format: meta.format ?? signalFormats[path],
+      numericCount: meta.numericCount,
+    }))
+    .sort(
+      (left, right) =>
+        left.protocol.localeCompare(right.protocol) ||
+        right.numericCount - left.numericCount ||
+        right.count - left.count ||
+        left.path.localeCompare(right.path),
+    );
+}
 
-  const [requestedSignal, setRequestedSignal] = useState<string>("");
-  const selectedSignal = availableSignals.includes(requestedSignal)
-    ? requestedSignal
-    : (availableSignals[0] ?? "");
+function groupSignalCatalog(signals: SignalCatalogEntry[]): SignalCatalogGroup[] {
+  const grouped = new Map<string, SignalCatalogEntry[]>();
 
-  const signalSeries = useMemo<SignalPoint[]>(() => {
-    if (!selectedSignal) {
-      return [];
+  for (const signal of signals) {
+    const existing = grouped.get(signal.protocol);
+    if (existing) {
+      existing.push(signal);
+      continue;
     }
+    grouped.set(signal.protocol, [signal]);
+  }
 
-    return messages.flatMap((message) => {
-      const value = message.flattenedSignals[selectedSignal];
-      if (!isNumericSignalValue(value)) {
+  return [...grouped.entries()].map(([protocol, groupedSignals]) => ({
+    protocol,
+    signals: groupedSignals,
+  }));
+}
+
+function cloneSavedSignalDefinition(signal: SavedSignalDefinition): SavedSignalDefinition {
+  return { ...signal };
+}
+
+function appendExpressionToken(expression: string, token: string) {
+  const trimmed = expression.trimEnd();
+  if (!trimmed) {
+    return token;
+  }
+
+  const needsSpacing = /[a-zA-Z0-9_.)\]]$/.test(trimmed);
+  return `${trimmed}${needsSpacing ? " " : ""}${token}`;
+}
+
+async function buildCustomSignalSeries(
+  definition: SavedSignalDefinition,
+  messages: ParsedMessage[],
+): Promise<SignalPoint[]> {
+  const valueExpression = definition.valueExpression.trim();
+  if (!valueExpression) {
+    return [];
+  }
+
+  const result = await evaluateCaptureSignal(
+    valueExpression,
+    definition.includeExpression.trim(),
+    messages,
+  );
+  const messageById = new Map(messages.map((message) => [message.id, message]));
+
+  return result.points
+    .flatMap((point) => {
+      const message = messageById.get(point.messageId);
+      if (!message || !isNumericSignalValue(point.value)) {
         return [];
       }
 
-      return [
-        {
-          messageId: message.id,
-          index: message.index,
-          timestamp: message.timestamp,
-          protocol: message.protocol,
-          summary: getMessageSummary(message),
-          value,
-        },
-      ];
-    });
-  }, [messages, selectedSignal]);
+      return [{
+        messageId: message.id,
+        index: message.index,
+        value: point.value,
+      }];
+    })
+    .sort((left, right) => left.index - right.index);
+}
+
+export function SignalView({
+  messages,
+  selectedMessageId,
+  signalFormats = {},
+}: Readonly<SignalViewProps>) {
+  const signalCatalog = useMemo(
+    () => collectSignalCatalog(messages, signalFormats),
+    [messages, signalFormats],
+  );
+  const signalGroups = useMemo(
+    () => groupSignalCatalog(signalCatalog),
+    [signalCatalog],
+  );
+  const [savedSignals, setSavedSignals] = useState<SavedSignalDefinition[]>(() =>
+    listSavedSignals(),
+  );
+  const [selectedSignalId, setSelectedSignalId] = useState<string | null>(null);
+  const [isCreatingSignal, setIsCreatingSignal] = useState(false);
+  const [draftSignal, setDraftSignal] = useState<SavedSignalDefinition>(() =>
+    createSavedSignalDefinition(),
+  );
+  const [editorError, setEditorError] = useState<string | null>(null);
+  const [chartError, setChartError] = useState<string | null>(null);
+  const [signalPending, setSignalPending] = useState(false);
+  const [resolvedCustomSeries, setResolvedCustomSeries] = useState<SignalPoint[]>([]);
+  const [activeExpressionField, setActiveExpressionField] = useState<"value" | "include">("value");
+
+  const activeSavedSignal = useMemo(
+    () => savedSignals.find((signal) => signal.id === selectedSignalId) ?? null,
+    [savedSignals, selectedSignalId],
+  );
+  const showSignalEditor = isCreatingSignal || activeSavedSignal != null;
+  const previewSignalDefinition = showSignalEditor
+    ? draftSignal
+    : activeSavedSignal;
+
+  useEffect(() => {
+    if (savedSignals.length === 0) {
+      if (selectedSignalId != null) {
+        setSelectedSignalId(null);
+      }
+      return;
+    }
+
+    if (!savedSignals.some((signal) => signal.id === selectedSignalId)) {
+      setSelectedSignalId(savedSignals[0].id);
+    }
+  }, [savedSignals, selectedSignalId]);
+
+  useEffect(() => {
+    if (!activeSavedSignal || isCreatingSignal) {
+      return;
+    }
+
+    setDraftSignal(cloneSavedSignalDefinition(activeSavedSignal));
+    setEditorError(null);
+  }, [activeSavedSignal, isCreatingSignal]);
+
+  useEffect(() => {
+    if (!previewSignalDefinition) {
+      setResolvedCustomSeries([]);
+      setChartError(null);
+      setSignalPending(false);
+      return;
+    }
+
+    let cancelled = false;
+    setSignalPending(true);
+    setChartError(null);
+
+    void buildCustomSignalSeries(previewSignalDefinition, messages)
+      .then((series) => {
+        if (cancelled) {
+          return;
+        }
+
+        setResolvedCustomSeries(series);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) {
+          return;
+        }
+
+        setResolvedCustomSeries([]);
+        setChartError(
+          error instanceof Error ? error.message : "Failed to evaluate signal conditions",
+        );
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setSignalPending(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [messages, previewSignalDefinition]);
+
+  const signalSeries = resolvedCustomSeries;
 
   const selectedPoint = useMemo(
-    () =>
-      signalSeries.find((point) => point.messageId === selectedMessageId) ??
-      null,
+    () => signalSeries.find((point) => point.messageId === selectedMessageId) ?? null,
     [selectedMessageId, signalSeries],
   );
 
@@ -120,187 +319,381 @@ export function SignalView({
       max,
       latest: signalSeries.at(-1)?.value ?? signalSeries[0].value,
       delta:
-        (signalSeries.at(-1)?.value ?? signalSeries[0].value) -
-        signalSeries[0].value,
+        (signalSeries.at(-1)?.value ?? signalSeries[0].value) - signalSeries[0].value,
     };
   }, [signalSeries]);
 
-  const recentPoints = useMemo(
-    () => signalSeries.slice(-10).reverse(),
-    [signalSeries],
-  );
+  function startNewSignal() {
+    setDraftSignal(createSavedSignalDefinition());
+    setEditorError(null);
+    setIsCreatingSignal(true);
+  }
 
-  if (!availableSignals.length) {
+  function selectSignal(signalId: string) {
+    setSelectedSignalId(signalId);
+    setIsCreatingSignal(false);
+    setEditorError(null);
+  }
+
+  function insertSignalPath(path: string) {
+    setDraftSignal((current) => {
+      if (activeExpressionField === "include") {
+        return {
+          ...current,
+          includeExpression: appendExpressionToken(current.includeExpression, path),
+        };
+      }
+
+      return {
+        ...current,
+        valueExpression: appendExpressionToken(current.valueExpression, path),
+      };
+    });
+  }
+
+  function handleSaveSignal() {
+    try {
+      const saved = saveSignalDefinition(draftSignal);
+      const nextSignals = listSavedSignals();
+      setSavedSignals(nextSignals);
+      setDraftSignal(cloneSavedSignalDefinition(saved));
+      setSelectedSignalId(saved.id);
+      setEditorError(null);
+      setIsCreatingSignal(false);
+    } catch (error) {
+      setEditorError(error instanceof Error ? error.message : "Failed to save signal");
+    }
+  }
+
+  function handleDeleteSignal(signalId: string) {
+    deleteSignalDefinition(signalId);
+    const nextSignals = listSavedSignals();
+    setSavedSignals(nextSignals);
+    setEditorError(null);
+
+    if (selectedSignalId === signalId) {
+      setDraftSignal(createSavedSignalDefinition());
+      setIsCreatingSignal(false);
+    }
+  }
+
+  if (!savedSignals.length && signalCatalog.length === 0) {
     return (
       <div className="flex h-full items-center justify-center text-[11px] text-muted-foreground">
-        No numeric signals in the current message set.
+        No signals available in the current message set.
       </div>
     );
   }
 
   return (
     <div className="grid h-full min-h-0 grid-cols-1 gap-2 xl:grid-cols-[1.2fr_0.8fr]">
-      {/* Chart pane */}
       <div className="flex min-h-0 flex-col rounded border border-border bg-card/30">
         <div className="flex h-7 shrink-0 items-center justify-between gap-2 border-b border-border px-2">
           <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-            Trace
+            {previewSignalDefinition?.name?.trim() || "Signal Preview"}
           </span>
-          <select
-            value={selectedSignal}
-            onChange={(event) => setRequestedSignal(event.target.value)}
-            className="h-5 max-w-[240px] truncate rounded border border-border bg-background/60 px-1.5 text-[11px] text-foreground outline-none"
+          <button
+            type="button"
+            onClick={startNewSignal}
+            className="inline-flex h-5 items-center gap-1 rounded border border-border bg-background/60 px-1.5 text-[10px] text-muted-foreground transition-colors hover:border-primary/30 hover:text-primary"
           >
-            {availableSignals.map((signal) => (
-              <option key={signal} value={signal}>
-                {signal}
-              </option>
-            ))}
-          </select>
+            <Plus className="h-3 w-3" />
+            Create Signal
+          </button>
         </div>
         <div className="min-h-0 flex-1 p-1">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart
-              data={signalSeries}
-              margin={{ left: 8, right: 8, top: 6, bottom: 4 }}
-            >
-              <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-              <XAxis
-                dataKey="index"
-                tick={{ fontSize: 9 }}
-                tickLine={false}
-                axisLine={false}
-              />
-              <YAxis
-                tick={{ fontSize: 9 }}
-                tickLine={false}
-                axisLine={false}
-                width={40}
-              />
-              <Tooltip
-                contentStyle={{
-                  background: "rgba(18,18,18,0.96)",
-                  border: "1px solid rgba(255,255,255,0.08)",
-                  fontSize: 10,
-                  padding: "4px 8px",
-                }}
-                formatter={(value) => [
-                  formatSignalNumber(Number(value ?? 0)),
-                  selectedSignal,
-                ]}
-                labelFormatter={(label) => `#${label}`}
-              />
-              {selectedPoint ? (
-                <ReferenceLine
-                  x={selectedPoint.index}
-                  stroke="rgba(248,250,252,0.4)"
-                  strokeDasharray="3 3"
-                />
-              ) : null}
-              <Area
-                type="monotone"
-                dataKey="value"
-                stroke="oklch(0.72 0.14 85)"
-                fill="oklch(0.72 0.14 85 / 0.12)"
-                strokeWidth={1.5}
-              />
-              <Line
-                type="monotone"
-                dataKey="value"
-                stroke="oklch(0.72 0.14 85)"
-                strokeWidth={1.5}
-                dot={false}
-                activeDot={{
-                  r: 4,
-                  fill: "#f8fafc",
-                  stroke: "oklch(0.72 0.14 85)",
-                  strokeWidth: 2,
-                }}
-              />
-            </AreaChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-
-      {/* Stats pane */}
-      <div className="flex min-h-0 flex-col rounded border border-border bg-card/30">
-        <div className="flex h-7 shrink-0 items-center border-b border-border px-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-          Summary
-        </div>
-        <div className="flex-1 overflow-y-auto p-2">
-          {stats ? (
-            <div className="space-y-2">
-              <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                {[
-                  { label: "Samples", value: `${stats.samples}` },
-                  { label: "Latest", value: formatSignalNumber(stats.latest) },
-                  {
-                    label: "Min / Max",
-                    value: `${formatSignalNumber(stats.min)} / ${formatSignalNumber(stats.max)}`,
-                  },
-                  { label: "Delta", value: formatSignalNumber(stats.delta) },
-                ].map((s) => (
-                  <div
-                    key={s.label}
-                    className="rounded border border-border bg-background/40 px-2 py-1.5"
-                  >
-                    <div className="text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
-                      {s.label}
-                    </div>
-                    <div className="mt-0.5 font-mono text-[11px] text-foreground">
-                      {s.value}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {selectedPoint ? (
-                <div className="rounded border border-border bg-background/40 p-2 text-[11px]">
-                  <div className="mb-1 text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
-                    Selected
-                  </div>
-                  <div className="grid grid-cols-[56px_1fr] gap-x-2 gap-y-px">
-                    <span className="text-muted-foreground">Index</span>
-                    <span className="font-mono">{selectedPoint.index}</span>
-                    <span className="text-muted-foreground">Value</span>
-                    <span className="font-mono">
-                      {formatSignalNumber(selectedPoint.value)}
-                    </span>
-                    <span className="text-muted-foreground">Protocol</span>
-                    <span>{selectedPoint.protocol}</span>
-                  </div>
-                </div>
-              ) : null}
-
-              <div className="rounded border border-border bg-background/40 p-2">
-                <div className="mb-1 text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
-                  Recent
-                </div>
-                <div className="space-y-px text-[10px]">
-                  {recentPoints.map((point) => (
-                    <div
-                      key={point.messageId}
-                      className={`grid grid-cols-[32px_72px_1fr] gap-1.5 rounded px-1 py-0.5 ${point.messageId === selectedMessageId ? "bg-primary/10" : ""}`}
-                    >
-                      <span className="font-mono text-muted-foreground">
-                        {point.index}
-                      </span>
-                      <span className="font-mono text-foreground">
-                        {formatSignalNumber(point.value)}
-                      </span>
-                      <span className="truncate text-muted-foreground">
-                        {point.summary}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
+          {!previewSignalDefinition ? (
+            <div className="flex h-full items-center justify-center px-6 text-center text-[11px] text-muted-foreground">
+              Create a signal first, then choose the value variable and expression filter for each rule.
             </div>
+          ) : signalPending ? (
+            <div className="flex h-full items-center justify-center text-[11px] text-muted-foreground">
+              Resolving signal…
+            </div>
+          ) : chartError ? (
+            <div className="flex h-full items-center justify-center px-6 text-center text-[11px] text-destructive">
+              {chartError}
+            </div>
+          ) : signalSeries.length > 0 ? (
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart
+                data={signalSeries}
+                margin={{ left: 8, right: 8, top: 6, bottom: 4 }}
+              >
+                <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                <XAxis
+                  dataKey="index"
+                  tick={{ fontSize: 9 }}
+                  tickLine={false}
+                  axisLine={false}
+                />
+                <YAxis
+                  tick={{ fontSize: 9 }}
+                  tickLine={false}
+                  axisLine={false}
+                  width={40}
+                />
+                <Tooltip
+                  contentStyle={{
+                    background: "rgba(18,18,18,0.96)",
+                    border: "1px solid rgba(255,255,255,0.08)",
+                    fontSize: 10,
+                    padding: "4px 8px",
+                  }}
+                  formatter={(value) => [
+                    formatSignalNumber(Number(value ?? 0)),
+                    previewSignalDefinition.name.trim() || "signal",
+                  ]}
+                  labelFormatter={(label) => `#${label}`}
+                />
+                {selectedPoint ? (
+                  <ReferenceLine
+                    x={selectedPoint.index}
+                    stroke="rgba(248,250,252,0.4)"
+                    strokeDasharray="3 3"
+                  />
+                ) : null}
+                <Area
+                  type="monotone"
+                  dataKey="value"
+                  stroke="oklch(0.72 0.14 85)"
+                  fill="oklch(0.72 0.14 85 / 0.12)"
+                  strokeWidth={1.5}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="value"
+                  stroke="oklch(0.72 0.14 85)"
+                  strokeWidth={1.5}
+                  dot={false}
+                  activeDot={{
+                    r: 4,
+                    fill: "#f8fafc",
+                    stroke: "oklch(0.72 0.14 85)",
+                    strokeWidth: 2,
+                  }}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
           ) : (
             <div className="flex h-full items-center justify-center text-[11px] text-muted-foreground">
               No numeric samples for this signal.
             </div>
           )}
+        </div>
+        <div className="grid shrink-0 grid-cols-4 gap-px border-t border-border bg-border">
+          {[
+            { label: "Samples", value: stats ? `${stats.samples}` : "-" },
+            { label: "Latest", value: stats ? formatSignalNumber(stats.latest) : "-" },
+            {
+              label: "Range",
+              value: stats
+                ? `${formatSignalNumber(stats.min)} - ${formatSignalNumber(stats.max)}`
+                : "-",
+            },
+            { label: "Delta", value: stats ? formatSignalNumber(stats.delta) : "-" },
+          ].map((entry) => (
+            <div
+              key={entry.label}
+              className="bg-card/30 px-2 py-1.5"
+            >
+              <div className="text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
+                {entry.label}
+              </div>
+              <div className="mt-0.5 truncate font-mono text-[11px] text-foreground">
+                {entry.value}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex min-h-0 flex-col rounded border border-border bg-card/30">
+        <div className="flex h-7 shrink-0 items-center justify-between border-b border-border px-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+          <span>Signals</span>
+          <span className="text-[9px] font-medium normal-case tracking-normal text-muted-foreground">
+            {savedSignals.length} saved
+          </span>
+        </div>
+        <div className="flex-1 overflow-y-auto p-2">
+          <div className="space-y-2">
+            {savedSignals.length > 0 ? (
+              <div className="rounded border border-border bg-background/40 p-2">
+                <div className="mb-2 text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
+                  Saved Signals
+                </div>
+                <div className="space-y-1">
+                  {savedSignals.map((signal) => {
+                    const isActive = !isCreatingSignal && signal.id === selectedSignalId;
+                    return (
+                      <button
+                        key={signal.id}
+                        type="button"
+                        onClick={() => selectSignal(signal.id)}
+                        className={`flex w-full items-center justify-between rounded border px-2 py-1.5 text-left text-[11px] transition-colors ${
+                          isActive
+                            ? "border-primary/40 bg-primary/10 text-foreground"
+                            : "border-border bg-background/30 text-muted-foreground hover:border-primary/30 hover:text-foreground"
+                        }`}
+                      >
+                        <span className="truncate font-medium">{signal.name}</span>
+                        <span className="shrink-0 text-[10px] text-muted-foreground">
+                          {signal.includeExpression.trim() ? "filtered" : "all messages"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+
+            {showSignalEditor ? (
+              <div className="rounded border border-border bg-background/40 p-2">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <div className="text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
+                    Signal Definition
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {!isCreatingSignal && selectedSignalId ? (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteSignal(selectedSignalId)}
+                        className="inline-flex h-6 items-center rounded border border-border px-2 text-[10px] text-muted-foreground transition-colors hover:border-destructive/30 hover:text-destructive"
+                      >
+                        Delete
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={handleSaveSignal}
+                      className="inline-flex h-6 items-center gap-1 rounded border border-border bg-background/60 px-2 text-[10px] text-muted-foreground transition-colors hover:border-primary/30 hover:text-primary"
+                    >
+                      <Save className="h-3 w-3" />
+                      Save
+                    </button>
+                  </div>
+                </div>
+
+                <input
+                  value={draftSignal.name}
+                  onChange={(event) => {
+                    setDraftSignal((current) => ({ ...current, name: event.target.value }));
+                    if (editorError) {
+                      setEditorError(null);
+                    }
+                  }}
+                  placeholder="Signal name"
+                  className="mb-2 h-8 w-full rounded border border-border bg-background/60 px-2 text-[12px] text-foreground outline-none focus:border-primary/40"
+                />
+
+                <div className="mb-2 text-[10px] text-muted-foreground">
+                  Define one expression for the value and another expression for which messages should contribute points.
+                </div>
+
+                <div className="space-y-2">
+                  <div className="rounded border border-border bg-background/30 p-2">
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <span className="text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
+                        Value Expression
+                      </span>
+                      <span className="text-[10px] text-muted-foreground">
+                        Numeric result per included message
+                      </span>
+                    </div>
+                    <textarea
+                      value={draftSignal.valueExpression}
+                      onFocus={() => setActiveExpressionField("value")}
+                      onChange={(event) => {
+                        setDraftSignal((current) => ({
+                          ...current,
+                          valueExpression: event.target.value,
+                        }));
+                        if (editorError) {
+                          setEditorError(null);
+                        }
+                      }}
+                      placeholder="udp.length * 8"
+                      className="min-h-20 w-full resize-y rounded border border-border bg-background/60 px-2 py-1.5 font-mono text-[11px] text-foreground outline-none focus:border-primary/40"
+                    />
+                  </div>
+
+                  <div className="rounded border border-border bg-background/30 p-2">
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <span className="text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
+                        Include Expression
+                      </span>
+                      <span className="text-[10px] text-muted-foreground">
+                        Blank means every message is eligible
+                      </span>
+                    </div>
+                    <textarea
+                      value={draftSignal.includeExpression}
+                      onFocus={() => setActiveExpressionField("include")}
+                      onChange={(event) => {
+                        setDraftSignal((current) => ({
+                          ...current,
+                          includeExpression: event.target.value,
+                        }));
+                      }}
+                      placeholder="dhcp || udp.dstport == 67"
+                      className="min-h-20 w-full resize-y rounded border border-border bg-background/60 px-2 py-1.5 font-mono text-[11px] text-foreground outline-none focus:border-primary/40"
+                    />
+                  </div>
+
+                  {signalCatalog.length > 0 ? (
+                    <div className="rounded border border-border bg-background/30 p-2">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <span className="text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
+                          Variable Reference
+                        </span>
+                        <span className="text-[10px] text-muted-foreground">
+                          Click to insert into the {activeExpressionField === "value" ? "value" : "include"} expression
+                        </span>
+                      </div>
+                      <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+                        {signalGroups.map((group) => (
+                          <div key={group.protocol}>
+                            <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                              {group.protocol}
+                            </div>
+                            <div className="space-y-1">
+                              {group.signals.map((signal) => (
+                                <button
+                                  key={signal.path}
+                                  type="button"
+                                  onClick={() => insertSignalPath(signal.path)}
+                                  className="flex w-full items-center justify-between gap-2 rounded border border-border bg-background/40 px-2 py-1 text-left text-[11px] text-muted-foreground transition-colors hover:border-primary/30 hover:text-foreground"
+                                >
+                                  <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-foreground">
+                                    {signal.path}
+                                  </span>
+                                  <span className="max-w-28 shrink-0 truncate text-[10px] text-muted-foreground">
+                                    {signal.sample}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="mt-2 text-[10px] text-muted-foreground">
+                  The value expression is evaluated only for messages that satisfy the include expression.
+                </div>
+
+                {editorError ? (
+                  <div className="mt-2 text-[11px] text-destructive">{editorError}</div>
+                ) : null}
+              </div>
+            ) : (
+              <div className="rounded border border-dashed border-border px-3 py-4 text-[11px] text-muted-foreground">
+                Select a saved signal or create a new one.
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>
