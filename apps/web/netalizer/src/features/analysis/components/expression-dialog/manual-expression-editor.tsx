@@ -1,4 +1,4 @@
-import { Binary, ChevronRight, Sparkles } from "lucide-react";
+import { Binary, ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SignalEntry } from "@/features/analysis/components/expression-dialog/signal-catalog";
 
@@ -149,6 +149,69 @@ interface ManualExpressionEditorProps {
   validationMessage?: string | null;
 }
 
+interface ExpressionSyntaxHelpButtonProps {
+  validationMessage?: string | null;
+  validationState?: "idle" | "validating" | "invalid" | "valid";
+}
+
+export function ExpressionSyntaxHelpButton({
+  validationMessage = null,
+  validationState = "idle",
+}: Readonly<ExpressionSyntaxHelpButtonProps>) {
+  const hasValidationError = validationState === "invalid";
+
+  return (
+    <div className="group relative">
+      <button
+        type="button"
+        className={`inline-flex h-6 w-6 items-center justify-center rounded-full border bg-background/55 text-[11px] font-semibold transition-colors focus-visible:outline-none ${
+          hasValidationError
+            ? "border-destructive/60 text-destructive hover:border-destructive hover:text-destructive focus-visible:border-destructive"
+            : "border-border text-muted-foreground hover:border-primary/25 hover:text-foreground focus-visible:border-primary/30 focus-visible:text-foreground"
+        }`}
+        aria-label="Expression syntax help"
+      >
+        !
+      </button>
+      <div className={`pointer-events-none absolute right-0 top-full z-40 mt-2 w-[320px] rounded-xl border p-3 opacity-0 shadow-2xl transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 ${
+        hasValidationError
+          ? "border-destructive/50 bg-destructive/10"
+          : "border-border/90 bg-card/96"
+      }`}>
+        <div className={`text-[10px] font-semibold uppercase tracking-[0.16em] ${
+          hasValidationError ? "text-destructive" : "text-muted-foreground"
+        }`}>
+          {hasValidationError ? "Hint · Invalid" : "Hint"}
+        </div>
+        <div className="mt-2 space-y-2">
+          {hasValidationError && validationMessage ? (
+            <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-2 text-[11px] text-destructive">
+              {validationMessage}
+            </div>
+          ) : null}
+          <div className="space-y-1.5 text-[11px] text-muted-foreground">
+            <p>
+              Expression syntax: +, -, *, /, %, **, ==, !=, &&, ||, &gt;, &lt;, hex like 0x0800, paths like ipv4.protocol.
+            </p>
+            <p>
+              Use field paths and operators together, for example <span className="font-mono text-foreground">udp.length * 8</span> or <span className="font-mono text-foreground">udp.dst_port == 67 && ipv4.protocol == 17</span>.
+            </p>
+            <p>
+              Value expressions should return a number. Filter expressions should return <span className="font-mono text-foreground">true</span> or <span className="font-mono text-foreground">false</span>.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
+            <span className="rounded border border-border bg-background/55 px-1.5 py-0.5 font-mono text-foreground">Tab</span>
+            <span>accept</span>
+            <span className="rounded border border-border bg-background/55 px-1.5 py-0.5 font-mono text-foreground">Esc</span>
+            <span>dismiss</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function ManualExpressionEditor({
   value,
   signals,
@@ -158,24 +221,13 @@ export function ManualExpressionEditor({
   validationMessage = null,
 }: Readonly<ManualExpressionEditorProps>) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const operatorStripRef = useRef<HTMLDivElement | null>(null);
-  const popularFieldsRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const suggestionsRef = useRef<HTMLDivElement | null>(null);
   const [cursorPos, setCursorPos] = useState(0);
   const [suggestionIndex, setSuggestionIndex] = useState(0);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [dropdownPosition, setDropdownPosition] = useState<DropdownPosition | null>(null);
-  const [showOperatorLeftFade, setShowOperatorLeftFade] = useState(false);
-  const [showOperatorRightFade, setShowOperatorRightFade] = useState(false);
-  const [showOperatorScrollbar, setShowOperatorScrollbar] = useState(false);
-  const [operatorThumbWidth, setOperatorThumbWidth] = useState(0);
-  const [operatorThumbOffset, setOperatorThumbOffset] = useState(0);
-  const [showPopularFieldsLeftFade, setShowPopularFieldsLeftFade] = useState(false);
-  const [showPopularFieldsRightFade, setShowPopularFieldsRightFade] = useState(false);
-  const [showPopularFieldsScrollbar, setShowPopularFieldsScrollbar] = useState(false);
-  const [popularFieldsThumbWidth, setPopularFieldsThumbWidth] = useState(0);
-  const [popularFieldsThumbOffset, setPopularFieldsThumbOffset] = useState(0);
+  const [isFocused, setIsFocused] = useState(false);
 
   const activeToken = useMemo(() => getTokenAtCursor(value, cursorPos).token, [cursorPos, value]);
   const popularSignals = useMemo(
@@ -209,73 +261,11 @@ export function ManualExpressionEditor({
       .slice(0, 12);
   }, [activeToken, signals, suggestionsOpen]);
 
-  const updateOperatorOverflow = useCallback(() => {
-    const operatorStrip = operatorStripRef.current;
-    if (!operatorStrip) {
-      setShowOperatorLeftFade(false);
-      setShowOperatorRightFade(false);
-      setShowOperatorScrollbar(false);
-      setOperatorThumbWidth(0);
-      setOperatorThumbOffset(0);
-      return;
-    }
-
-    const { scrollLeft, clientWidth, scrollWidth } = operatorStrip;
-    const maxScrollLeft = Math.max(0, scrollWidth - clientWidth);
-    setShowOperatorLeftFade(scrollLeft > 4);
-    setShowOperatorRightFade(maxScrollLeft - scrollLeft > 4);
-
-    const hasOverflow = scrollWidth - clientWidth > 4;
-    setShowOperatorScrollbar(hasOverflow);
-
-    if (!hasOverflow || clientWidth <= 0) {
-      setOperatorThumbWidth(0);
-      setOperatorThumbOffset(0);
-      return;
-    }
-
-    const trackWidth = clientWidth;
-    const thumbWidth = Math.max(32, (clientWidth / scrollWidth) * trackWidth);
-    const maxThumbOffset = Math.max(0, trackWidth - thumbWidth);
-    const thumbOffset = maxScrollLeft > 0 ? (scrollLeft / maxScrollLeft) * maxThumbOffset : 0;
-
-    setOperatorThumbWidth(thumbWidth);
-    setOperatorThumbOffset(thumbOffset);
-  }, []);
-
-  const updatePopularFieldsOverflow = useCallback(() => {
-    const popularFields = popularFieldsRef.current;
-    if (!popularFields) {
-      setShowPopularFieldsLeftFade(false);
-      setShowPopularFieldsRightFade(false);
-      setShowPopularFieldsScrollbar(false);
-      setPopularFieldsThumbWidth(0);
-      setPopularFieldsThumbOffset(0);
-      return;
-    }
-
-    const { scrollLeft, clientWidth, scrollWidth } = popularFields;
-    const maxScrollLeft = Math.max(0, scrollWidth - clientWidth);
-    setShowPopularFieldsLeftFade(scrollLeft > 4);
-    setShowPopularFieldsRightFade(maxScrollLeft - scrollLeft > 4);
-
-    const hasOverflow = scrollWidth - clientWidth > 4;
-    setShowPopularFieldsScrollbar(hasOverflow);
-
-    if (!hasOverflow || clientWidth <= 0) {
-      setPopularFieldsThumbWidth(0);
-      setPopularFieldsThumbOffset(0);
-      return;
-    }
-
-    const trackWidth = clientWidth;
-    const thumbWidth = Math.max(32, (clientWidth / scrollWidth) * trackWidth);
-    const maxThumbOffset = Math.max(0, trackWidth - thumbWidth);
-    const thumbOffset = maxScrollLeft > 0 ? (scrollLeft / maxScrollLeft) * maxThumbOffset : 0;
-
-    setPopularFieldsThumbWidth(thumbWidth);
-    setPopularFieldsThumbOffset(thumbOffset);
-  }, []);
+  const hasExactSignalMatch = useMemo(() => {
+    const query = activeToken.trim().toLowerCase();
+    if (query.length < 1) return false;
+    return signals.some((signal) => signal.path.toLowerCase() === query);
+  }, [activeToken, signals]);
 
   const updateDropdownPosition = useCallback(() => {
     const textarea = textareaRef.current;
@@ -408,234 +398,66 @@ export function ManualExpressionEditor({
     };
   }, [suggestionsOpen, updateDropdownPosition]);
 
-  useEffect(() => {
-    updateOperatorOverflow();
-
-    const operatorStrip = operatorStripRef.current;
-    if (!operatorStrip) return;
-
-    const handleScroll = () => updateOperatorOverflow();
-    const handleResize = () => updateOperatorOverflow();
-
-    operatorStrip.addEventListener("scroll", handleScroll, { passive: true });
-    window.addEventListener("resize", handleResize);
-    return () => {
-      operatorStrip.removeEventListener("scroll", handleScroll);
-      window.removeEventListener("resize", handleResize);
-    };
-  }, [updateOperatorOverflow]);
-
-  useEffect(() => {
-    updatePopularFieldsOverflow();
-
-    const popularFields = popularFieldsRef.current;
-    if (!popularFields) return;
-
-    const handleScroll = () => updatePopularFieldsOverflow();
-    const handleResize = () => updatePopularFieldsOverflow();
-
-    popularFields.addEventListener("scroll", handleScroll, { passive: true });
-    window.addEventListener("resize", handleResize);
-    return () => {
-      popularFields.removeEventListener("scroll", handleScroll);
-      window.removeEventListener("resize", handleResize);
-    };
-  }, [popularSignals, updatePopularFieldsOverflow]);
-
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-1.5 rounded-xl border border-border bg-card/25 p-1.5">
-        <div className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-primary/20 bg-primary/8 px-2 py-1 text-[10px] font-medium uppercase tracking-[0.16em] text-primary">
-          <Sparkles className="h-3 w-3" />
-          Expression Assist
-        </div>
-        <div className="group/operator-strip relative min-w-0 flex-1 overflow-hidden">
-          {showOperatorLeftFade ? (
-            <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-8 bg-gradient-to-r from-card via-card/80 to-transparent" />
-          ) : null}
-          {showOperatorRightFade ? (
-            <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-8 bg-gradient-to-l from-card via-card/80 to-transparent" />
-          ) : null}
-          <div className="space-y-1">
-            <div
-              ref={operatorStripRef}
-              className="operator-scroll flex min-w-0 items-center gap-1.5 overflow-x-auto whitespace-nowrap pr-2"
-            >
-              {OPERATOR_SNIPPETS.map((snippet) => (
-                <button
-                  key={snippet.label}
-                  type="button"
-                  onClick={() => replaceSelection(snippet.insertText, snippet.caretOffset ?? snippet.insertText.length)}
-                  className="inline-flex h-7 shrink-0 items-center rounded-lg border border-border bg-background/55 px-2.5 font-mono text-[11px] text-muted-foreground transition-colors hover:border-primary/25 hover:text-foreground"
-                >
-                  {snippet.label}
-                </button>
-              ))}
-            </div>
-            {showOperatorScrollbar ? (
-              <div className="relative h-[4px] overflow-hidden rounded-full bg-border/35 opacity-0 transition-opacity duration-150 group-hover/operator-strip:opacity-100 group-focus-within/operator-strip:opacity-100">
-                <div
-                  className="absolute top-0 h-[4px] rounded-full bg-primary/45 transition-[left,width] duration-75"
-                  style={{
-                    left: operatorThumbOffset,
-                    width: operatorThumbWidth,
-                  }}
-                />
-              </div>
-            ) : null}
-          </div>
-        </div>
-        <div className="ml-auto flex items-center gap-2">
-          {validationState === "validating" ? (
-            <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
-              Checking...
-            </span>
-          ) : null}
-          {hasValidationError ? (
-            <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-destructive">
-              Invalid
-            </span>
-          ) : null}
-          <div className="group relative">
-            <button
-              type="button"
-              className={`inline-flex h-6 w-6 items-center justify-center rounded-full border bg-background/55 text-[11px] font-semibold transition-colors focus-visible:outline-none ${
-                hasValidationError
-                  ? "border-destructive/60 text-destructive hover:border-destructive hover:text-destructive focus-visible:border-destructive"
-                  : "border-border text-muted-foreground hover:border-primary/25 hover:text-foreground focus-visible:border-primary/30 focus-visible:text-foreground"
-              }`}
-              aria-label="Expression syntax help"
-            >
-              !
-            </button>
-            <div className={`pointer-events-none absolute right-0 top-full z-40 mt-2 w-[320px] rounded-xl border p-3 opacity-0 shadow-2xl transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 ${
-              hasValidationError
-                ? "border-destructive/50 bg-destructive/10"
-                : "border-border/90 bg-card/96"
-            }`}>
-              <div className={`text-[10px] font-semibold uppercase tracking-[0.16em] ${
-                hasValidationError ? "text-destructive" : "text-muted-foreground"
-              }`}>
-                {hasValidationError ? "Hint · Invalid" : "Hint"}
-              </div>
-              <div className="mt-2 space-y-2">
-                {hasValidationError && validationMessage ? (
-                  <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-2 text-[11px] text-destructive">
-                    {validationMessage}
-                  </div>
-                ) : null}
-                <p className="text-[11px] text-muted-foreground">
-                  Rust expression syntax: +, -, *, /, %, **, ==, !=, &amp;&amp;, ||,
-                  &gt;, &lt;, hex like 0x0800, paths like ipv4.protocol
-                </p>
-                <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
-                  <span className="rounded border border-border bg-background/55 px-1.5 py-0.5 font-mono text-foreground">Tab</span>
-                  <span>accept</span>
-                  <span className="rounded border border-border bg-background/55 px-1.5 py-0.5 font-mono text-foreground">Esc</span>
-                  <span>dismiss</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="rounded-xl border border-border bg-card/25 p-2">
-        <div className="mb-2 flex items-center gap-2 overflow-hidden">
-          <span className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-            Recent signals
-          </span>
-          <div className="group/recent-signals relative min-w-0 flex-1 overflow-hidden">
-            {showPopularFieldsLeftFade ? (
-              <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-10 bg-gradient-to-r from-card via-card/80 to-transparent" />
-            ) : null}
-            {showPopularFieldsRightFade ? (
-              <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-10 bg-gradient-to-l from-card via-card/80 to-transparent" />
-            ) : null}
-            <div className="space-y-1">
-              <div
-                ref={popularFieldsRef}
-                className="recent-signals-scroll flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto whitespace-nowrap pr-2"
-              >
-                {popularSignals.map((signal) => (
-                  <button
-                    key={signal.path}
-                    type="button"
-                    onClick={() => replaceSelection(signal.path)}
-                    className="inline-flex h-6 shrink-0 items-center rounded-full border border-border bg-background/45 px-2.5 font-mono text-[10px] text-muted-foreground transition-colors hover:border-primary/25 hover:text-foreground"
-                  >
-                    {signal.path}
-                  </button>
-                ))}
-              </div>
-              {showPopularFieldsScrollbar ? (
-                <div className="relative h-[4px] overflow-hidden rounded-full bg-border/35 opacity-0 transition-opacity duration-150 group-hover/recent-signals:opacity-100 group-focus-within/recent-signals:opacity-100">
-                  <div
-                    className="absolute top-0 h-[4px] rounded-full bg-primary/45 transition-[left,width] duration-75"
-                    style={{
-                      left: popularFieldsThumbOffset,
-                      width: popularFieldsThumbWidth,
-                    }}
-                  />
-                </div>
-              ) : null}
-            </div>
-          </div>
-        </div>
-
+      <div className="rounded-xl border border-border bg-card p-2">
         <div ref={containerRef} className="relative">
-        <textarea
-          ref={textareaRef}
-          placeholder={placeholder}
-          value={value}
-          onChange={(event) => {
-            onChange(event.target.value);
-            syncCursorAndSuggestions(event.target);
-          }}
-          onClick={(event) =>
-            syncCursorAndSuggestions(event.target as HTMLTextAreaElement)
-          }
-          onFocus={(event) => syncCursorAndSuggestions(event.target)}
-          onKeyDown={(event) => {
-            if (!suggestionsOpen || autocompleteSuggestions.length === 0) return;
-            if (event.key === "ArrowDown") {
-              event.preventDefault();
-              setSuggestionIndex((index) =>
-                index < autocompleteSuggestions.length - 1 ? index + 1 : 0,
-              );
-            } else if (event.key === "ArrowUp") {
-              event.preventDefault();
-              setSuggestionIndex((index) =>
-                index > 0 ? index - 1 : autocompleteSuggestions.length - 1,
-              );
-            } else if (event.key === "Enter" || event.key === "Tab") {
-              event.preventDefault();
-              acceptSuggestion(autocompleteSuggestions[suggestionIndex].path);
-            } else if (event.key === "Escape") {
-              event.preventDefault();
-              setSuggestionsOpen(false);
+          <textarea
+            ref={textareaRef}
+            placeholder={placeholder}
+            value={value}
+            onChange={(event) => {
+              onChange(event.target.value);
+              syncCursorAndSuggestions(event.target);
+            }}
+            onClick={(event) =>
+              syncCursorAndSuggestions(event.target as HTMLTextAreaElement)
             }
-          }}
-          aria-invalid={hasValidationError}
-          className={`min-h-36 w-full resize-y rounded-xl border bg-background/70 px-3 py-3 font-mono text-xs leading-6 text-foreground placeholder:text-muted-foreground/50 outline-none transition-colors ${
-            hasValidationError
-              ? "border-destructive/70 focus:border-destructive"
-              : "border-border focus:border-primary/40"
-          }`}
-        />
+            onFocus={(event) => {
+              setIsFocused(true);
+              syncCursorAndSuggestions(event.target);
+            }}
+            onBlur={() => setIsFocused(false)}
+            onKeyDown={(event) => {
+              if (!suggestionsOpen || autocompleteSuggestions.length === 0) return;
+              if (event.key === "ArrowDown") {
+                event.preventDefault();
+                setSuggestionIndex((index) =>
+                  index < autocompleteSuggestions.length - 1 ? index + 1 : 0,
+                );
+              } else if (event.key === "ArrowUp") {
+                event.preventDefault();
+                setSuggestionIndex((index) =>
+                  index > 0 ? index - 1 : autocompleteSuggestions.length - 1,
+                );
+              } else if (event.key === "Enter" || event.key === "Tab") {
+                event.preventDefault();
+                acceptSuggestion(autocompleteSuggestions[suggestionIndex].path);
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                setSuggestionsOpen(false);
+              }
+            }}
+            aria-invalid={hasValidationError}
+            className={`min-h-36 w-full resize-y rounded-xl border bg-background px-3 py-3 font-mono text-xs leading-6 text-foreground placeholder:text-muted-foreground/50 outline-none transition-colors ${
+              hasValidationError
+                ? "border-destructive/70 focus:border-destructive"
+                : "border-border focus:border-primary/40"
+            }`}
+          />
 
         {suggestionsOpen && autocompleteSuggestions.length > 0 && dropdownPosition && (
           <div
             ref={suggestionsRef}
-            className="absolute z-50 overflow-hidden rounded-2xl border border-border/90 bg-card/96 shadow-2xl backdrop-blur-sm"
+            className="absolute z-50 overflow-hidden rounded-xl border border-border bg-popover shadow-xl"
             style={{
               top: dropdownPosition.top,
               left: dropdownPosition.left,
               width: dropdownPosition.width,
             }}
           >
-            <div className="flex items-center justify-between border-b border-border bg-background/70 px-3 py-2">
-              <div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+            <div className="flex items-center justify-between border-b border-border bg-muted/30 px-3 py-2">
+              <div className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
                 <Binary className="h-3 w-3 text-primary" />
                 Suggestions
               </div>
@@ -643,7 +465,7 @@ export function ManualExpressionEditor({
                 <span className="font-mono text-foreground">Enter</span> accept
               </div>
             </div>
-            <div className="max-h-64 overflow-y-auto p-1.5">
+            <div className="max-h-64 overflow-y-auto p-1">
             {autocompleteSuggestions.map((signal, index) => (
               <button
                 key={signal.path}
@@ -652,50 +474,40 @@ export function ManualExpressionEditor({
                   event.preventDefault();
                   acceptSuggestion(signal.path);
                 }}
-                className={`flex w-full items-start gap-3 rounded-xl px-3 py-2 text-left transition-colors ${
+                className={`flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors ${
                   index === suggestionIndex
-                    ? "bg-primary/12 text-foreground"
-                    : "text-muted-foreground hover:bg-accent/70 hover:text-foreground"
+                    ? "border-primary/25 bg-primary/8 text-foreground"
+                    : "border-transparent text-muted-foreground hover:border-border hover:bg-accent/40 hover:text-foreground"
                 }`}
               >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate font-mono text-xs text-foreground">
-                      {highlightMatch(signal.path, activeToken)}
-                    </span>
-                    <span className="shrink-0 rounded-full border border-border bg-background/60 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
-                      {signal.protocol}
-                    </span>
-                    {signal.format ? (
-                      <span className="shrink-0 rounded-full border border-primary/20 bg-primary/8 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.14em] text-primary">
-                        {signal.format}
-                      </span>
-                    ) : null}
-                  </div>
-                  <div className="mt-1 flex items-center gap-2 text-[10px] text-muted-foreground">
-                    <span className="min-w-0 flex-1 truncate">{signal.sample || "No sample"}</span>
-                    <span className="shrink-0 tabular-nums">{signal.count} hits</span>
-                  </div>
-                </div>
-                <ChevronRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />
+                <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
+                  {highlightMatch(signal.path, activeToken)}
+                </span>
+                <span className="shrink-0 rounded-full border border-border bg-background px-1.5 py-0.5 text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
+                  {signal.protocol}
+                </span>
+                <ChevronRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />
               </button>
             ))}
             </div>
           </div>
         )}
 
-        {suggestionsOpen && autocompleteSuggestions.length === 0 && activeToken.trim() && dropdownPosition ? (
+        {suggestionsOpen && autocompleteSuggestions.length === 0 && activeToken.trim() && dropdownPosition && !hasExactSignalMatch ? (
           <div
             ref={suggestionsRef}
-            className="absolute z-50 rounded-2xl border border-border/90 bg-card/96 px-4 py-3 shadow-2xl backdrop-blur-sm"
+            className="absolute z-50 rounded-xl border border-border bg-popover px-4 py-3 shadow-xl"
             style={{
               top: dropdownPosition.top,
               left: dropdownPosition.left,
               width: dropdownPosition.width,
             }}
           >
-            <div className="text-xs font-medium text-foreground">No matching fields</div>
-            <div className="mt-1 text-[11px] text-muted-foreground">
+            <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+              <Binary className="h-3.5 w-3.5 text-muted-foreground" />
+              No matching fields
+            </div>
+            <div className="mt-1 text-[11px] leading-5 text-muted-foreground">
               Try a protocol prefix like <span className="font-mono text-foreground">udp</span>, <span className="font-mono text-foreground">ipv4</span>, or <span className="font-mono text-foreground">someip</span>.
             </div>
           </div>
@@ -704,6 +516,54 @@ export function ManualExpressionEditor({
         {validationMessage ? (
           <div className={`mt-2 px-1 text-[11px] ${hasValidationError ? "text-destructive" : "text-muted-foreground"}`}>
             {validationMessage}
+          </div>
+        ) : null}
+        {isFocused ? (
+          <div className="mt-3 space-y-2 border-t border-border pt-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {OPERATOR_SNIPPETS.map((snippet) => (
+                <button
+                  key={snippet.label}
+                  type="button"
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                    replaceSelection(snippet.insertText, snippet.caretOffset ?? snippet.insertText.length);
+                  }}
+                  className="inline-flex h-7 shrink-0 items-center rounded-lg border border-border bg-background px-2.5 font-mono text-[11px] text-muted-foreground transition-colors hover:border-primary/25 hover:text-foreground"
+                >
+                  {snippet.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {popularSignals.map((signal) => (
+                <button
+                  key={signal.path}
+                  type="button"
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                    replaceSelection(signal.path);
+                  }}
+                  className="inline-flex h-6 shrink-0 items-center rounded-full border border-border bg-background px-2.5 font-mono text-[10px] text-muted-foreground transition-colors hover:border-primary/25 hover:text-foreground"
+                >
+                  {signal.path}
+                </button>
+              ))}
+            </div>
+            {validationState === "validating" || hasValidationError ? (
+              <div className="flex items-center justify-end gap-2 px-1">
+                {validationState === "validating" ? (
+                  <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+                    Checking...
+                  </span>
+                ) : null}
+                {hasValidationError ? (
+                  <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-destructive">
+                    Invalid
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>

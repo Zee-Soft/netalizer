@@ -35,6 +35,7 @@ interface SignalViewProps {
 const SIGNAL_PANEL_DEFAULT_WIDTH = 336;
 const SIGNAL_PANEL_MIN_WIDTH = 280;
 const SIGNAL_PANEL_MAX_WIDTH = 520;
+const SIGNAL_PANEL_COLLAPSE_THRESHOLD = 120;
 const SIGNAL_PANEL_STORAGE_KEY = "netalizer.signalPanelWidth";
 const SIGNAL_SERIES_COLORS = [
   "oklch(0.72 0.14 85)",
@@ -131,7 +132,11 @@ function canUseLocalStorage() {
   return typeof window !== "undefined" && typeof window.localStorage !== "undefined";
 }
 
-function clampSignalPanelWidth(width: number) {
+function normalizeSignalPanelWidth(width: number) {
+  if (width <= SIGNAL_PANEL_COLLAPSE_THRESHOLD) {
+    return 0;
+  }
+
   return Math.min(SIGNAL_PANEL_MAX_WIDTH, Math.max(SIGNAL_PANEL_MIN_WIDTH, width));
 }
 
@@ -144,7 +149,7 @@ function readSignalPanelWidth() {
   const parsed = raw ? Number.parseInt(raw, 10) : NaN;
 
   return Number.isFinite(parsed)
-    ? clampSignalPanelWidth(parsed)
+    ? normalizeSignalPanelWidth(parsed)
     : SIGNAL_PANEL_DEFAULT_WIDTH;
 }
 
@@ -237,8 +242,6 @@ export function SignalView({
   const [includeValidationError, setIncludeValidationError] = useState<string | null>(null);
   const [valueValidationPending, setValueValidationPending] = useState(false);
   const [includeValidationPending, setIncludeValidationPending] = useState(false);
-  const [confirmDeleteSignalId, setConfirmDeleteSignalId] = useState<string | null>(null);
-  const [isSignalPanelOpen, setIsSignalPanelOpen] = useState(true);
   const [isSignalSheetOpen, setIsSignalSheetOpen] = useState(false);
   const [signalPanelWidth, setSignalPanelWidth] = useState<number>(() => readSignalPanelWidth());
   const [isResizingSignalPanel, setIsResizingSignalPanel] = useState(false);
@@ -506,7 +509,7 @@ export function SignalView({
       }
 
       const deltaX = resizeState.startX - event.clientX;
-      setSignalPanelWidth(clampSignalPanelWidth(resizeState.startWidth + deltaX));
+      setSignalPanelWidth(normalizeSignalPanelWidth(resizeState.startWidth + deltaX));
     }
 
     function handlePointerUp() {
@@ -523,21 +526,7 @@ export function SignalView({
     };
   }, [isResizingSignalPanel]);
 
-  const desktopGridColumns = isSignalPanelOpen
-    ? `minmax(0,1fr) ${signalPanelWidth}px`
-    : "minmax(0,1fr) 0px";
-
-  const openSignalPanel = useCallback(() => {
-    setIsSignalPanelOpen(true);
-  }, []);
-
-  const closeSignalPanel = useCallback(() => {
-    setIsSignalPanelOpen(false);
-  }, []);
-
-  const openSignalSheet = useCallback(() => {
-    setIsSignalSheetOpen(true);
-  }, []);
+  const desktopGridColumns = `minmax(0,1fr) ${signalPanelWidth}px`;
 
   const startSignalPanelResize = useCallback((event: React.PointerEvent<HTMLButtonElement>) => {
     if (event.button !== 0) {
@@ -593,26 +582,9 @@ export function SignalView({
     };
   }, [primaryPreviewSeries]);
 
-  const previewLabel = useMemo(() => {
-    if (showSignalEditor) {
-      return draftSignal.name.trim() || null;
-    }
-
-    if (resolvedSignalSeries.length === 1) {
-      return resolvedSignalSeries[0]?.name ?? null;
-    }
-
-    if (resolvedSignalSeries.length > 1) {
-      return `${resolvedSignalSeries.length} signals`;
-    }
-
-    return null;
-  }, [draftSignal.name, resolvedSignalSeries, showSignalEditor]);
-
   function startNewSignal() {
     setDraftSignal(createSavedSignalDefinition());
     setEditorError(null);
-    setConfirmDeleteSignalId(null);
     setSignalPanelMode("create");
   }
 
@@ -620,11 +592,11 @@ export function SignalView({
     setSelectedSignalId(signalId);
     setSignalPanelMode("edit");
     setEditorError(null);
-    setConfirmDeleteSignalId(null);
   }
 
   function handleSaveSignal() {
     try {
+      const wasCreatingSignal = signalPanelMode === "create";
       const saved = saveSignalDefinition(draftSignal);
       const nextSignals = listSavedSignals();
       setSavedSignals(nextSignals);
@@ -632,8 +604,7 @@ export function SignalView({
       setSelectedSignalId(saved.id);
       setPlottedSignalIds((current) => (current.includes(saved.id) ? current : [...current, saved.id]));
       setEditorError(null);
-      setConfirmDeleteSignalId(null);
-      setSignalPanelMode("edit");
+      setSignalPanelMode(wasCreatingSignal ? "list" : "edit");
     } catch (error) {
       setEditorError(error instanceof Error ? error.message : "Failed to save signal");
     }
@@ -642,7 +613,6 @@ export function SignalView({
   function exitSignalEditorMode() {
     setSelectedSignalId(null);
     setEditorError(null);
-    setConfirmDeleteSignalId(null);
     setSignalPanelMode("list");
   }
 
@@ -651,7 +621,6 @@ export function SignalView({
     const nextSignals = listSavedSignals();
     setSavedSignals(nextSignals);
     setEditorError(null);
-    setConfirmDeleteSignalId(null);
 
     if (selectedSignalId === signalId) {
       setDraftSignal(createSavedSignalDefinition());
@@ -672,7 +641,7 @@ export function SignalView({
 
   return (
     <div
-      className="grid h-full min-h-0 grid-cols-1 gap-2 xl:[grid-template-columns:var(--signal-layout-columns)]"
+      className="grid h-full min-h-0 grid-cols-1 overflow-hidden xl:[grid-template-columns:var(--signal-layout-columns)]"
       style={{
         ["--signal-layout-columns" as string]: desktopGridColumns,
       }}
@@ -680,11 +649,7 @@ export function SignalView({
       <SignalPreviewCard
         chartError={chartError}
         chartRows={chartRows}
-        isSignalPanelOpen={isSignalPanelOpen}
-        openDesktopSignalPanel={openSignalPanel}
-        openMobileSignalPanel={openSignalSheet}
         plottedSavedSignalsCount={plottedSavedSignals.length}
-        previewLabel={previewLabel}
         resolvedSignalSeries={resolvedSignalSeries}
         selectedChartRow={selectedChartRow}
         showSignalEditor={showSignalEditor}
@@ -693,17 +658,14 @@ export function SignalView({
       />
 
       <div
-        className={isSignalPanelOpen ? "relative hidden min-h-0 xl:block" : "hidden w-0 overflow-hidden xl:block"}
-        aria-hidden={!isSignalPanelOpen}
+        className="relative hidden min-h-0 overflow-visible xl:block"
+        aria-hidden={signalPanelWidth === 0}
       >
         <button
           type="button"
           onPointerDown={startSignalPanelResize}
           aria-label="Resize signals panel"
-          className={isSignalPanelOpen
-            ? "absolute inset-y-0 left-0 z-10 hidden w-3 -translate-x-1/2 cursor-col-resize items-center justify-center xl:flex"
-            : "hidden"
-          }
+          className="absolute inset-y-0 left-0 z-10 hidden w-3 -translate-x-1/2 cursor-col-resize items-center justify-center xl:flex"
         >
           <span className="flex h-full w-full items-center justify-center">
             <Separator
@@ -720,8 +682,6 @@ export function SignalView({
         </button>
         <SignalSidePanel
           canSaveSignal={canSaveSignal}
-          closePanel={closeSignalPanel}
-          confirmDeleteSignalId={confirmDeleteSignalId}
           draftSignal={draftSignal}
           editorError={editorError}
           exitSignalEditorMode={exitSignalEditorMode}
@@ -736,10 +696,8 @@ export function SignalView({
           savedSignals={savedSignals}
           selectSignal={selectSignal}
           selectedSignalId={selectedSignalId}
-          setConfirmDeleteSignalId={setConfirmDeleteSignalId}
           setDraftSignal={setDraftSignal}
           setEditorError={setEditorError}
-          showPanelClose
           showSignalEditor={showSignalEditor}
           signalCatalog={signalCatalog}
           signalPanelMode={signalPanelMode}
@@ -755,7 +713,6 @@ export function SignalView({
         <SheetContent side="right" className="w-[min(calc(100vw-1rem),28rem)] p-0">
           <SignalSidePanel
             canSaveSignal={canSaveSignal}
-            confirmDeleteSignalId={confirmDeleteSignalId}
             draftSignal={draftSignal}
             editorError={editorError}
             exitSignalEditorMode={exitSignalEditorMode}
@@ -770,7 +727,6 @@ export function SignalView({
             savedSignals={savedSignals}
             selectSignal={selectSignal}
             selectedSignalId={selectedSignalId}
-            setConfirmDeleteSignalId={setConfirmDeleteSignalId}
             setDraftSignal={setDraftSignal}
             setEditorError={setEditorError}
             showSignalEditor={showSignalEditor}
