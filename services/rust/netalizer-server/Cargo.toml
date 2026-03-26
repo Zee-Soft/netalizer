@@ -29,12 +29,14 @@ sqlx = { version = "0.8.6", default-features = false, features = [
 	"uuid",
 	"chrono",
 	"macros",
+	"migrate",
 ] }
 tokio = { workspace = true, features = ["full"] }
 tower-http = { version = "=0.5.2", features = ["cors"] }
 utoipa = { version = "5.3.1", features = ["axum_extras", "chrono"] }
 indexmap = { version = "2", features = ["serde"] }
 utoipa-scalar = "0.3.0"
+tempfile = "3.23.0"
 uuid = { version = "1.18.1", features = ["v4", "serde"] }
 
 [dependencies.binary_parser]

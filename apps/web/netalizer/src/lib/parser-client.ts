@@ -3,12 +3,15 @@ import { getMessageSummary } from '@/lib/message-summary'
 import { hydrateParsedMessages } from '@/lib/message-signals'
 import type {
 	CaptureSession,
+	CaptureRecord,
 	ErrorResponse,
 	ParsedCapture,
 	ParsedCaptureMessagesPage,
 	ParsedMessage,
+	ProtocolDatabaseRecord,
 	SignalValue,
 	UploadCaptureResponse,
+	UploadProtocolDatabaseResponse,
 } from '@/types/analysis'
 
 const STORAGE_KEY = 'netalizer.capture'
@@ -65,6 +68,64 @@ async function uploadViaApi(file: File, apiBaseUrl: string): Promise<UploadCaptu
 	}
 
 	return response.json() as Promise<UploadCaptureResponse>
+}
+
+async function uploadDatabaseViaApi(file: File, apiBaseUrl: string): Promise<UploadProtocolDatabaseResponse> {
+	const formData = new FormData()
+	formData.append('file', file)
+
+	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/databases`, {
+		method: 'POST',
+		headers: buildHeaders(),
+		body: formData,
+	})
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Database upload failed with status ${response.status}`)
+	}
+
+	return response.json() as Promise<UploadProtocolDatabaseResponse>
+}
+
+async function listDatabasesViaApi(apiBaseUrl: string): Promise<ProtocolDatabaseRecord[]> {
+	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/databases`, {
+		method: 'GET',
+		headers: buildHeaders(),
+	})
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Database list request failed with status ${response.status}`)
+	}
+
+	return response.json() as Promise<ProtocolDatabaseRecord[]>
+}
+
+async function listCapturesViaApi(apiBaseUrl: string): Promise<CaptureRecord[]> {
+	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/captures`, {
+		method: 'GET',
+		headers: buildHeaders(),
+	})
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Capture list request failed with status ${response.status}`)
+	}
+
+	return response.json() as Promise<CaptureRecord[]>
+}
+
+async function deleteCaptureViaApi(captureId: string, apiBaseUrl: string): Promise<void> {
+	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/captures/${captureId}`, {
+		method: 'DELETE',
+		headers: buildHeaders(),
+	})
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Capture delete failed with status ${response.status}`)
+	}
 }
 
 function normalizePage(page: ParsedCaptureMessagesPage): ParsedCaptureMessagesPage {
@@ -260,6 +321,27 @@ export async function uploadCapture(file: File): Promise<CaptureSession> {
 
 		throw error
 	}
+}
+
+export async function listProtocolDatabases(): Promise<ProtocolDatabaseRecord[]> {
+	const apiBaseUrl = getApiBaseUrl()
+	return listDatabasesViaApi(apiBaseUrl)
+}
+
+export async function listCaptures(): Promise<CaptureRecord[]> {
+	const apiBaseUrl = getApiBaseUrl()
+	return listCapturesViaApi(apiBaseUrl)
+}
+
+export async function deleteCapture(captureId: string): Promise<void> {
+	const apiBaseUrl = getApiBaseUrl()
+	return deleteCaptureViaApi(captureId, apiBaseUrl)
+}
+
+export async function uploadProtocolDatabase(file: File): Promise<ProtocolDatabaseRecord> {
+	const apiBaseUrl = getApiBaseUrl()
+	const response = await uploadDatabaseViaApi(file, apiBaseUrl)
+	return response.database
 }
 
 export async function fetchCaptureMessages(

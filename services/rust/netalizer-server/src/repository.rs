@@ -5,6 +5,8 @@ use uuid::Uuid;
 
 use crate::auth::AuthenticatedToken;
 
+static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./database/migrations");
+
 #[derive(Clone)]
 pub struct Repository {
     pool: PgPool,
@@ -79,6 +81,19 @@ pub struct DbCaptureGroupGrant {
     pub granted_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, FromRow)]
+pub struct DbProtocolDatabase {
+    pub id: Uuid,
+    pub owner_subject: String,
+    pub owner_display_name: Option<String>,
+    pub name: String,
+    pub content_type: Option<String>,
+    pub file_size: i64,
+    pub checksum_sha256: String,
+    pub s3_key: String,
+    pub uploaded_at: DateTime<Utc>,
+}
+
 impl Repository {
     pub async fn connect(database_url: &str) -> Result<Self> {
         let pool = PgPoolOptions::new()
@@ -86,6 +101,11 @@ impl Repository {
             .connect(database_url)
             .await
             .with_context(|| format!("Failed to connect to Postgres {database_url}"))?;
+
+        MIGRATOR
+            .run(&pool)
+            .await
+            .context("Failed to run database migrations")?;
 
         Ok(Self { pool })
     }
@@ -275,6 +295,102 @@ impl Repository {
             .context("Created capture was not found")
     }
 
+    pub async fn create_protocol_database(
+        &self,
+        owner_user_id: Uuid,
+        name: &str,
+        content_type: Option<&str>,
+        file_size: i64,
+        s3_bucket: &str,
+        s3_key: &str,
+        checksum_sha256: &str,
+    ) -> Result<DbProtocolDatabase> {
+        let database_id = sqlx::query_scalar::<_, Uuid>(
+            r#"
+            INSERT INTO protocol_database (
+                owner_user_id,
+                name,
+                content_type,
+                file_size,
+                s3_bucket,
+                s3_key,
+                checksum_sha256
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            RETURNING id
+            "#,
+        )
+        .bind(owner_user_id)
+        .bind(name)
+        .bind(content_type)
+        .bind(file_size)
+        .bind(s3_bucket)
+        .bind(s3_key)
+        .bind(checksum_sha256)
+        .fetch_one(&self.pool)
+        .await?;
+
+        self.get_protocol_database(database_id, owner_user_id)
+            .await?
+            .context("Created protocol database was not found")
+    }
+
+    pub async fn list_protocol_databases(&self, user_id: Uuid) -> Result<Vec<DbProtocolDatabase>> {
+        let databases = sqlx::query_as::<_, DbProtocolDatabase>(
+            r#"
+            SELECT
+                pd.id,
+                owner.external_subject AS owner_subject,
+                owner.display_name AS owner_display_name,
+                pd.name,
+                pd.content_type,
+                pd.file_size,
+                pd.checksum_sha256,
+                pd.s3_key,
+                pd.created_at AS uploaded_at
+            FROM protocol_database pd
+            JOIN app_user owner ON owner.id = pd.owner_user_id
+            WHERE pd.owner_user_id = $1
+            ORDER BY pd.created_at DESC
+            "#,
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(databases)
+    }
+
+    pub async fn get_protocol_database(
+        &self,
+        database_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Option<DbProtocolDatabase>> {
+        let database = sqlx::query_as::<_, DbProtocolDatabase>(
+            r#"
+            SELECT
+                pd.id,
+                owner.external_subject AS owner_subject,
+                owner.display_name AS owner_display_name,
+                pd.name,
+                pd.content_type,
+                pd.file_size,
+                pd.checksum_sha256,
+                pd.s3_key,
+                pd.created_at AS uploaded_at
+            FROM protocol_database pd
+            JOIN app_user owner ON owner.id = pd.owner_user_id
+            WHERE pd.id = $1 AND pd.owner_user_id = $2
+            "#,
+        )
+        .bind(database_id)
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(database)
+    }
+
     pub async fn list_accessible_captures(&self, user_id: Uuid) -> Result<Vec<DbCapture>> {
         let captures = sqlx::query_as::<_, DbCapture>(ACCESSIBLE_CAPTURES_QUERY)
             .bind(user_id)
@@ -353,6 +469,21 @@ impl Repository {
         .await?;
 
         Ok(count > 0)
+    }
+
+    pub async fn delete_capture(&self, capture_id: Uuid, user_id: Uuid) -> Result<bool> {
+        let result = sqlx::query(
+            r#"
+            DELETE FROM capture_file
+            WHERE id = $1 AND owner_user_id = $2
+            "#,
+        )
+        .bind(capture_id)
+        .bind(user_id)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(result.rows_affected() > 0)
     }
 
     pub async fn replace_capture_decode_sectors(

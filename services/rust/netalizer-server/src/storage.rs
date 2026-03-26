@@ -62,6 +62,36 @@ impl CaptureStorage {
         Ok(bytes)
     }
 
+    pub async fn delete_capture(&self, key: &str) -> Result<()> {
+        self.delete_object(key).await
+    }
+
+    pub async fn put_protocol_database(
+        &self,
+        owner_subject: &str,
+        database_id: Uuid,
+        file_name: &str,
+        bytes: &[u8],
+    ) -> Result<String> {
+        let key = format!(
+            "protocol-databases/{}/{}/{}",
+            sanitize_segment(owner_subject),
+            database_id,
+            sanitize_segment(file_name)
+        );
+        let path = ObjectPath::from(key.clone());
+        self.store
+            .put(&path, Bytes::copy_from_slice(bytes).into())
+            .await?;
+        Ok(key)
+    }
+
+    pub async fn get_protocol_database(&self, key: &str) -> Result<Bytes> {
+        let path = ObjectPath::from(key.to_string());
+        let bytes = self.store.get(&path).await?.bytes().await?;
+        Ok(bytes)
+    }
+
     pub async fn put_decoded_sector<T: Serialize>(
         &self,
         capture_id: Uuid,
@@ -77,6 +107,12 @@ impl CaptureStorage {
         let path = ObjectPath::from(key.to_string());
         let bytes = self.store.get(&path).await?.bytes().await?;
         Ok(serde_json::from_slice(bytes.as_ref())?)
+    }
+
+    pub async fn delete_object(&self, key: &str) -> Result<()> {
+        let path = ObjectPath::from(key.to_string());
+        self.store.delete(&path).await?;
+        Ok(())
     }
 
     async fn put_json<T: Serialize>(&self, key: &str, value: &T) -> Result<()> {

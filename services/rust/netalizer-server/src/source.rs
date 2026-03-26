@@ -12,7 +12,9 @@ pub fn parse_capture_frames(data: &[u8]) -> Result<Vec<CapturedFrame>> {
         return Ok(mf4_parser::parse(data)?
             .into_iter()
             .map(|record| match record {
-                Record::Ethernet(record) => build_captured_frame(record.timestamp_nanos, 3, 0, record.frame),
+                Record::Ethernet(record) => {
+                    build_captured_frame(record.timestamp_nanos, 3, 0, record.frame)
+                }
                 Record::Can(record) => {
                     build_captured_frame(record.timestamp_nanos, 1, 0, build_can_payload(record))
                 }

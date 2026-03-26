@@ -1,5 +1,6 @@
 import { Plus, Save } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { ManualExpressionEditor } from "@/components/analysis/expression-dialog/manual-expression-editor";
 import { evaluateCaptureSignal } from "@/lib/parser-client";
 import { formatSignalValue, getSignalFormat } from "@/lib/signal-format";
 import {
@@ -41,11 +42,7 @@ interface SignalCatalogEntry {
   sample: string;
   format?: string;
   numericCount: number;
-}
-
-interface SignalCatalogGroup {
-  protocol: string;
-  signals: SignalCatalogEntry[];
+  lastSeenOrder?: number;
 }
 
 function isNumericSignalValue(value: SignalValue): value is number {
@@ -74,8 +71,15 @@ function collectSignalCatalog(
 ): SignalCatalogEntry[] {
   const catalog = new Map<
     string,
-    { count: number; sample: string; format?: string; numericCount: number }
+    {
+      count: number;
+      sample: string;
+      format?: string;
+      numericCount: number;
+      lastSeenOrder: number;
+    }
   >();
+  let signalOrder = 0;
 
   for (const [path, format] of Object.entries(signalFormats)) {
     catalog.set(path, {
@@ -83,17 +87,20 @@ function collectSignalCatalog(
       sample: "",
       format,
       numericCount: 0,
+      lastSeenOrder: -1,
     });
   }
 
   for (const message of messages) {
     for (const [path, value] of Object.entries(message.flattenedSignals)) {
+      signalOrder += 1;
       const format = getSignalFormat(signalFormats, path, value, message.flattenedSignals);
       const sample = formatSignalValue(value, format, path, message.flattenedSignals);
       const existing = catalog.get(path);
       if (existing) {
         existing.count += 1;
         existing.numericCount += isNumericSignalValue(value) ? 1 : 0;
+        existing.lastSeenOrder = signalOrder;
         if (!existing.sample && sample) {
           existing.sample = sample;
         }
@@ -108,6 +115,7 @@ function collectSignalCatalog(
         sample,
         format,
         numericCount: isNumericSignalValue(value) ? 1 : 0,
+        lastSeenOrder: signalOrder,
       });
     }
   }
@@ -120,6 +128,7 @@ function collectSignalCatalog(
       sample: meta.sample || meta.format || "",
       format: meta.format ?? signalFormats[path],
       numericCount: meta.numericCount,
+      lastSeenOrder: meta.lastSeenOrder,
     }))
     .sort(
       (left, right) =>
@@ -130,36 +139,8 @@ function collectSignalCatalog(
     );
 }
 
-function groupSignalCatalog(signals: SignalCatalogEntry[]): SignalCatalogGroup[] {
-  const grouped = new Map<string, SignalCatalogEntry[]>();
-
-  for (const signal of signals) {
-    const existing = grouped.get(signal.protocol);
-    if (existing) {
-      existing.push(signal);
-      continue;
-    }
-    grouped.set(signal.protocol, [signal]);
-  }
-
-  return [...grouped.entries()].map(([protocol, groupedSignals]) => ({
-    protocol,
-    signals: groupedSignals,
-  }));
-}
-
 function cloneSavedSignalDefinition(signal: SavedSignalDefinition): SavedSignalDefinition {
   return { ...signal };
-}
-
-function appendExpressionToken(expression: string, token: string) {
-  const trimmed = expression.trimEnd();
-  if (!trimmed) {
-    return token;
-  }
-
-  const needsSpacing = /[a-zA-Z0-9_.)\]]$/.test(trimmed);
-  return `${trimmed}${needsSpacing ? " " : ""}${token}`;
 }
 
 async function buildCustomSignalSeries(
@@ -203,10 +184,6 @@ export function SignalView({
     () => collectSignalCatalog(messages, signalFormats),
     [messages, signalFormats],
   );
-  const signalGroups = useMemo(
-    () => groupSignalCatalog(signalCatalog),
-    [signalCatalog],
-  );
   const [savedSignals, setSavedSignals] = useState<SavedSignalDefinition[]>(() =>
     listSavedSignals(),
   );
@@ -219,7 +196,10 @@ export function SignalView({
   const [chartError, setChartError] = useState<string | null>(null);
   const [signalPending, setSignalPending] = useState(false);
   const [resolvedCustomSeries, setResolvedCustomSeries] = useState<SignalPoint[]>([]);
-  const [activeExpressionField, setActiveExpressionField] = useState<"value" | "include">("value");
+  const [valueValidationError, setValueValidationError] = useState<string | null>(null);
+  const [includeValidationError, setIncludeValidationError] = useState<string | null>(null);
+  const [valueValidationPending, setValueValidationPending] = useState(false);
+  const [includeValidationPending, setIncludeValidationPending] = useState(false);
 
   const activeSavedSignal = useMemo(
     () => savedSignals.find((signal) => signal.id === selectedSignalId) ?? null,
@@ -251,6 +231,86 @@ export function SignalView({
     setDraftSignal(cloneSavedSignalDefinition(activeSavedSignal));
     setEditorError(null);
   }, [activeSavedSignal, isCreatingSignal]);
+
+  useEffect(() => {
+    const valueExpression = draftSignal.valueExpression.trim();
+    if (!valueExpression) {
+      setValueValidationPending(false);
+      setValueValidationError(null);
+      return;
+    }
+
+    let cancelled = false;
+    const timeoutId = window.setTimeout(() => {
+      if (cancelled) return;
+      setValueValidationPending(true);
+      setValueValidationError(null);
+
+      void evaluateCaptureSignal(valueExpression, "", [])
+        .then(() => {
+          if (!cancelled) {
+            setValueValidationError(null);
+          }
+        })
+        .catch((error: unknown) => {
+          if (!cancelled) {
+            setValueValidationError(
+              error instanceof Error ? error.message : "Failed to validate value expression",
+            );
+          }
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setValueValidationPending(false);
+          }
+        });
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeoutId);
+    };
+  }, [draftSignal.valueExpression]);
+
+  useEffect(() => {
+    const includeExpression = draftSignal.includeExpression.trim();
+    if (!includeExpression) {
+      setIncludeValidationPending(false);
+      setIncludeValidationError(null);
+      return;
+    }
+
+    let cancelled = false;
+    const timeoutId = window.setTimeout(() => {
+      if (cancelled) return;
+      setIncludeValidationPending(true);
+      setIncludeValidationError(null);
+
+      void evaluateCaptureSignal("1", includeExpression, [])
+        .then(() => {
+          if (!cancelled) {
+            setIncludeValidationError(null);
+          }
+        })
+        .catch((error: unknown) => {
+          if (!cancelled) {
+            setIncludeValidationError(
+              error instanceof Error ? error.message : "Failed to validate include expression",
+            );
+          }
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setIncludeValidationPending(false);
+          }
+        });
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeoutId);
+    };
+  }, [draftSignal.includeExpression]);
 
   useEffect(() => {
     if (!previewSignalDefinition) {
@@ -335,22 +395,6 @@ export function SignalView({
     setEditorError(null);
   }
 
-  function insertSignalPath(path: string) {
-    setDraftSignal((current) => {
-      if (activeExpressionField === "include") {
-        return {
-          ...current,
-          includeExpression: appendExpressionToken(current.includeExpression, path),
-        };
-      }
-
-      return {
-        ...current,
-        valueExpression: appendExpressionToken(current.valueExpression, path),
-      };
-    });
-  }
-
   function handleSaveSignal() {
     try {
       const saved = saveSignalDefinition(draftSignal);
@@ -363,6 +407,22 @@ export function SignalView({
     } catch (error) {
       setEditorError(error instanceof Error ? error.message : "Failed to save signal");
     }
+  }
+
+  function exitCreateSignalMode() {
+    if (!isCreatingSignal) {
+      return;
+    }
+
+    if (savedSignals.length > 0) {
+      const fallbackSignalId = selectedSignalId ?? savedSignals[0]?.id ?? null;
+      if (fallbackSignalId) {
+        setSelectedSignalId(fallbackSignalId);
+      }
+    }
+
+    setEditorError(null);
+    setIsCreatingSignal(false);
   }
 
   function handleDeleteSignal(signalId: string) {
@@ -392,14 +452,6 @@ export function SignalView({
           <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
             {previewSignalDefinition?.name?.trim() || "Signal Preview"}
           </span>
-          <button
-            type="button"
-            onClick={startNewSignal}
-            className="inline-flex h-5 items-center gap-1 rounded border border-border bg-background/60 px-1.5 text-[10px] text-muted-foreground transition-colors hover:border-primary/30 hover:text-primary"
-          >
-            <Plus className="h-3 w-3" />
-            Create Signal
-          </button>
         </div>
         <div className="min-h-0 flex-1 p-1">
           {!previewSignalDefinition ? (
@@ -509,11 +561,21 @@ export function SignalView({
       </div>
 
       <div className="flex min-h-0 flex-col rounded border border-border bg-card/30">
-        <div className="flex h-7 shrink-0 items-center justify-between border-b border-border px-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-          <span>Signals</span>
-          <span className="text-[9px] font-medium normal-case tracking-normal text-muted-foreground">
-            {savedSignals.length} saved
-          </span>
+        <div className="flex h-7 shrink-0 items-center justify-between border-b border-border px-2">
+          <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+            <span>Signals</span>
+            <span className="text-[9px] font-medium normal-case tracking-normal text-muted-foreground">
+              {savedSignals.length} saved
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={startNewSignal}
+            className="inline-flex h-5 items-center gap-1 rounded border border-border bg-background/60 px-1.5 text-[10px] text-muted-foreground transition-colors hover:border-primary/30 hover:text-primary"
+          >
+            <Plus className="h-3 w-3" />
+            Create Signal
+          </button>
         </div>
         <div className="flex-1 overflow-y-auto p-2">
           <div className="space-y-2">
@@ -554,6 +616,15 @@ export function SignalView({
                     Signal Definition
                   </div>
                   <div className="flex items-center gap-1">
+                    {isCreatingSignal ? (
+                      <button
+                        type="button"
+                        onClick={exitCreateSignalMode}
+                        className="inline-flex h-6 items-center rounded border border-border px-2 text-[10px] text-muted-foreground transition-colors hover:border-primary/30 hover:text-foreground"
+                      >
+                        Back
+                      </button>
+                    ) : null}
                     {!isCreatingSignal && selectedSignalId ? (
                       <button
                         type="button"
@@ -587,7 +658,7 @@ export function SignalView({
                 />
 
                 <div className="mb-2 text-[10px] text-muted-foreground">
-                  Define one expression for the value and another expression for which messages should contribute points.
+                  Define one expression for the value and another for which messages should contribute points.
                 </div>
 
                 <div className="space-y-2">
@@ -600,20 +671,29 @@ export function SignalView({
                         Numeric result per included message
                       </span>
                     </div>
-                    <textarea
+                    <ManualExpressionEditor
                       value={draftSignal.valueExpression}
-                      onFocus={() => setActiveExpressionField("value")}
-                      onChange={(event) => {
+                      signals={signalCatalog}
+                      onChange={(value) => {
                         setDraftSignal((current) => ({
                           ...current,
-                          valueExpression: event.target.value,
+                          valueExpression: value,
                         }));
                         if (editorError) {
                           setEditorError(null);
                         }
                       }}
                       placeholder="udp.length * 8"
-                      className="min-h-20 w-full resize-y rounded border border-border bg-background/60 px-2 py-1.5 font-mono text-[11px] text-foreground outline-none focus:border-primary/40"
+                      validationState={
+                        valueValidationPending
+                          ? "validating"
+                          : valueValidationError
+                            ? "invalid"
+                            : draftSignal.valueExpression.trim()
+                              ? "valid"
+                              : "idle"
+                      }
+                      validationMessage={valueValidationError}
                     />
                   </div>
 
@@ -626,58 +706,31 @@ export function SignalView({
                         Blank means every message is eligible
                       </span>
                     </div>
-                    <textarea
+                    <ManualExpressionEditor
                       value={draftSignal.includeExpression}
-                      onFocus={() => setActiveExpressionField("include")}
-                      onChange={(event) => {
+                      signals={signalCatalog}
+                      onChange={(value) => {
                         setDraftSignal((current) => ({
                           ...current,
-                          includeExpression: event.target.value,
+                          includeExpression: value,
                         }));
+                        if (editorError) {
+                          setEditorError(null);
+                        }
                       }}
-                      placeholder="dhcp || udp.dstport == 67"
-                      className="min-h-20 w-full resize-y rounded border border-border bg-background/60 px-2 py-1.5 font-mono text-[11px] text-foreground outline-none focus:border-primary/40"
+                      placeholder="dhcp || udp.dst_port == 67"
+                      validationState={
+                        includeValidationPending
+                          ? "validating"
+                          : includeValidationError
+                            ? "invalid"
+                            : draftSignal.includeExpression.trim()
+                              ? "valid"
+                              : "idle"
+                      }
+                      validationMessage={includeValidationError}
                     />
                   </div>
-
-                  {signalCatalog.length > 0 ? (
-                    <div className="rounded border border-border bg-background/30 p-2">
-                      <div className="mb-2 flex items-center justify-between gap-2">
-                        <span className="text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
-                          Variable Reference
-                        </span>
-                        <span className="text-[10px] text-muted-foreground">
-                          Click to insert into the {activeExpressionField === "value" ? "value" : "include"} expression
-                        </span>
-                      </div>
-                      <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
-                        {signalGroups.map((group) => (
-                          <div key={group.protocol}>
-                            <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                              {group.protocol}
-                            </div>
-                            <div className="space-y-1">
-                              {group.signals.map((signal) => (
-                                <button
-                                  key={signal.path}
-                                  type="button"
-                                  onClick={() => insertSignalPath(signal.path)}
-                                  className="flex w-full items-center justify-between gap-2 rounded border border-border bg-background/40 px-2 py-1 text-left text-[11px] text-muted-foreground transition-colors hover:border-primary/30 hover:text-foreground"
-                                >
-                                  <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-foreground">
-                                    {signal.path}
-                                  </span>
-                                  <span className="max-w-28 shrink-0 truncate text-[10px] text-muted-foreground">
-                                    {signal.sample}
-                                  </span>
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ) : null}
                 </div>
 
                 <div className="mt-2 text-[10px] text-muted-foreground">

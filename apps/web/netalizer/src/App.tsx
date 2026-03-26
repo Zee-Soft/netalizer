@@ -1,8 +1,11 @@
 import { Suspense, lazy } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
-const UploadPage = lazy(() => import("@/pages/upload-page"));
-const AnalysisPage = lazy(() => import("@/pages/analysis-page"));
+const MessagesPage = lazy(() => import("@/pages/messages-page"));
+const MessagesDataSelectPage = lazy(() => import("@/pages/messages-data-select-page"));
+const SignalsPage = lazy(() => import("@/pages/signals-page"));
+const SignalsDataSelectPage = lazy(() => import("@/pages/signals-data-select-page"));
+const DatabasesPage = lazy(() => import("@/pages/databases-page"));
 const NotFoundPage = lazy(() => import("@/pages/not-found-page"));
 
 function AppFallback() {
@@ -19,9 +22,14 @@ export default function App() {
       <BrowserRouter>
         <Suspense fallback={<AppFallback />}>
           <Routes>
-            <Route path="/" element={<Navigate to="/upload" replace />} />
-            <Route path="/upload" element={<UploadPage />} />
-            <Route path="/analysis" element={<AnalysisPage />} />
+            <Route path="/" element={<Navigate to="/messages" replace />} />
+            <Route path="/upload" element={<Navigate to="/messages/data-select" replace />} />
+            <Route path="/analysis" element={<Navigate to="/messages" replace />} />
+            <Route path="/messages" element={<MessagesPage />} />
+            <Route path="/messages/data-select" element={<MessagesDataSelectPage />} />
+            <Route path="/signals" element={<SignalsPage />} />
+            <Route path="/signals/data-select" element={<SignalsDataSelectPage />} />
+            <Route path="/databases" element={<DatabasesPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </Suspense>

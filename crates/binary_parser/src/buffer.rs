@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use num_bigint::BigInt;
+
 use crate::{Number, number_from_u64};
 //use std::assert;
 
@@ -22,7 +24,7 @@ impl Buffer {
     Some(((byte >> shift) & 0x1) as u64)
   }
 
-  fn get_value_range_big_endian(&self, bit_start: u64, bit_end: u64) -> Option<u64> {
+  fn get_value_range_big_endian(&self, bit_start: u64, bit_end: u64) -> Option<Number> {
     let start_byte: usize = (bit_start / 8) as usize;
     let end_byte: usize = (bit_end / 8) as usize + usize::from(!bit_end.is_multiple_of(8));
 
@@ -40,19 +42,19 @@ impl Buffer {
         value >>= 7 - ((bit_end % 8) - 1);
       }
       value &= (1 << (bit_end - bit_start)) - 1;
-      Some(value)
+      Some(number_from_u64(value))
     } else {
-      let mut val = (self.data[start_byte] & (0xFF >> (bit_start % 8) as u8)) as u64;
+      let mut val = BigInt::from((self.data[start_byte] & (0xFF >> (bit_start % 8) as u8)) as u64);
 
       for i in start_byte + 1..end_byte {
         val <<= 8;
-        val |= self.data[i] as u64;
+        val |= BigInt::from(self.data[i] as u64);
       }
 
       if !bit_end.is_multiple_of(8) {
         val >>= 7 - ((bit_end % 8) - 1);
       }
-      Some(val)
+      Some(Number::from_integer(val))
     }
   }
 
@@ -64,7 +66,6 @@ impl Buffer {
 
     if big_endian {
       self.get_value_range_big_endian(bit_start, bit_end)
-        .map(number_from_u64)
     } else {
       let mut value = 0u64;
       for (shift, bit_pos) in (bit_start..bit_end).enumerate() {
@@ -90,7 +91,9 @@ impl Buffer {
 mod tests {
   use std::sync::Arc;
 
-  use crate::number_from_u64;
+  use num_bigint::BigInt;
+
+  use crate::{Number, number_from_u64};
 
   use super::Buffer;
 
@@ -100,14 +103,12 @@ mod tests {
 
   #[test]
   fn reads_big_endian_single_byte_range() {
-    let buffer = buffer(&[
-      0b1111_0000,
-      0b1011_0010,
-      0b0000_1111,
-      0b0101_0101,
-    ]);
+    let buffer = buffer(&[0b1111_0000, 0b1011_0010, 0b0000_1111, 0b0101_0101]);
 
-    assert_eq!(buffer.get_value_range(9, 14, true), Some(number_from_u64(0b01100)));
+    assert_eq!(
+      buffer.get_value_range(9, 14, true),
+      Some(number_from_u64(0b01100))
+    );
   }
 
   #[test]
@@ -149,6 +150,16 @@ mod tests {
   }
 
   #[test]
+  fn reads_big_endian_range_wider_than_u64() {
+    let buffer = buffer(&[0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0, 0x11]);
+
+    assert_eq!(
+      buffer.get_value_range(0, 72, true),
+      BigInt::parse_bytes(b"123456789abcdef011", 16).map(Number::from_integer)
+    );
+  }
+
+  #[test]
   fn reads_little_endian_large_aligned_range() {
     let buffer = buffer(&[
       0b1010_1100,
@@ -169,12 +180,7 @@ mod tests {
 
   #[test]
   fn reads_little_endian_large_aligned_non_byte_multiple_range() {
-    let buffer = buffer(&[
-      0b1010_1100,
-      0b0101_0011,
-      0b0000_1101,
-      0b1111_1111,
-    ]);
+    let buffer = buffer(&[0b1010_1100, 0b0101_0011, 0b0000_1101, 0b1111_1111]);
 
     assert_eq!(
       buffer.get_value_range(0, 20, false),

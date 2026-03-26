@@ -2,7 +2,12 @@ import { useMemo } from "react";
 import { AgGridReact } from "ag-grid-react";
 import type { ColDef } from "ag-grid-community";
 import { getMessageSummary } from "@/lib/message-summary";
-import { formatSignalValue, getSignalFormat } from "@/lib/signal-format";
+import {
+  formatSignalValue,
+  getSignalDisplayValue,
+  getSignalFormat,
+  getSignalSortValue,
+} from "@/lib/signal-format";
 import type { ParsedMessage } from "@/types/analysis";
 
 import "ag-grid-community/styles/ag-grid.css";
@@ -20,16 +25,28 @@ interface MessageGridProps {
   onReachEnd?: () => void;
 }
 
-function signalGetter(key: string, signalFormats: Record<string, string>) {
+function compareGridValues(left: unknown, right: unknown): number {
+  if (left == null && right == null) return 0;
+  if (left == null) return -1;
+  if (right == null) return 1;
+  if (typeof left === "bigint" && typeof right === "bigint") {
+    return left < right ? -1 : left > right ? 1 : 0;
+  }
+  if (typeof left === "number" && typeof right === "number") {
+    return left - right;
+  }
+  if (typeof left === "boolean" && typeof right === "boolean") {
+    return Number(left) - Number(right);
+  }
+  return String(left).localeCompare(String(right), undefined, {
+    numeric: true,
+    sensitivity: "base",
+  });
+}
+
+function signalGetter(key: string) {
   return (params: { data?: ParsedMessage }) => {
-    const signals = params.data?.flattenedSignals;
-    const value = signals?.[key];
-    return formatSignalValue(
-      value,
-      getSignalFormat(signalFormats, key, value, signals),
-      key,
-      signals,
-    );
+    return params.data?.flattenedSignals?.[key] ?? null;
   };
 }
 
@@ -100,7 +117,16 @@ export function MessageGrid({
       (signalKey) => ({
         headerName: signalKey,
         colId: signalKey,
-        valueGetter: signalGetter(signalKey, signalFormats),
+        valueGetter: signalGetter(signalKey),
+        valueFormatter: (params) =>
+          getSignalDisplayValue(signalFormats, signalKey, params.data?.flattenedSignals),
+        filterValueGetter: (params) =>
+          getSignalDisplayValue(signalFormats, signalKey, params.data?.flattenedSignals),
+        comparator: (_left, _right, nodeA, nodeB) =>
+          compareGridValues(
+            getSignalSortValue(signalFormats, signalKey, nodeA.data?.flattenedSignals),
+            getSignalSortValue(signalFormats, signalKey, nodeB.data?.flattenedSignals),
+          ),
         minWidth: 120,
         cellClass: "font-mono",
       }),

@@ -16,7 +16,7 @@
 use std::sync::Arc;
 
 use binary_parser::{Hook, Tag, VariableSchemaInitializer};
-pub use expression_parser::gen_expression;
+pub use expression_parser::{gen_expression, validate_expression};
 use segment_gen::gen_schema_from_protocol;
 pub use serde_decoding::{
   DecodingSchema, Endianess, ExpressionValue, Field, Group, HookLister, Loop, LoopState, Protocol,
@@ -72,7 +72,10 @@ mod tests {
 
   use super::*;
 
-  fn parse_with_protocol(protocol_yml: &str, data: Vec<u8>) -> Arc<std::sync::RwLock<dyn ProcessedState>> {
+  fn parse_with_protocol(
+    protocol_yml: &str,
+    data: Vec<u8>,
+  ) -> Arc<std::sync::RwLock<dyn ProcessedState>> {
     let protocol: Protocol = serde_yaml::from_str(protocol_yml).expect("protocol parses");
     let hooks = gen_hook_from_protocol(protocol).expect("hooks build");
     let mut parser = Parser::new();

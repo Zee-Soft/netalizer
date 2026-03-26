@@ -1,281 +1,550 @@
-# Netalizer — Rust Engine
+# Netalizer
 
-Netalizer is a multi-protocol binary parsing framework with real-time network capture and WebSocket streaming. It parses raw binary data from CAN buses and Ethernet interfaces using declarative YAML protocol definitions and a hook-based expression engine backed by Lua.
+Netalizer is a packet analysis platform built around a Rust decoding engine and a React analysis UI.
 
----
+At a high level it does four things:
+
+- ingests capture files such as PCAP, PCAPNG, MF4, and VSB
+- decodes frames into structured protocol messages using ANDF YAML definitions and CAN DBC databases
+- stores captures and decoded sectors for paged analysis
+- provides a browser UI for upload, filtering, signal inspection, and expression-driven analysis
+
+The repository contains both the core parsing libraries and the product surfaces that use them.
 
 ## Architecture
 
 ```mermaid
-graph TD
-  subgraph Applications
-    can_socket["can_socket<br/><i>CAN → WS</i>"]
-    raw_socket["raw_socket<br/><i>ETH → WS</i>"]
-    lua_example["lua_example<br/><i>mlua demo</i>"]
-  end
-
-  subgraph Protocol Loaders
-    yml_parser
-    dbc_parser
-  end
-
-  subgraph Standalone
-    pcap_parser["pcap_parser<br/><i>PCAP / PCAP-NG</i>"]
-    vsb_io["vsb_io<br/><i>VSB · C FFI</i>"]
-    vsdb_parser["vsdb_parser<br/><i>VSDB XML</i>"]
-  end
-
-  raw_socket --> message_parser
-  message_parser --> yml_parser
-  message_parser --> dbc_parser
-  yml_parser --> protocol_to_hook
-  dbc_parser --> protocol_to_hook
-  protocol_to_hook --> binary_parser["binary_parser<br/><i>Core bit-level engine · Lua</i>"]
-  can_socket --> binary_parser
+flowchart LR
+  Upload[Upload UI] --> API[netalizer_server]
+  API --> RawStore[(S3 / MinIO)]
+  API --> Meta[(PostgreSQL)]
+  API --> Parser[message_parser]
+  Parser --> YAML[yml_parser]
+  Parser --> DBC[dbc_parser]
+  Parser --> VSDB[vsdb_parser]
+  YAML --> Hooks[protocol_to_hook]
+  DBC --> Hooks
+  VSDB --> Hooks
+  Hooks --> Engine[binary_parser]
+  API --> Web[Analysis UI]
 ```
 
----
+## Repository Layout
 
-## Libraries
-
-### binary_parser — Core Parsing Engine
-
-The foundational crate. Parses arbitrary binary data at the bit level using a schema-driven approach with Lua expression evaluation.
-
-| Concept | Description |
-| ------- | ----------- |
-| **Buffer** | Wraps a byte vector with bit-granular read access and endianness support. |
-| **Hook** | A conditional entry point: an expression that, when true, triggers decoding at a given location in the parse tree. |
-| **Parser** | Holds a collection of hooks and drives the decode loop over a buffer. |
-| **Tag** | Globally deduplicated field name reference (thread-safe registry). |
-| **Expression** | Lua-backed expression engine for conditional logic, field lengths, and state matching. |
-| **Schema** | Describes the layout of a segment — field name, bit length, endianness, format, child fields, loops, and conditional visibility. |
-
-Key types: `Parser`, `Buffer`, `Hook`, `Hooks`, `Tag`, `Expression`, `StaticSchema`, `VariableSchema`.
-
-### protocol_to_hook — Schema Conversion
-
-Converts high-level `Protocol` descriptions (from YAML or DBC) into the `Hook` objects consumed by `binary_parser`.
-
-**Data model:**
-
-- **Protocol** — top-level container holding a list of `HookLister` entries.
-- **HookLister** — an expression + location + decoding schema.
-- **DecodingSchema** — a union of `Variable` (leaf field) or `Field` (group, if/else, hook reference, switch).
-- **Variable** — a single decoded value with name, bit length, endianness, format, and optional state enumeration.
-- **Group** — an ordered list of child schemas with optional loop control (`While`, `DoWhile`, `For`, `Count`).
-- **ExpressionValue** — a string expression, integer literal, or float literal.
-
-### yml_parser — YAML Protocol Loader
-
-Reads `.yml` protocol definition files (ANDF format) and produces a `Protocol`.
-
-Pipeline: YAML text → serde deserialization → preprocessor → extend/inheritance resolution → `Protocol`.
-
-### dbc_parser — CAN DBC Loader
-
-Reads CAN `.dbc` database files (via the `can-dbc` crate) and produces a `Protocol`.
-
-Extracts messages, signals (start bit, length, byte order, factor, offset, min/max, unit), value descriptions, and transmitters.
-
-### message_parser — Unified Parse Interface
-
-Orchestrates the full pipeline: file discovery → protocol loading → hook generation → binary parsing.
-
-```rust
-let mut mp = MessageParser::new()?;   // auto-loads from NETALIZER_FILE_ARCHIVE_LOCATION
-mp.load_file(path)?;                  // or load individual .yml / .dbc files
-let result = mp.parse_buffer(buffer); // parse raw bytes
+```text
+.
+├── apps/
+│   └── web/
+│       └── netalizer/          # React analysis application
+├── crates/                     # Rust libraries
+├── data/
+│   └── andf-files/             # Built-in protocol definitions
+├── infra/                      # Shared deployment and compose assets
+├── services/
+│   └── rust/
+│       └── netalizer-server/   # Rust HTTP API
+├── tools/
+│   └── rust/                   # CLI tools and live capture apps
+├── Cargo.toml                  # Rust workspace manifest
+└── Makefile                    # Common build and local-dev commands
 ```
 
-Routes files by extension: `.yml` → `yml_parser`, `.dbc` → `dbc_parser`.
+## Product Surfaces
 
-### pcap_parser — PCAP / PCAP-NG Reader
+### Web App
 
-Parses packet capture files in both classic PCAP and PCAP-NG formats.
+Path: `apps/web/netalizer`
 
-| Feature | Details |
-| ------- | ------- |
-| Format detection | Auto-detects PCAP vs PCAP-NG via magic bytes |
-| Endianness | Handles both little-endian and big-endian captures |
-| Timestamp precision | Microsecond and nanosecond resolution |
-| PCAP-NG blocks | Section Header, Interface Description, Enhanced Packet, Simple Packet |
-| Iterator API | `PcapReader` yields packets lazily without loading everything into memory |
-| Link types | Ethernet, Raw, Linux SLL, IEEE 802.11, and many more |
+The web app is the user-facing analysis client. It is built with React 19, TypeScript, Vite, Tailwind CSS v4, and a small internal component layer.
 
-```rust
-let packets = pcap_parser::parse_file("capture.pcap")?;
-for pkt in &packets {
-    println!("{}: {} bytes ({:?})", pkt.timestamp_f64(), pkt.data.len(), pkt.link_type);
-}
-```
+Primary routes:
 
-### vsb_io — VSB File I/O (C FFI)
+- `/upload`
+  - upload capture files
+  - manage protocol databases
+- `/analysis`
+  - browse decoded messages
+  - inspect raw payloads and signal trees
+  - apply protocol and text filters
+  - evaluate expressions and signals
 
-Rust bindings around a C/C++ library (`ICS_VSBIO`) for reading and writing Intrepid VSB capture files. Built via CMake at compile time.
+Notable UI capabilities:
 
-Provides: `ReadVSB`, `ReadNextMessage`, `WriteVSB`, `WriteMessage`, and the `IcsSpyMessageVSB` struct.
+- tabbed upload workflow with `Capture` and `Databases` sections
+- paged capture browsing for large decoded captures
+- visual expression builder extracted into a reusable component
+- signal charts and overview views
+- local mock-capture fallback for UI work when the backend is unavailable
 
-### vsdb_parser — VSDB XML Parser
+Important frontend files:
 
-Reads Intrepid `.vsdb` vehicle spy database files (XML format) to extract message and signal definitions.
+- `apps/web/netalizer/src/App.tsx`
+- `apps/web/netalizer/src/pages/upload-page.tsx`
+- `apps/web/netalizer/src/pages/analysis-page.tsx`
+- `apps/web/netalizer/src/components/analysis/expression-dialog.tsx`
+- `apps/web/netalizer/src/components/analysis/expression-dialog/expression-builder-editor.tsx`
+- `apps/web/netalizer/src/lib/parser-client.ts`
 
----
+### HTTP API
 
-## Applications
+Path: `services/rust/netalizer-server`
 
-### raw_socket — Ethernet Capture & Parse Service
+`netalizer_server` is the main product backend. It exposes a REST API over Axum, stores capture metadata in PostgreSQL, stores raw objects and decoded sectors in S3-compatible storage, and uses the shared parser crates to decode uploaded files.
 
-Real-time Ethernet packet capture with full protocol decoding and WebSocket output.
+Core responsibilities:
+
+- authenticate users via bearer token or development bypass
+- accept persisted capture uploads
+- decode capture formats into structured messages
+- split decoded results into sectors for paging
+- evaluate filter and signal expressions
+- manage user-owned protocol databases
+- support group-based sharing of captures
+
+Primary endpoints:
+
+- `GET /health`
+- `GET /docs`
+- `GET /openapi.json`
+- `POST /captures`
+- `GET /captures`
+- `GET /captures/{capture_id}/parsed`
+- `GET /captures/{capture_id}/messages`
+- `POST /evaluate-expression`
+- `POST /evaluate-signal`
+- `GET /databases`
+- `POST /databases`
+- `GET /groups`
+- `POST /groups`
+- `POST /groups/{group_id}/members`
+- `POST /captures/{capture_id}/shares/groups`
+
+Important backend files:
+
+- `services/rust/netalizer-server/src/main.rs`
+- `services/rust/netalizer-server/src/config.rs`
+- `services/rust/netalizer-server/src/auth.rs`
+- `services/rust/netalizer-server/src/repository.rs`
+- `services/rust/netalizer-server/src/storage.rs`
+- `services/rust/netalizer-server/src/source.rs`
+- `services/rust/netalizer-server/src/response.rs`
+
+### CLI Tools And Live Capture Apps
+
+Path: `tools/rust`
+
+These are useful for lower-level development, offline parsing, and real-time capture scenarios.
+
+- `file_reader`
+  - offline parser for `.pcap`, `.pcapng`, `.mf4`, and `.vsb`
+  - can load additional `.yml`, `.dbc`, and `.vsdb` protocol files
+- `raw_socket`
+  - live Ethernet capture and WebSocket streaming
+- `can_socket`
+  - live SocketCAN to WebSocket bridge
+- `lua_example`
+  - minimal Lua integration example
+
+## Parsing Stack
+
+The Rust crates under `crates/` form the decoding pipeline used by both the API service and the standalone tools.
+
+### Core crates
+
+| Crate | Purpose |
+| --- | --- |
+| `binary_parser` | Bit-level decoding engine with hook evaluation and Lua-backed expressions |
+| `protocol_to_hook` | Converts protocol descriptions into executable parser hooks |
+| `message_parser` | Unified entry point that loads protocol files and parses buffers |
+| `yml_parser` | Loads ANDF YAML protocol definitions |
+| `dbc_parser` | Loads CAN DBC files and converts them into protocol definitions |
+| `vsdb_parser` | Loads VSDB XML database files |
+
+### Capture and format crates
+
+| Crate | Purpose |
+| --- | --- |
+| `pcap_parser` | PCAP and PCAPNG parsing |
+| `mf4_parser` | MF4 or MDF4 capture support |
+| `vsb_io` | Intrepid VSB I/O via C FFI |
+
+### Parser flow
+
+1. A capture file is detected and read by a source adapter.
+2. Built-in ANDF files and any user-supplied protocol databases are loaded.
+3. `message_parser` routes file types to the correct parser crate.
+4. `protocol_to_hook` compiles protocol definitions into parser hooks.
+5. `binary_parser` decodes frames into a signal tree and flattened signal map.
+6. The API turns decoded messages into page-sized sectors for browsing.
+
+## Supported Inputs
+
+### Capture files
+
+- `.pcap`
+- `.pcapng`
+- `.mf4`
+- `.vsb`
+
+The current upload UI also accepts `.blf`, but the implemented backend readers visible in the Rust sources are centered on PCAP, MF4, and VSB. If BLF support is expected in production, validate that independently against the backend implementation.
+
+### Protocol databases and definitions
+
+- `.yml` via ANDF definitions
+- `.dbc` for CAN message databases
+- `.vsdb` via the offline file reader and parser libraries
+
+The product UI currently exposes upload support for `.dbc` databases. Built-in ANDF files are loaded from the repository protocol root.
+
+## Built-In Protocol Definitions
+
+Path: `data/andf-files`
+
+The repository ships a set of YAML protocol definitions used as built-in decoders. These include:
+
+- frame-level dispatch in `frame.yml`
+- CAN definitions in `can/`
+- Ethernet and upper-layer protocols in `ethernet/`
+
+Examples of shipped protocols:
+
+- Ethernet
+- VLAN and double VLAN
+- ARP
+- IPv4 and IPv6
+- ICMP and IGMP
+- TCP and UDP
+- SOME/IP and SOME/IP-SD
+- DoIP
+- RTP and RTCP
+- PTP
+- EtherCAT
+- MRP, MSRP, MVRP
+
+These definitions are resolved through the hook system. A hook binds a boolean expression and a location in the decoded state tree to a decoding schema that should be applied when the expression matches.
+
+## Capture Lifecycle
+
+The persisted capture flow is the main product workflow.
 
 ```mermaid
-flowchart LR
-  NIC["Ethernet NIC"] -- pcap --> FW["Frame wrapper<br/><i>timestamp, type, net</i>"]
-  FW -- mpsc --> BP["binary_parser<br/><i>frame.yml + protocol hooks</i>"]
-  BP -- broadcast --> WS["WebSocket clients"]
+sequenceDiagram
+  participant User
+  participant Web
+  participant API
+  participant DB as PostgreSQL
+  participant S3 as S3 / MinIO
+  participant Parser
+
+  User->>Web: Upload capture
+  Web->>API: POST /captures
+  API->>S3: Store raw upload
+  API->>DB: Insert capture metadata
+  API->>Parser: Decode frames
+  Parser-->>API: Parsed messages
+  API->>S3: Store decoded sectors
+  API->>DB: Insert sector metadata
+  API-->>Web: Capture record + first page
+  Web->>API: GET /captures/{id}/messages
+  API-->>Web: Additional pages on demand
 ```
 
-- Captures packets via `libpcap` in immediate mode.
-- Wraps each frame with a header: version byte, 64-bit timestamp (seconds + nanoseconds), frame type (Ethernet = 2), network ID.
-- Parses through the hook chain defined in `frame.yml` and the loaded protocol files.
-- Streams decoded results to connected WebSocket clients on port **9090**.
-- Optional CAN bus capture with the `can` feature flag.
-- Cross-compiles for ARM (`arm-unknown-linux-gnueabihf`).
+Each decoded message includes:
 
-### can_socket — CAN Bus → WebSocket Bridge
+- message id
+- message index
+- timestamp
+- protocol name
+- raw hex payload
+- flattened signal values for search and expressions
+- hierarchical signal tree for detail views
 
-Bridges SocketCAN interfaces directly to WebSocket clients without protocol decoding.
+## Database And Storage Model
 
-- Opens `can0` and `can1` via `socketcan-rs` (async/tokio).
-- Supports both standard CAN and CAN FD frames (BRS, ESI flags).
-- Broadcasts raw CAN frames to all connected WebSocket clients on port **9000**.
-- Cross-compiles for ARM.
+Netalizer intentionally splits metadata and large binary content.
 
-### lua_example — Lua Integration Demo
+### PostgreSQL
 
-Minimal example demonstrating the `mlua` Lua 5.4 embedding used by `binary_parser` for expression evaluation.
+PostgreSQL stores metadata and access-control state.
 
----
+Current migrations live in:
 
-## Protocol Definition Files (ANDF)
+- `services/rust/netalizer-server/database/migrations/000001_access_control_storage.up.sql`
+- `services/rust/netalizer-server/database/migrations/000002_protocol_databases.up.sql`
 
-Protocol definitions live in `data/andf-files/` and use a YAML schema consumed by `yml_parser`. Shipped protocols:
+Important tables:
 
-| Layer | Protocols |
-| ----- | --------- |
-| **Frame** | `frame.yml` — top-level dispatcher (CAN / LIN / Ethernet / Unknown) |
-| **Data Link** | `ethernet.yml`, `vlan.yml`, `double-vlan.yml` |
-| **Network** | `ipv4.yml`, `ipv6.yml`, `arp.yml`, `icmp.yml`, `igmp.yml` |
-| **Transport** | `tcp.yml`, `udp.yml` |
-| **Application** | `someip.yml`, `someip-sd.yml`, `doip.yml`, `rtp.yml`, `rtcp.yml` |
-| **Industrial** | `ethercat.yml`, `mrp.yml`, `msrp.yml`, `mvrp.yml`, `ptp.yml` |
-| **Automotive** | CAN messages via `.dbc` files |
+- `app_user`
+- `capture_group`
+- `capture_group_member`
+- `capture_file`
+- `capture_decode_sector`
+- `capture_group_grant`
+- `protocol_database`
 
-### Hook System
+What is stored there:
 
-Each protocol file declares **hooks** — conditional entry points that bind an expression to a location in the parse tree:
+- capture ownership and metadata
+- decoded sector indexes and search text
+- user groups and membership roles
+- capture sharing permissions
+- uploaded protocol database metadata
 
-```yaml
-hooks:
-  - expression: "eth.type == 0x0800"
-    location: eth.payload
-    decoding:
-      name: IPv4
-      fields:
-        - name: Version
-          length: 4
-        # ...
-```
+### S3-Compatible Object Storage
 
-When the parser encounters a `hook`-type field, it evaluates all registered hooks whose `location` matches. The first hook whose `expression` evaluates to true supplies the decoding schema for that payload.
+Object storage is used for large payloads.
 
----
+Key families used by the service:
 
-## Building
+- raw captures: `captures/{owner_subject}/{capture_id}/{file_name}`
+- decoded sectors: `decoded/{capture_id}/sectors/{sector_index}.json`
+- uploaded protocol databases: `protocol-databases/{owner_subject}/{database_id}/{file_name}`
+
+The default local object store is MinIO.
+
+## Authentication And Sharing
+
+Authentication is handled by the backend service.
+
+Modes:
+
+- standard bearer-token validation against Keycloak issuer and JWKS config
+- local development bypass via `NETALIZER_DEV_AUTH_SUBJECT`
+
+Sharing model:
+
+- captures are owned by users
+- groups can be created and managed by users
+- group membership roles are `owner`, `admin`, and `member`
+- capture shares can grant `read`, `write`, or `admin`
+
+This lets a capture be uploaded once and shared across a team without duplicating raw data.
+
+## Expression And Signal Evaluation
+
+The analysis UI supports two related workflows:
+
+- message filtering using `POST /evaluate-expression`
+- signal extraction using `POST /evaluate-signal`
+
+Recent UI work extracted the visual expression builder into reusable pieces so the expression-building experience is no longer trapped inside a single dialog implementation.
+
+Relevant files:
+
+- `apps/web/netalizer/src/components/analysis/expression-dialog.tsx`
+- `apps/web/netalizer/src/components/analysis/expression-dialog/expression-builder-editor.tsx`
+- `apps/web/netalizer/src/components/analysis/expression-dialog/signal-catalog.ts`
+
+## Protocol Database Management
+
+Netalizer now supports user-managed protocol databases for decode-time enrichment.
+
+What exists today:
+
+- backend persistence for uploaded protocol databases
+- `GET /databases` and `POST /databases`
+- object-store persistence for database files
+- database metadata in PostgreSQL
+- upload and listing UI in the `Databases` tab
+- automatic inclusion of uploaded DBC files during future capture decode for the authenticated user
+
+Current scope:
+
+- the product UI is focused on `.dbc` upload
+- built-in ANDF files remain part of the baseline decode set
+- delete, rename, and capture-pinned database selection are not implemented yet
+
+## Recent Capabilities Visible In Code
+
+The current repository includes several feature slices that are worth calling out because they change how the product is used.
+
+### MF4 support
+
+- dedicated `mf4_parser` crate
+- integrated into server-side source parsing
+- available from the `file_reader` CLI
+- intended to support both Ethernet and CAN extraction paths
+
+### Reusable expression builder
+
+- visual builder extracted from the analysis dialog into reusable editor components
+- shared signal catalog generation for builder inputs
+- still supports manual expression editing alongside the visual builder
+
+### DBC database tab
+
+- upload page now contains a `Databases` tab
+- uploaded DBCs are shown per user
+- uploaded DBCs are applied to future decode requests automatically
+
+## Local Development
+
+### Prerequisites
+
+- Rust toolchain
+- Node.js and npm
+- Go toolchain for the service manager under `tools/go`
+- Docker for local service dependencies and migration tooling
+
+### Common commands
+
+From the repository root:
 
 ```bash
-# Build all Rust crates
-cargo build --workspace
-
-# Run tests
-cargo test --workspace
-
-# Use the repo Makefile shortcuts
+make check
 make build
 make test
-make web-build
-
-# Render the local compose stack
-make service-config s=netalizer-server
-
-# Start the local stack with the service-manager tool
-make service-up s=netalizer-server
-
-# Build a specific app for ARM
-cargo build -p raw_socket --target arm-unknown-linux-gnueabihf
-
-# Build raw_socket with CAN support
-cargo build -p raw_socket --features can
+make fmt
+make clippy
 ```
 
-### Environment Variables
-
-| Variable | Default | Description |
-| -------- | ------- | ----------- |
-| `NETALIZER_FILE_ARCHIVE_LOCATION` | `./files` | Directory searched recursively for `.yml` and `.dbc` protocol files at startup. |
-| `NETALIZER_PROTOCOL_ROOT` | `data/andf-files` | Protocol definition root used by the local server and Docker compose setup. |
-
----
-
-## Database Layout
-
-For service-owned databases, Netalizer uses the lowest-complexity mixed-language setup:
-
-- shared migrations per service
-- separate query/code layers per language
-
-For the Rust API service this lives under [services/rust/netalizer-server/database](services/rust/netalizer-server/database):
-
-- [services/rust/netalizer-server/database/migrations](services/rust/netalizer-server/database/migrations) for shared schema changes
-- [services/rust/netalizer-server/database/go/queries](services/rust/netalizer-server/database/go/queries) for any future Go query definitions
-- [services/rust/netalizer-server/database/rust/queries](services/rust/netalizer-server/database/rust/queries) for Rust-owned query definitions
-
-Recommended rule:
-
-- migrations define the schema for both languages
-- Go and Rust keep separate generated/query layers
-- do not try to share generated DB client code across languages
-
-Local migration commands:
+### Web app commands
 
 ```bash
-make migration-add s=netalizer-server a=initial_schema
+make web-dev
+make web-build
+```
+
+The web app itself lives at `apps/web/netalizer` and exposes these scripts:
+
+```bash
+npm run dev
+npm run build
+npm run lint
+npm run preview
+```
+
+### Service manager commands
+
+```bash
+make service-list
+make service-up s=netalizer-server
+make service-down s=netalizer-server
+make service-erase s=netalizer-server
+make service-logs s=netalizer-server
+make service-config s=netalizer-server
+```
+
+The service metadata for the backend is defined in `services/rust/netalizer-server/service.yml`.
+
+### Database migrations
+
+```bash
+make migration-add s=netalizer-server a=<migration_name>
 make migration-up s=netalizer-server
 make migration-down s=netalizer-server
 ```
 
----
+If you pull current code into an existing environment, make sure migration `000002_protocol_databases` is applied before using the database-management endpoints.
 
-## Dependency Graph
+### Offline parser example
 
-```mermaid
-graph BT
-  binary_parser["binary_parser<br/><i>mlua</i>"]
-  protocol_to_hook["protocol_to_hook<br/><i>serde, serde_yaml, regex</i>"]
-  yml_parser["yml_parser<br/><i>yaml-rust</i>"]
-  dbc_parser["dbc_parser<br/><i>can-dbc</i>"]
-  message_parser["message_parser<br/><i>unified entry point</i>"]
-  raw_socket["raw_socket<br/><i>pcap, tokio, tungstenite, socketcan</i>"]
-  can_socket["can_socket<br/><i>tokio, tungstenite, socketcan</i>"]
-  pcap_parser["pcap_parser<br/><i>thiserror, anyhow, log</i>"]
-  vsb_io["vsb_io<br/><i>libc, cmake</i>"]
-  vsdb_parser["vsdb_parser<br/><i>xml-rs, regex</i>"]
-
-  protocol_to_hook --> binary_parser
-  yml_parser --> protocol_to_hook
-  dbc_parser --> protocol_to_hook
-  message_parser --> yml_parser
-  message_parser --> dbc_parser
-  raw_socket --> binary_parser
-  can_socket --> binary_parser
+```bash
+cargo run -p file_reader -- \
+  --input ./sample.pcapng \
+  --protocol ./data/andf-files \
+  --protocol ./custom.dbc
 ```
+
+## Configuration
+
+### Backend environment variables
+
+`services/rust/netalizer-server/src/config.rs` is the source of truth for runtime configuration.
+
+Important variables:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `NETALIZER_SERVER_BIND` | `0.0.0.0:9002` | HTTP bind address |
+| `DATABASE_URL` | none | PostgreSQL connection string |
+| `NETALIZER_PROTOCOL_ROOT` | repo `data/andf-files` | built-in protocol definition root |
+| `NETALIZER_DECODE_SECTOR_SIZE` | `250` | number of messages per decoded sector |
+| `NETALIZER_DEV_AUTH_SUBJECT` | unset | bypass auth in local development |
+| `NETALIZER_S3_ENDPOINT` | `http://minio:9000` | object-store endpoint |
+| `NETALIZER_S3_REGION` | `us-east-1` | object-store region |
+| `NETALIZER_S3_BUCKET` | `netalizer-captures` | object-store bucket |
+| `NETALIZER_S3_ACCESS_KEY` | `minioadmin` | object-store access key |
+| `NETALIZER_S3_SECRET_KEY` | `minioadmin` | object-store secret |
+| `NETALIZER_S3_ALLOW_HTTP` | `true` | allow plain HTTP for local MinIO |
+| `KEYCLOAK_ISSUER_URL` | `http://keycloak:8080/realms/netalizer` | token issuer |
+| `KEYCLOAK_JWKS_URL` | derived from issuer | JWKS endpoint |
+| `KEYCLOAK_AUDIENCE` | unset | expected JWT audience |
+
+### Frontend environment variables
+
+Important frontend env usage is in `apps/web/netalizer/src/lib/parser-client.ts`.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `VITE_PARSER_API_URL` | `http://127.0.0.1:9002` | backend API base URL |
+| `VITE_ENABLE_MOCK_CAPTURE` | `false` | allow mock capture fallback in UI |
+| `VITE_PARSER_BEARER_TOKEN` | unset | optional bearer token for local API calls |
+
+## Build System Notes
+
+### Rust workspace
+
+The root `Cargo.toml` defines a workspace over:
+
+- `crates/*`
+- `services/rust/*`
+- `tools/rust/*`
+
+It currently excludes `crates/md4_support`.
+
+### Frontend build
+
+The frontend uses Vite with:
+
+- React plugin
+- React compiler preset through Babel
+- Tailwind CSS Vite integration
+- path alias `@` mapped to `apps/web/netalizer/src`
+
+## Where To Start
+
+Depending on the task, these are the best entry points.
+
+### Product behavior
+
+- web routes: `apps/web/netalizer/src/App.tsx`
+- upload workflow: `apps/web/netalizer/src/pages/upload-page.tsx`
+- analysis workflow: `apps/web/netalizer/src/pages/analysis-page.tsx`
+
+### Backend API behavior
+
+- routes and handlers: `services/rust/netalizer-server/src/main.rs`
+- auth: `services/rust/netalizer-server/src/auth.rs`
+- persistence: `services/rust/netalizer-server/src/repository.rs`
+- object storage: `services/rust/netalizer-server/src/storage.rs`
+
+### Protocol and decode behavior
+
+- source readers: `services/rust/netalizer-server/src/source.rs`
+- parser entry point: `crates/message_parser/src/lib.rs`
+- hook generation: `crates/protocol_to_hook/src/lib.rs`
+- binary decode engine: `crates/binary_parser/src/lib.rs`
+- protocol definitions: `data/andf-files`
+
+## Current Gaps And Follow-Up Work
+
+The repository already contains working support for persisted captures, MF4 ingestion, expression-based analysis, and DBC uploads. A few areas are visibly still in progress or intentionally limited.
+
+- protocol database management currently supports upload and list, but not delete or rename
+- capture decodes use the caller's currently uploaded DBC set rather than a capture-pinned database snapshot
+- the UI advertises `.blf` in the upload control, but backend support should be verified before treating it as complete
+- the legacy root README previously described only the Rust engine; this document replaces that narrower view
+
+## Summary
+
+Netalizer is not just a parser library. It is a full capture-analysis stack built from:
+
+- a Rust decoding engine
+- a Rust HTTP API with persistence and sharing
+- a React analysis interface
+- built-in YAML protocol definitions
+- user-managed DBC protocol databases
+- tooling for local parsing and live capture work
+
+If you are onboarding to the codebase, start with the upload and analysis flows in the web app, then trace into `netalizer_server`, and finally drill into the parser crates when you need to change decode behavior.

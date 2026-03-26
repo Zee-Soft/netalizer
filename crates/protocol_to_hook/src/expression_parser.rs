@@ -93,6 +93,17 @@ pub fn gen_expression(
   }
 }
 
+pub fn validate_expression(
+  expression: &ExpressionValue,
+  states: &HashMap<String, u64>,
+  variable_tag: &str,
+) -> Result<()> {
+  match expression {
+    ExpressionValue::Float(_) | ExpressionValue::Integer(_) => Ok(()),
+    ExpressionValue::String(string) => validate_expression_from_str(string.as_str(), states, variable_tag),
+  }
+}
+
 /// Tokenizes and parses a string expression into an Expression.
 ///
 /// Steps:
@@ -113,6 +124,126 @@ fn expression_from_str(
     .collect::<Vec<&str>>();
 
   Expression::new(rec_expression(&tokens[..], states, variable_tag).0)
+}
+
+fn validate_expression_from_str(
+  value: &str,
+  states: &HashMap<String, u64>,
+  variable_tag: &str,
+) -> Result<()> {
+  if value.trim().is_empty() {
+    return Ok(());
+  }
+
+  let token_strings = tokenize_expression(value)?;
+  let (tokens, consumed) = rec_expression_checked(&token_strings[..], states, variable_tag, false)?;
+
+  if consumed != token_strings.len() {
+    return Err(anyhow!("Invalid expression syntax"));
+  }
+
+  validate_expression_shape(&Expression::new(tokens))
+}
+
+fn tokenize_expression(value: &str) -> Result<Vec<&str>> {
+  let mut tokens = Vec::new();
+  let mut position = 0;
+
+  for mat in TOKENIZER_RE.find_iter(value) {
+    if !value[position..mat.start()].chars().all(char::is_whitespace) {
+      return Err(anyhow!(
+        "Invalid token near '{}'",
+        value[position..mat.start()].trim()
+      ));
+    }
+
+    tokens.push(mat.as_str());
+    position = mat.end();
+  }
+
+  if !value[position..].chars().all(char::is_whitespace) {
+    return Err(anyhow!("Invalid token near '{}'", value[position..].trim()));
+  }
+
+  Ok(tokens)
+}
+
+fn rec_expression_checked(
+  vec: &[&str],
+  states: &HashMap<String, u64>,
+  variable_tag: &str,
+  in_group: bool,
+) -> Result<(Vec<Token>, usize)> {
+  let mut index = 0;
+  let mut tokens = vec![];
+  while index < vec.len() {
+    if vec[index].starts_with('(') {
+      let (sub_tokens, size) = rec_expression_checked(&vec[index + 1..], states, variable_tag, true)?;
+      tokens.push(Token::Tokens(sub_tokens));
+      index += size + 1;
+    } else if vec[index].starts_with(')') {
+      if in_group {
+        return Ok((tokens, index + 1));
+      }
+
+      return Err(anyhow!("Unexpected ')'"));
+    } else {
+      tokens.push(token_from_str(vec[index], states, variable_tag));
+      index += 1;
+    }
+  }
+
+  if in_group {
+    return Err(anyhow!("Missing ')'"));
+  }
+
+  Ok((tokens, index))
+}
+
+fn validate_expression_shape(expression: &Expression) -> Result<()> {
+  match expression {
+    Expression::Constant(_) => Ok(()),
+    Expression::Variable(tokens) => {
+      let mut stack_depth = 0usize;
+
+      for token in tokens {
+        match token {
+          Token::Constant(_) | Token::Variable { .. } | Token::State { .. } => {
+            stack_depth += 1;
+          }
+          Token::Function(FunctionType::Max | FunctionType::Min) => {
+            if stack_depth < 2 {
+              return Err(anyhow!("Invalid expression syntax"));
+            }
+
+            stack_depth -= 1;
+          }
+          Token::Operator(OperatorType::Not) => {
+            if stack_depth < 1 {
+              return Err(anyhow!("Invalid expression syntax"));
+            }
+          }
+          Token::Operator(OperatorType::Comma) => {}
+          Token::Operator(_) => {
+            if stack_depth < 2 {
+              return Err(anyhow!("Invalid expression syntax"));
+            }
+
+            stack_depth -= 1;
+          }
+          Token::Tokens(_) | Token::ShuntingYard(_) => {
+            return Err(anyhow!("Invalid expression syntax"));
+          }
+        }
+      }
+
+      if stack_depth == 1 {
+        Ok(())
+      } else {
+        Err(anyhow!("Invalid expression syntax"))
+      }
+    }
+  }
 }
 
 /// Recursive descent parser for parenthesized expressions.
@@ -246,5 +377,52 @@ fn token_from_str(value: &str, states: &HashMap<String, u64>, variable_tag: &str
         }
       }
     }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use std::collections::HashMap;
+
+  use super::*;
+
+  #[test]
+  fn validation_rejects_trailing_operator() {
+    assert!(validate_expression(
+      &ExpressionValue::String("udp.dst_port == &&".to_string()),
+      &HashMap::new(),
+      ""
+    )
+    .is_err());
+  }
+
+  #[test]
+  fn validation_rejects_unknown_token() {
+    assert!(validate_expression(
+      &ExpressionValue::String("udp.dst_port ? 1".to_string()),
+      &HashMap::new(),
+      ""
+    )
+    .is_err());
+  }
+
+  #[test]
+  fn validation_rejects_unbalanced_parentheses() {
+    assert!(validate_expression(
+      &ExpressionValue::String("(udp.dst_port == 1".to_string()),
+      &HashMap::new(),
+      ""
+    )
+    .is_err());
+  }
+
+  #[test]
+  fn validation_accepts_valid_logical_expression() {
+    assert!(validate_expression(
+      &ExpressionValue::String("udp.dst_port == 1 && !tcp.flags.syn".to_string()),
+      &HashMap::new(),
+      ""
+    )
+    .is_ok());
   }
 }

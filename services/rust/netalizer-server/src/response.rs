@@ -244,6 +244,40 @@ pub struct CaptureRecordDto {
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct ProtocolDatabaseRecordDto {
+    #[schema(example = "20f6a030-c353-45ca-8dfa-f35fa8351dc5")]
+    pub id: String,
+    #[schema(example = "5ac0f3db-bad0-4e60-a2eb-5e899ce5296f")]
+    pub owner_subject: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner_display_name: Option<String>,
+    #[schema(example = "vehicle-powertrain.dbc")]
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content_type: Option<String>,
+    #[schema(example = 48192)]
+    pub file_size: i64,
+    #[schema(example = "b0f52a8e7f3fb14a7ebd44b32f0f6c3d5097f68c22f91d3f6d8cb4db14b86f44")]
+    pub checksum_sha256: String,
+    #[schema(example = "2026-03-25T09:15:02.000000000+00:00")]
+    pub uploaded_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadProtocolDatabaseResponseDto {
+    pub database: ProtocolDatabaseRecordDto,
+}
+
+#[derive(Debug, ToSchema)]
+pub struct UploadProtocolDatabaseRequestDto {
+    #[schema(value_type = String, format = Binary)]
+    #[allow(dead_code)]
+    pub file: String,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct UploadCaptureResponseDto {
     /// Persistent capture metadata created by the upload.
     pub capture: CaptureRecordDto,

@@ -172,3 +172,69 @@ export function formatSignalValue(
 	if (typeof value === "bigint") return `${value}`;
 	return JSON.stringify(value);
 }
+
+export function getSignalDisplayValue(
+	formats: Record<string, string> | null | undefined,
+	path: string,
+	signals?: Record<string, unknown> | null,
+): string {
+	if (!signals) {
+		return "";
+	}
+
+	const value = signals[path];
+	const format = getSignalFormat(formats, path, value, signals);
+	if (value != null) {
+		return formatSignalValue(value, format, path, signals);
+	}
+
+	if (format === "unix_timespec") {
+		return formatSignalValue(0, format, path, signals);
+	}
+
+	return "";
+}
+
+export function getSignalSortValue(
+	formats: Record<string, string> | null | undefined,
+	path: string,
+	signals?: Record<string, unknown> | null,
+): string | number | boolean | bigint | null {
+	if (!signals) {
+		return null;
+	}
+
+	const value = signals[path];
+	const format = getSignalFormat(formats, path, value, signals);
+
+	if (value != null) {
+		if (typeof value === "string" && format === "ipv6_address") {
+			try {
+				return BigInt(value);
+			} catch {
+				return value;
+			}
+		}
+
+		if (
+			typeof value === "number" ||
+			typeof value === "string" ||
+			typeof value === "boolean" ||
+			typeof value === "bigint"
+		) {
+			return value;
+		}
+
+		return JSON.stringify(value);
+	}
+
+	if (format === "unix_timespec") {
+		const seconds = signals[`${path}.seconds`];
+		const nanoseconds = signals[`${path}.nanoseconds`];
+		if (typeof seconds === "number" && typeof nanoseconds === "number") {
+			return BigInt(Math.trunc(seconds)) * 1_000_000_000n + BigInt(Math.trunc(nanoseconds));
+		}
+	}
+
+	return null;
+}

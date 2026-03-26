@@ -625,6 +625,9 @@ export default function AnalysisPage() {
           setFilters((f) => ({ ...f, expression }))
         }
         expressionError={expressionError}
+        onValidateExpression={async (expression) => {
+          await evaluateCaptureExpression(expression, []);
+        }}
       />
       {pagingError ? (
         <div className="absolute bottom-3 right-3 rounded border border-destructive/30 bg-destructive/10 px-3 py-2 text-[11px] text-destructive">

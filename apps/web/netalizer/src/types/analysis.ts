@@ -36,6 +36,21 @@ export interface CaptureRecord {
 	effectivePermission: string
 }
 
+export interface ProtocolDatabaseRecord {
+	id: string
+	ownerSubject: string
+	ownerDisplayName?: string | null
+	name: string
+	contentType?: string | null
+	fileSize: number
+	checksumSha256: string
+	uploadedAt: string
+}
+
+export interface UploadProtocolDatabaseResponse {
+	database: ProtocolDatabaseRecord
+}
+
 export interface MessagePageFilters {
 	query?: string
 	protocol?: string

@@ -22,6 +22,7 @@ target/
 dist/
 coverage/
 *.tsbuildinfo
+apps/web/netalizer/storybook-static/
 
 # Editor files
 .vscode/

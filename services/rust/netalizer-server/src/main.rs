@@ -5,7 +5,13 @@ mod response;
 mod source;
 mod storage;
 
-use std::{collections::BTreeMap, collections::HashMap, path::Path, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    collections::HashMap,
+    io::Write,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use anyhow::{Context, Result};
 use auth::{AuthService, AuthenticatedToken};
@@ -23,10 +29,10 @@ use binary_parser::{
 use config::AppConfig;
 use indexmap::IndexMap;
 use message_parser::MessageParser;
-use protocol_to_hook::{ExpressionValue, gen_expression};
+use protocol_to_hook::{ExpressionValue, gen_expression, validate_expression};
 use repository::{
     CaptureDecodeSectorWrite, DbCapture, DbCaptureDecodeSector, DbGroupMember, DbGroupMembership,
-    DbUser, Repository,
+    DbProtocolDatabase, DbUser, Repository,
 };
 use response::{
     AddGroupMemberRequestDto, CaptureGroupGrantDto, CaptureRecordDto, CreateGroupRequestDto,
@@ -34,13 +40,15 @@ use response::{
     EvaluateSignalPointDto, EvaluateSignalRequestDto, EvaluateSignalResponseDto,
     ExpressionFilterMessageDto, GroupDto, GroupMemberDto, GroupRoleDto, HealthResponseDto,
     MessagePageFiltersDto, ParseCaptureRequestDto, ParsedCaptureDto, ParsedCaptureMessagesPageDto,
-    ParsedMessageDto, PermissionLevelDto, ProtocolSummaryDto, ShareCaptureWithGroupRequestDto,
-    SignalNodeDto, SignalValueDto, UploadCaptureResponseDto,
+    ParsedMessageDto, PermissionLevelDto, ProtocolDatabaseRecordDto, ProtocolSummaryDto,
+    ShareCaptureWithGroupRequestDto, SignalNodeDto, SignalValueDto, UploadCaptureResponseDto,
+    UploadProtocolDatabaseRequestDto, UploadProtocolDatabaseResponseDto,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use source::parse_capture_frames;
 use storage::CaptureStorage;
+use tempfile::Builder as TempFileBuilder;
 use tower_http::cors::CorsLayer;
 use utoipa::OpenApi;
 use utoipa_scalar::Scalar;
@@ -48,7 +56,7 @@ use uuid::Uuid;
 
 #[derive(Clone)]
 struct AppState {
-    parser: Arc<MessageParser>,
+    protocol_root: Arc<PathBuf>,
     repository: Arc<Repository>,
     storage: Arc<CaptureStorage>,
     auth: Arc<AuthService>,
@@ -63,7 +71,10 @@ struct AppState {
         evaluate_expression,
         evaluate_signal,
         upload_capture,
+        list_databases,
+        upload_database,
         list_captures,
+        delete_capture,
         parse_saved_capture,
         list_capture_messages,
         create_group,
@@ -75,6 +86,7 @@ struct AppState {
         HealthResponseDto,
         ErrorResponseDto,
         ParseCaptureRequestDto,
+        UploadProtocolDatabaseRequestDto,
         ParsedCaptureDto,
         ParsedMessageDto,
         ProtocolSummaryDto,
@@ -89,7 +101,9 @@ struct AppState {
         PermissionLevelDto,
         GroupRoleDto,
         CaptureRecordDto,
+        ProtocolDatabaseRecordDto,
         UploadCaptureResponseDto,
+        UploadProtocolDatabaseResponseDto,
         MessagePageFiltersDto,
         ParsedCaptureMessagesPageDto,
         GroupMemberDto,
@@ -161,13 +175,12 @@ async fn main() -> Result<()> {
     env_logger::init();
 
     let config = AppConfig::from_env()?;
-    let parser = Arc::new(build_message_parser(&config.protocol_root)?);
     let repository = Arc::new(Repository::connect(&config.database_url).await?);
     let storage = Arc::new(CaptureStorage::new(&config.s3)?);
     let auth = Arc::new(AuthService::new(config.keycloak));
 
     let state = AppState {
-        parser,
+        protocol_root: Arc::new(config.protocol_root.clone()),
         repository,
         storage,
         auth,
@@ -184,9 +197,14 @@ async fn main() -> Result<()> {
             axum::routing::post(evaluate_expression),
         )
         .route("/evaluate-signal", axum::routing::post(evaluate_signal))
+        .route("/databases", get(list_databases).post(upload_database))
         .route("/captures", get(list_captures).post(upload_capture))
         .route("/captures/:capture_id/parsed", get(parse_saved_capture))
         .route("/captures/:capture_id/messages", get(list_capture_messages))
+        .route(
+            "/captures/:capture_id",
+            axum::routing::delete(delete_capture),
+        )
         .route(
             "/captures/:capture_id/shares/groups",
             axum::routing::post(share_capture_with_group),
@@ -265,6 +283,13 @@ async fn evaluate_expression(
         ));
     }
 
+    validate_expression(
+        &ExpressionValue::String(request.expression.clone()),
+        &HashMap::new(),
+        "",
+    )
+    .map_err(|error| bad_request_error(error.to_string()))?;
+
     let expression = gen_expression(
         &ExpressionValue::String(request.expression.clone()),
         &HashMap::new(),
@@ -306,6 +331,22 @@ async fn evaluate_signal(
         return Err(bad_request_error("Value expression is required"));
     }
 
+    validate_expression(
+        &ExpressionValue::String(request.value_expression.clone()),
+        &HashMap::new(),
+        "",
+    )
+    .map_err(|error| bad_request_error(error.to_string()))?;
+
+    if !request.include_expression.trim().is_empty() {
+        validate_expression(
+            &ExpressionValue::String(request.include_expression.clone()),
+            &HashMap::new(),
+            "",
+        )
+        .map_err(|error| bad_request_error(error.to_string()))?;
+    }
+
     let value_expression = gen_expression(
         &ExpressionValue::String(request.value_expression.clone()),
         &HashMap::new(),
@@ -330,9 +371,11 @@ async fn evaluate_signal(
                 .is_none_or(|expression| evaluate_message_expression(expression, message))
         })
         .filter_map(|message| {
-            solve_message_expression(&value_expression, message).map(|value| EvaluateSignalPointDto {
-                message_id: message.id.clone(),
-                value: number_to_signal_value(&value),
+            solve_message_expression(&value_expression, message).map(|value| {
+                EvaluateSignalPointDto {
+                    message_id: message.id.clone(),
+                    value: number_to_signal_value(&value),
+                }
             })
         })
         .collect::<Vec<_>>();
@@ -371,6 +414,9 @@ async fn upload_capture(
 ) -> ApiResult<impl IntoResponse> {
     let current_user = require_authenticated_user(&headers, &state).await?;
     let upload = read_uploaded_file(multipart).await?;
+    let parser = build_message_parser_for_user(&state, current_user.record.id)
+        .await
+        .map_err(internal_error)?;
 
     let object_id = Uuid::new_v4();
     let checksum_sha256 = sha256_hex(&upload.bytes);
@@ -400,7 +446,7 @@ async fn upload_capture(
         .map_err(internal_error)?;
 
     let decoded =
-        decode_capture(&state.parser, &upload.file_name, &upload.bytes).map_err(internal_error)?;
+        decode_capture(&parser, &upload.file_name, &upload.bytes).map_err(internal_error)?;
 
     cache_decoded_capture(&state, capture.id, &decoded)
         .await
@@ -439,6 +485,111 @@ async fn upload_capture(
 
 #[utoipa::path(
     get,
+    path = "/databases",
+    tag = "netalizer_server",
+    summary = "List protocol databases",
+    description = "Returns the authenticated caller's uploaded protocol databases, currently focused on DBC files used during capture decode.",
+    responses(
+        (status = 200, description = "Protocol databases were listed successfully.", body = [ProtocolDatabaseRecordDto]),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while loading protocol databases.", body = ErrorResponseDto)
+    )
+)]
+async fn list_databases(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let databases = state
+        .repository
+        .list_protocol_databases(current_user.record.id)
+        .await
+        .map_err(internal_error)?;
+
+    Ok((
+        StatusCode::OK,
+        Json(
+            databases
+                .iter()
+                .map(map_protocol_database_record)
+                .collect::<Vec<_>>(),
+        ),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/databases",
+    tag = "netalizer_server",
+    summary = "Upload a protocol database",
+    description = "Stores a protocol database file, currently DBC-focused, so future capture decodes for the authenticated caller can use it automatically.",
+    request_body(
+        content = UploadProtocolDatabaseRequestDto,
+        content_type = "multipart/form-data",
+        description = "Multipart form-data payload containing the database file in the `file` field."
+    ),
+    responses(
+        (status = 201, description = "The protocol database was uploaded successfully.", body = UploadProtocolDatabaseResponseDto),
+        (status = 400, description = "The upload request was invalid or the file type is unsupported.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while persisting the protocol database.", body = ErrorResponseDto)
+    )
+)]
+async fn upload_database(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    multipart: Multipart,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let upload = read_uploaded_file(multipart).await?;
+
+    let extension = Path::new(&upload.file_name)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.to_ascii_lowercase());
+    if extension.as_deref() != Some("dbc") {
+        return Err(bad_request_error(
+            "Only .dbc database files are supported right now",
+        ));
+    }
+
+    let object_id = Uuid::new_v4();
+    let checksum_sha256 = sha256_hex(&upload.bytes);
+    let s3_key = state
+        .storage
+        .put_protocol_database(
+            &current_user.record.external_subject,
+            object_id,
+            &upload.file_name,
+            &upload.bytes,
+        )
+        .await
+        .map_err(internal_error)?;
+
+    let database = state
+        .repository
+        .create_protocol_database(
+            current_user.record.id,
+            &upload.file_name,
+            upload.content_type.as_deref(),
+            upload.bytes.len() as i64,
+            state.storage.bucket(),
+            &s3_key,
+            &checksum_sha256,
+        )
+        .await
+        .map_err(internal_error)?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(UploadProtocolDatabaseResponseDto {
+            database: map_protocol_database_record(&database),
+        }),
+    ))
+}
+
+#[utoipa::path(
+    get,
     path = "/captures",
     tag = "netalizer_server",
     summary = "List accessible captures",
@@ -462,6 +613,75 @@ async fn list_captures(
 
     let response = captures.iter().map(map_capture_record).collect::<Vec<_>>();
     Ok((StatusCode::OK, Json(response)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/captures/{capture_id}",
+    tag = "netalizer_server",
+    summary = "Delete a persisted capture",
+    description = "Deletes a persisted capture owned by the authenticated caller, including its raw object, cached decoded sectors, and metadata records.",
+    params(
+        ("capture_id" = String, Path, description = "Persistent capture id to delete.")
+    ),
+    responses(
+        (status = 204, description = "The capture was deleted successfully. No response body is returned."),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "Only the capture owner may delete the capture.", body = ErrorResponseDto),
+        (status = 404, description = "No persisted capture matching the supplied id was found for the caller.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while deleting raw objects, decoded sectors, or metadata.", body = ErrorResponseDto)
+    )
+)]
+async fn delete_capture(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(capture_id): AxumPath<Uuid>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let capture = state
+        .repository
+        .get_accessible_capture(capture_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Capture not found or not accessible"))?;
+
+    if capture.effective_permission != "owner" {
+        return Err(forbidden_error(
+            "Only the capture owner can delete this capture",
+        ));
+    }
+
+    let sectors = state
+        .repository
+        .list_capture_decode_sectors(capture_id)
+        .await
+        .map_err(internal_error)?;
+
+    for sector in sectors {
+        state
+            .storage
+            .delete_object(&sector.s3_key)
+            .await
+            .map_err(internal_error)?;
+    }
+
+    state
+        .storage
+        .delete_capture(&capture.s3_key)
+        .await
+        .map_err(internal_error)?;
+
+    let deleted = state
+        .repository
+        .delete_capture(capture_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?;
+
+    if !deleted {
+        return Err(not_found_error("Capture not found or not accessible"));
+    }
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(
@@ -500,7 +720,7 @@ async fn parse_saved_capture(
         ));
     }
 
-    let sectors = ensure_capture_decode_sectors(&state, &capture).await?;
+    let sectors = ensure_capture_decode_sectors(&state, &capture, current_user.record.id).await?;
     let mut messages = Vec::new();
     let mut signal_formats = BTreeMap::new();
     for sector in sectors {
@@ -563,7 +783,7 @@ async fn list_capture_messages(
         .await
         .map_err(internal_error)?
         .ok_or_else(|| not_found_error("Capture not found or not accessible"))?;
-    let sectors = ensure_capture_decode_sectors(&state, &capture).await?;
+    let sectors = ensure_capture_decode_sectors(&state, &capture, current_user.record.id).await?;
     let normalized = normalize_capture_messages_query(query);
 
     let protocols = protocol_summaries_from_sector_metadata(&sectors);
@@ -815,6 +1035,25 @@ async fn share_capture_with_group(
 fn build_message_parser(protocol_root: &Path) -> Result<MessageParser> {
     let mut parser = MessageParser::new().context("Failed to initialize MessageParser")?;
     load_protocol_dir(protocol_root, &mut parser)?;
+    Ok(parser)
+}
+
+async fn build_message_parser_for_user(state: &AppState, user_id: Uuid) -> Result<MessageParser> {
+    let mut parser = build_message_parser(state.protocol_root.as_ref().as_path())?;
+    let databases = state.repository.list_protocol_databases(user_id).await?;
+
+    for database in databases {
+        let bytes = state
+            .storage
+            .get_protocol_database(&database.s3_key)
+            .await?;
+        let suffix = format!("-{}", database.name);
+        let mut file = TempFileBuilder::new().suffix(&suffix).tempfile()?;
+        file.write_all(bytes.as_ref())?;
+        file.flush()?;
+        parser.load_file(file.path().to_path_buf())?;
+    }
+
     Ok(parser)
 }
 
@@ -1173,6 +1412,19 @@ fn map_capture_record(capture: &DbCapture) -> CaptureRecordDto {
     }
 }
 
+fn map_protocol_database_record(database: &DbProtocolDatabase) -> ProtocolDatabaseRecordDto {
+    ProtocolDatabaseRecordDto {
+        id: database.id.to_string(),
+        owner_subject: database.owner_subject.clone(),
+        owner_display_name: database.owner_display_name.clone(),
+        name: database.name.clone(),
+        content_type: database.content_type.clone(),
+        file_size: database.file_size,
+        checksum_sha256: database.checksum_sha256.clone(),
+        uploaded_at: database.uploaded_at.to_rfc3339(),
+    }
+}
+
 fn normalize_capture_messages_query(query: CaptureMessagesQuery) -> NormalizedCaptureMessagesQuery {
     NormalizedCaptureMessagesQuery {
         offset: query.offset.unwrap_or(0),
@@ -1194,6 +1446,7 @@ fn normalize_capture_messages_query(query: CaptureMessagesQuery) -> NormalizedCa
 async fn ensure_capture_decode_sectors(
     state: &AppState,
     capture: &DbCapture,
+    user_id: Uuid,
 ) -> ApiResult<Vec<DbCaptureDecodeSector>> {
     let sectors = state
         .repository
@@ -1209,8 +1462,11 @@ async fn ensure_capture_decode_sectors(
         .get_capture(&capture.s3_key)
         .await
         .map_err(internal_error)?;
-    let decoded = decode_capture(&state.parser, &capture.file_name, bytes.as_ref())
+    let parser = build_message_parser_for_user(state, user_id)
+        .await
         .map_err(internal_error)?;
+    let decoded =
+        decode_capture(&parser, &capture.file_name, bytes.as_ref()).map_err(internal_error)?;
     cache_decoded_capture(state, capture.id, &decoded)
         .await
         .map_err(internal_error)?;
