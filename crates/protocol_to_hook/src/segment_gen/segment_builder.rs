@@ -2,7 +2,8 @@ use std::sync::{Arc, RwLock};
 
 use crate::traits::EditableVariable;
 use binary_parser::{
-  Expression, LoopState, NextSegment, Number, SchemaInitializer, StaticSchemaBuilder, Tag,
+  Expression, LoopState, NextSegment, SchemaInitializer, StaticSchemaBuilder, Tag,
+  number_from_u64, number_to_u64, number_zero,
 };
 
 #[derive(Clone)]
@@ -23,7 +24,7 @@ impl SchemaVar {
 pub type SchemaVarList = Vec<SchemaVar>;
 
 pub fn get_length_of_schema(vars: &SchemaVarList) -> Expression {
-  vars.iter().fold(Expression::Constant(0.0), |acc, a| {
+  vars.iter().fold(Expression::Constant(number_zero()), |acc, a| {
     if a.change_buffer_position {
       acc.add_expression(a.variable.get_length().as_ref())
     } else {
@@ -88,7 +89,7 @@ pub fn build_segment_to_next_segment(schema: &Arc<RwLock<BuildNextSegment>>) -> 
     } => NextSegment::Hook {
       hook: hook.clone(),
       aliases: aliases.clone(),
-      variable: variable.clone().as_arc_variable(Expression::Constant(0.0)),
+      variable: variable.clone().as_arc_variable(Expression::Constant(number_zero())),
       next_segment: next_segment.as_ref().map(build_segment_to_next_segment),
     },
     BuildNextSegment::Switch {
@@ -118,7 +119,7 @@ pub fn build_segment_to_next_segment(schema: &Arc<RwLock<BuildNextSegment>>) -> 
       group,
       next_segment,
     } => NextSegment::GroupStart {
-      group: group.clone().as_arc_variable(Expression::Constant(0.0)),
+      group: group.clone().as_arc_variable(Expression::Constant(number_zero())),
       next_segment: build_segment_to_next_segment(next_segment),
     },
     BuildNextSegment::GroupEnd { next_segment } => NextSegment::GroupEnd {
@@ -137,16 +138,16 @@ pub fn build_segment_to_next_segment(schema: &Arc<RwLock<BuildNextSegment>>) -> 
               f.variable
                 .clone()
                 .as_arc_variable(if f.change_buffer_position {
-                  Expression::Constant(b.1 as Number)
+                  Expression::Constant(number_from_u64(b.1))
                 } else {
-                  Expression::Constant(0.0)
+                  Expression::Constant(number_zero())
                 }),
               f.change_buffer_position,
             ),
             b.1
               + if f.change_buffer_position {
                 if let Expression::Constant(x) = f.variable.get_length().as_ref() {
-                  *x as u64
+                  number_to_u64(x).unwrap_or(0)
                 } else {
                   0
                 }

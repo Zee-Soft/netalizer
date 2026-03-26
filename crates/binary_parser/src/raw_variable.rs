@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::Expression;
+use crate::Number;
 use crate::tags::Tag;
 use crate::traits::VariableInstance;
 use crate::traits::{Endianess, Variable};
@@ -54,7 +55,7 @@ impl Variable for RawVariable {
     self.length.clone()
   }
 
-  fn get_value(&self, inst: &dyn VariableInstance) -> Option<f64> {
+  fn get_value(&self, inst: &dyn VariableInstance) -> Option<Number> {
     inst.get_raw_value()
   }
 

@@ -1,4 +1,5 @@
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 CREATE TABLE app_user (
@@ -22,6 +23,7 @@ CREATE TABLE capture_group (
 );
 
 CREATE INDEX capture_group_owner_user_id_idx ON capture_group(owner_user_id);
+
 CREATE INDEX capture_group_slug_idx ON capture_group(slug);
 
 CREATE TABLE capture_group_member (
@@ -50,6 +52,7 @@ CREATE TABLE capture_file (
 );
 
 CREATE INDEX capture_file_owner_user_id_idx ON capture_file(owner_user_id);
+
 CREATE INDEX capture_file_created_at_idx ON capture_file(created_at DESC);
 
 CREATE TABLE capture_decode_sector (
@@ -58,7 +61,7 @@ CREATE TABLE capture_decode_sector (
 	message_start_index BIGINT NOT NULL CHECK (message_start_index >= 0),
 	message_count INTEGER NOT NULL CHECK (message_count >= 0),
 	s3_key TEXT NOT NULL UNIQUE,
-	protocol_names TEXT[] NOT NULL DEFAULT '{}',
+	protocol_names TEXT [] NOT NULL DEFAULT '{}',
 	protocol_counts_json TEXT NOT NULL,
 	search_text TEXT NOT NULL,
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -66,7 +69,9 @@ CREATE TABLE capture_decode_sector (
 );
 
 CREATE INDEX capture_decode_sector_capture_id_idx ON capture_decode_sector(capture_id, sector_index);
+
 CREATE INDEX capture_decode_sector_protocol_names_idx ON capture_decode_sector USING GIN(protocol_names);
+
 CREATE INDEX capture_decode_sector_search_text_trgm_idx ON capture_decode_sector USING GIN(search_text gin_trgm_ops);
 
 CREATE TABLE capture_group_grant (

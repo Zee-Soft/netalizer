@@ -5,6 +5,7 @@ use core::fmt;
 use core::str::FromStr;
 
 use crate::expression::Number;
+use crate::number_from_u64;
 use crate::tags::Tag;
 use crate::{Expression, VariableType};
 
@@ -119,9 +120,9 @@ pub trait VariableInstance: Send + Sync {
   fn get_variable_value(&self, tag_type: &VariableType) -> Option<Number> {
     match tag_type {
       VariableType::Value => self.get_value(),
-      VariableType::Start => Some(self.get_start() as Number),
-      VariableType::End => Some(self.get_end() as Number),
-      VariableType::Length => Some(self.get_length() as Number),
+      VariableType::Start => Some(number_from_u64(self.get_start())),
+      VariableType::End => Some(number_from_u64(self.get_end())),
+      VariableType::Length => Some(number_from_u64(self.get_length())),
     }
   }
 }

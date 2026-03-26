@@ -15,6 +15,15 @@ pub use expression::Number;
 pub use expression::OperatorType;
 pub use expression::Token;
 pub use expression::VariableType;
+pub use expression::number_from_i64;
+pub use expression::number_from_str;
+pub use expression::number_from_u64;
+pub use expression::number_from_usize;
+pub use expression::number_is_zero;
+pub use expression::number_one;
+pub use expression::number_to_f64;
+pub use expression::number_to_u64;
+pub use expression::number_zero;
 pub use hooks::Hook;
 pub use hooks::Hooks;
 pub use parser::Parser;
@@ -52,16 +61,17 @@ mod tests {
   fn one_signal_test(
     location: u64,
     length: u64,
+    endianess: Endianess,
     should_fail: bool,
-    data_callback: impl Fn(u64) -> Option<(f64, Vec<u8>)>,
+    data_callback: impl Fn(u64) -> Option<(Number, Vec<u8>)>,
   ) {
     let mut parser = Parser::new();
     let variables: Vec<Arc<dyn Variable>> = vec![Arc::new(RawVariable::new(
       Arc::new(vec![]),
       Tag::get_tag("test"),
-      Endianess::BigEndian,
-      Arc::new(Expression::new(vec![Token::Constant(location as f64)])),
-      Arc::new(Expression::new(vec![Token::Constant(length as f64)])),
+      endianess,
+      Arc::new(Expression::new(vec![Token::Constant(number_from_u64(location))])),
+      Arc::new(Expression::new(vec![Token::Constant(number_from_u64(length))])),
     ))];
 
     let schema_build = variables
@@ -71,7 +81,7 @@ mod tests {
       });
 
     let schema = Arc::new(schema_build.build());
-    let expression = Arc::new(Expression::new(vec![Token::Constant(1.0)]));
+    let expression = Arc::new(Expression::new(vec![Token::Constant(number_one())]));
     let tags = Tag::get_tag("parser.main");
     let hook = Arc::new(Hook::new(schema, expression, tags));
     parser.add_hook(hook);
@@ -98,20 +108,38 @@ mod tests {
       let test_tag = Tag::get_tag("test");
       for inst in state.read().unwrap().get_variable_instances() {
         if inst.get_variable().is_using_tag(&test_tag) {
-          assert_eq!(inst.get_value(), Some(result));
+          assert_eq!(inst.get_value(), Some(result.clone()));
         }
       }
       i += 1;
     }
   }
 
+  fn encode_little_endian_signal(
+    location: u64,
+    length: u64,
+    value: u64,
+    byte_len: usize,
+  ) -> Vec<u8> {
+    let mut data = vec![0u8; byte_len];
+    for bit_index in 0..length {
+      if ((value >> bit_index) & 0x1) == 0 {
+        continue;
+      }
+
+      let physical_bit = location + bit_index + 7 - 2 * ((location + bit_index) % 8);
+      data[(physical_bit / 8) as usize] |= 1 << (7 - (physical_bit % 8));
+    }
+    data
+  }
+
   #[test]
     #[rustfmt::skip]
   fn boundary_aligned_4_byte_signal() {
-    one_signal_test(0, 32, false, |i: u64| -> Option<(f64, Vec<u8>)> {
+    one_signal_test(0, 32, Endianess::BigEndian, false, |i: u64| -> Option<(Number, Vec<u8>)> {
       if i <= 0xFFFFu64 {
         Some((
-          i as f64,
+          number_from_u64(i),
           vec![
             0,
             0,
@@ -131,10 +159,10 @@ mod tests {
 
   #[test]
   fn boundary_unaligned_4_byte_signal() {
-    one_signal_test(4, 32, false, |i: u64| -> Option<(f64, Vec<u8>)> {
+    one_signal_test(4, 32, Endianess::BigEndian, false, |i: u64| -> Option<(Number, Vec<u8>)> {
       if i <= 0xFFFFu64 {
         Some((
-          i as f64,
+          number_from_u64(i),
           vec![
             0,
             0,
@@ -156,10 +184,10 @@ mod tests {
   #[rustfmt::skip]
   fn boundary_unaligned_1_bit_signal() {
     for x in 0..64 {
-      one_signal_test(x, 1, false, |i: u64| -> Option<(f64, Vec<u8>)> {
+      one_signal_test(x, 1, Endianess::BigEndian, false, |i: u64| -> Option<(Number, Vec<u8>)> {
         if i == 0 {
           Some((
-            1.0,
+            number_one(),
             vec![
               if x / 8 == 0 { (1 << (7 - (x % 8))) as u8 } else { 0u8 },
               if x / 8 == 1 { (1 << (7 - (x % 8))) as u8 } else { 0u8 },
@@ -176,5 +204,38 @@ mod tests {
         }
       });
     }
+  }
+
+  #[test]
+  fn boundary_aligned_2_byte_signal_little_endian() {
+    one_signal_test(0, 16, Endianess::LittleEndian, false, |i: u64| -> Option<(Number, Vec<u8>)> {
+      if i <= 0xFFFFu64 {
+        Some((number_from_u64(i), encode_little_endian_signal(0, 16, i, 4)))
+      } else {
+        None
+      }
+    });
+  }
+
+  #[test]
+  fn boundary_aligned_12_bit_signal_little_endian() {
+    one_signal_test(0, 12, Endianess::LittleEndian, false, |i: u64| -> Option<(Number, Vec<u8>)> {
+      if i <= 0x0FFFu64 {
+        Some((number_from_u64(i), encode_little_endian_signal(0, 12, i, 3)))
+      } else {
+        None
+      }
+    });
+  }
+
+  #[test]
+  fn boundary_unaligned_2_byte_signal_little_endian() {
+    one_signal_test(4, 16, Endianess::LittleEndian, false, |i: u64| -> Option<(Number, Vec<u8>)> {
+      if i <= 0xFFFFu64 {
+        Some((number_from_u64(i), encode_little_endian_signal(4, 16, i, 4)))
+      } else {
+        None
+      }
+    });
   }
 }

@@ -1,12 +1,26 @@
 import type { components } from '@/api/generated'
 
 export type SignalValue = components['schemas']['SignalValueDto'] | null
-export type SignalNode = components['schemas']['SignalNodeDto']
-export type ParsedMessage = components['schemas']['ParsedMessageDto']
+export type ApiParsedMessage = components['schemas']['ParsedMessageDto']
 export type ProtocolSummary = components['schemas']['ProtocolSummaryDto']
-export type ParsedCapture = components['schemas']['ParsedCaptureDto']
+export type ParsedCapture = Omit<components['schemas']['ParsedCaptureDto'], 'messages'> & {
+	signalFormats: Record<string, string>
+	messages: ParsedMessage[]
+}
 export type ErrorResponse = components['schemas']['ErrorResponseDto']
 export type HealthResponse = components['schemas']['HealthResponseDto']
+
+export interface SignalNode {
+	name: string
+	path: string
+	value?: SignalValue
+	children: SignalNode[]
+}
+
+export type ParsedMessage = Omit<ApiParsedMessage, 'signalTree'> & {
+	signalTree: SignalNode[]
+	flattenedSignals: Record<string, SignalValue>
+}
 
 export interface CaptureRecord {
 	id: string
@@ -40,6 +54,7 @@ export interface ParsedCaptureMessagesPage {
 	nextOffset?: number
 	filters: MessagePageFilters
 	protocols: ProtocolSummary[]
+	signalFormats: Record<string, string>
 	messages: ParsedMessage[]
 }
 

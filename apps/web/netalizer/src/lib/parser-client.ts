@@ -1,4 +1,6 @@
 import { createMockCapture } from '@/lib/mock-capture'
+import { getMessageSummary } from '@/lib/message-summary'
+import { hydrateParsedMessages } from '@/lib/message-signals'
 import type {
 	CaptureSession,
 	ErrorResponse,
@@ -64,6 +66,32 @@ async function uploadViaApi(file: File, apiBaseUrl: string): Promise<UploadCaptu
 	return response.json() as Promise<UploadCaptureResponse>
 }
 
+function normalizePage(page: ParsedCaptureMessagesPage): ParsedCaptureMessagesPage {
+	const signalFormats = page.signalFormats ?? {}
+	return {
+		...page,
+		signalFormats,
+		messages: hydrateParsedMessages(page.messages),
+	}
+}
+
+function normalizeCapture(capture: ParsedCapture): ParsedCapture {
+	const signalFormats = capture.signalFormats ?? {}
+	return {
+		...capture,
+		signalFormats,
+		messages: hydrateParsedMessages(capture.messages),
+	}
+}
+
+function normalizeSession(session: CaptureSession): CaptureSession {
+	return {
+		...session,
+		page: normalizePage(session.page),
+		mockCapture: session.mockCapture ? normalizeCapture(session.mockCapture) : undefined,
+	}
+}
+
 async function fetchMessagesViaApi(
 	captureId: string,
 	params: { offset?: number; limit?: number; query?: string; protocol?: string },
@@ -88,7 +116,7 @@ async function fetchMessagesViaApi(
 		throw new Error(maybeJson?.error ?? `Message page request failed with status ${response.status}`)
 	}
 
-	return response.json() as Promise<ParsedCaptureMessagesPage>
+	return normalizePage(await response.json() as ParsedCaptureMessagesPage)
 }
 
 async function evaluateExpressionViaApi(
@@ -131,7 +159,7 @@ function buildMockPage(capture: ParsedCapture, params?: { offset?: number; limit
 		if (
 			message.id.toLowerCase().includes(query)
 			|| message.protocol.toLowerCase().includes(query)
-			|| message.summary.toLowerCase().includes(query)
+			|| getMessageSummary(message).toLowerCase().includes(query)
 			|| message.rawHex.toLowerCase().includes(query)
 		) {
 			return true
@@ -159,6 +187,7 @@ function buildMockPage(capture: ParsedCapture, params?: { offset?: number; limit
 			protocol: params?.protocol,
 		},
 		protocols: capture.protocols,
+		signalFormats: capture.signalFormats,
 		messages,
 	} satisfies ParsedCaptureMessagesPage
 }
@@ -183,14 +212,14 @@ function buildMockSession(capture: ParsedCapture): CaptureSession {
 	}
 }
 
-export async function parseCapture(file: File): Promise<CaptureSession> {
+export async function uploadCapture(file: File): Promise<CaptureSession> {
 	const apiBaseUrl = getApiBaseUrl()
 
 	try {
 		const response = await uploadViaApi(file, apiBaseUrl)
 		return {
 			capture: response.capture,
-			page: response.firstPage,
+			page: normalizePage(response.firstPage),
 		}
 	} catch (error) {
 		if (shouldUseMockCapture()) {
@@ -223,7 +252,7 @@ export async function evaluateCaptureExpression(
 }
 
 export function saveCaptureSession(capture: CaptureSession) {
-	sessionStorage.setItem(STORAGE_KEY, JSON.stringify(capture))
+	sessionStorage.setItem(STORAGE_KEY, JSON.stringify(normalizeSession(capture)))
 }
 
 export function loadCaptureSession(): CaptureSession | null {
@@ -233,7 +262,7 @@ export function loadCaptureSession(): CaptureSession | null {
 	}
 
 	try {
-		return JSON.parse(raw) as CaptureSession
+		return normalizeSession(JSON.parse(raw) as CaptureSession)
 	} catch {
 		sessionStorage.removeItem(STORAGE_KEY)
 		return null

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { getMessageSummary } from "@/lib/message-summary";
 import {
   Area,
   AreaChart,
@@ -86,7 +87,7 @@ export function SignalView({
           index: message.index,
           timestamp: message.timestamp,
           protocol: message.protocol,
-          summary: message.summary,
+          summary: getMessageSummary(message),
           value,
         },
       ];

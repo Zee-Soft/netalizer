@@ -5,12 +5,7 @@ mod response;
 mod source;
 mod storage;
 
-use std::{
-    collections::BTreeMap,
-    collections::HashMap,
-    path::Path,
-    sync::Arc,
-};
+use std::{collections::BTreeMap, collections::HashMap, path::Path, sync::Arc};
 
 use anyhow::{Context, Result};
 use auth::{AuthService, AuthenticatedToken};
@@ -21,23 +16,25 @@ use axum::{
     response::{Html, IntoResponse},
     routing::get,
 };
-use binary_parser::{Buffer, ProcessedState};
-use chrono::Utc;
+use binary_parser::{
+    Buffer, Number, ProcessedState, number_from_str, number_is_zero, number_one, number_to_f64,
+    number_zero,
+};
 use config::AppConfig;
 use indexmap::IndexMap;
 use message_parser::MessageParser;
 use protocol_to_hook::{ExpressionValue, gen_expression};
 use repository::{
-    CaptureDecodeSectorWrite, DbCapture, DbCaptureDecodeSector, DbGroupMember,
-    DbGroupMembership, DbUser, Repository,
+    CaptureDecodeSectorWrite, DbCapture, DbCaptureDecodeSector, DbGroupMember, DbGroupMembership,
+    DbUser, Repository,
 };
 use response::{
     AddGroupMemberRequestDto, CaptureGroupGrantDto, CaptureRecordDto, CreateGroupRequestDto,
     ErrorResponseDto, EvaluateExpressionRequestDto, EvaluateExpressionResponseDto,
     ExpressionFilterMessageDto, GroupDto, GroupMemberDto, GroupRoleDto, HealthResponseDto,
-    MessagePageFiltersDto, ParseCaptureRequestDto, ParsedCaptureDto,
-    ParsedCaptureMessagesPageDto, ParsedMessageDto, PermissionLevelDto, ProtocolSummaryDto,
-    ShareCaptureWithGroupRequestDto, SignalNodeDto, SignalValueDto, UploadCaptureResponseDto,
+    MessagePageFiltersDto, ParseCaptureRequestDto, ParsedCaptureDto, ParsedCaptureMessagesPageDto,
+    ParsedMessageDto, PermissionLevelDto, ProtocolSummaryDto, ShareCaptureWithGroupRequestDto,
+    SignalNodeDto, SignalValueDto, UploadCaptureResponseDto,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -62,7 +59,6 @@ struct AppState {
 #[openapi(
     paths(
         health,
-        parse_capture,
         evaluate_expression,
         upload_capture,
         list_captures,
@@ -137,14 +133,16 @@ struct NormalizedCaptureMessagesQuery {
 
 #[derive(Debug, Clone)]
 struct DecodedCapture {
-    ingested_at: String,
     messages: Vec<ParsedMessageDto>,
     protocols: Vec<ProtocolSummaryDto>,
+    signal_formats: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct StoredDecodedSector {
     messages: Vec<ParsedMessageDto>,
+    #[serde(default)]
+    signal_formats: BTreeMap<String, String>,
 }
 
 const DEFAULT_MESSAGE_PAGE_SIZE: usize = 100;
@@ -176,8 +174,10 @@ async fn main() -> Result<()> {
         .route("/health", get(health))
         .route("/docs", get(scalar_docs))
         .route("/openapi.json", get(openapi_json))
-        .route("/parse-capture", axum::routing::post(parse_capture))
-        .route("/evaluate-expression", axum::routing::post(evaluate_expression))
+        .route(
+            "/evaluate-expression",
+            axum::routing::post(evaluate_expression),
+        )
         .route("/captures", get(list_captures).post(upload_capture))
         .route("/captures/:capture_id/parsed", get(parse_saved_capture))
         .route("/captures/:capture_id/messages", get(list_capture_messages))
@@ -226,33 +226,6 @@ async fn openapi_json() -> Json<utoipa::openapi::OpenApi> {
 
 async fn scalar_docs() -> Html<String> {
     Html(Scalar::new(ApiDoc::openapi()).to_html())
-}
-
-#[utoipa::path(
-    post,
-    path = "/parse-capture",
-    tag = "netalizer_server",
-    summary = "Parse a capture without persisting it",
-    description = "Accepts a multipart packet capture upload, decodes the entire file in-memory, and returns a fully materialized response. This endpoint is intended for stateless or small-capture workflows rather than long-lived persisted sessions.",
-    request_body(
-        content = ParseCaptureRequestDto,
-        content_type = "multipart/form-data",
-        description = "Multipart form-data payload containing a required `file` field with the uploaded packet capture bytes."
-    ),
-    responses(
-        (status = 200, description = "The upload was decoded successfully. The response includes all parsed messages, protocol counts, flattened signal maps, and hierarchical signal trees for the entire capture.", body = ParsedCaptureDto),
-        (status = 400, description = "The request could not be parsed as a valid multipart upload or the required `file` field was missing.", body = ErrorResponseDto),
-        (status = 500, description = "Capture parsing failed because the server could not decode the uploaded bytes or encountered an internal processing error.", body = ErrorResponseDto)
-    )
-)]
-async fn parse_capture(
-    State(state): State<AppState>,
-    multipart: Multipart,
-) -> ApiResult<impl IntoResponse> {
-    let upload = read_uploaded_file(multipart).await?;
-    let capture = build_capture_response(&state.parser, &upload.file_name, &upload.bytes)
-        .map_err(internal_error)?;
-    Ok((StatusCode::OK, Json(capture)))
 }
 
 #[utoipa::path(
@@ -361,8 +334,8 @@ async fn upload_capture(
         .await
         .map_err(internal_error)?;
 
-    let decoded = decode_capture(&state.parser, &upload.file_name, &upload.bytes)
-        .map_err(internal_error)?;
+    let decoded =
+        decode_capture(&state.parser, &upload.file_name, &upload.bytes).map_err(internal_error)?;
 
     cache_decoded_capture(&state, capture.id, &decoded)
         .await
@@ -384,6 +357,7 @@ async fn upload_capture(
     let first_page = build_messages_page_from_messages(
         &capture,
         &decoded.protocols,
+        &decoded.signal_formats,
         &decoded.messages,
         &first_page_query,
         decoded.messages.len(),
@@ -463,12 +437,14 @@ async fn parse_saved_capture(
 
     let sectors = ensure_capture_decode_sectors(&state, &capture).await?;
     let mut messages = Vec::new();
+    let mut signal_formats = BTreeMap::new();
     for sector in sectors {
         let stored: StoredDecodedSector = state
             .storage
             .get_json(&sector.s3_key)
             .await
             .map_err(internal_error)?;
+        merge_signal_formats(&mut signal_formats, &stored.signal_formats);
         messages.extend(stored.messages);
     }
 
@@ -481,6 +457,7 @@ async fn parse_saved_capture(
         file_name: capture.file_name.clone(),
         file_size: capture.file_size as usize,
         ingested_at: capture.uploaded_at.to_rfc3339(),
+        signal_formats,
         messages,
         protocols,
     };
@@ -534,8 +511,9 @@ async fn list_capture_messages(
         )
         .await
         .map_err(internal_error)?;
-    let page = load_capture_messages_page(&state, &capture, &filtered_sectors, &protocols, &normalized)
-        .await?;
+    let page =
+        load_capture_messages_page(&state, &capture, &filtered_sectors, &protocols, &normalized)
+            .await?;
 
     Ok((StatusCode::OK, Json(page)))
 }
@@ -660,7 +638,9 @@ async fn add_group_member(
         .await
         .map_err(internal_error)?
     {
-        return Err(forbidden_error("You do not have permission to manage this group"));
+        return Err(forbidden_error(
+            "You do not have permission to manage this group",
+        ));
     }
 
     let subject = request.subject.trim();
@@ -725,7 +705,9 @@ async fn share_capture_with_group(
         .await
         .map_err(internal_error)?
     {
-        return Err(forbidden_error("Only the capture owner can share this capture"));
+        return Err(forbidden_error(
+            "Only the capture owner can share this capture",
+        ));
     }
 
     if !state
@@ -785,14 +767,24 @@ fn evaluate_message_expression(
             },
             |_| None,
         )
-        .is_some_and(|value| value != 0.0)
+        .is_some_and(|value| !number_is_zero(&value))
 }
 
-fn signal_value_to_number(value: &SignalValueDto) -> Option<f64> {
+fn signal_value_to_number(value: &SignalValueDto) -> Option<Number> {
     match value {
-        SignalValueDto::Number(number) => Some(*number),
-        SignalValueDto::Bool(flag) => Some(if *flag { 1.0 } else { 0.0 }),
-        SignalValueDto::Text(text) => text.parse::<f64>().ok(),
+        SignalValueDto::Number(number) => number_from_str(&number.to_string()),
+        SignalValueDto::Bool(flag) => Some(if *flag { number_one() } else { number_zero() }),
+        SignalValueDto::Text(text) => number_from_str(text),
+    }
+}
+
+fn number_to_signal_value(value: &Number) -> SignalValueDto {
+    if let Some(as_f64) = number_to_f64(value)
+        && number_from_str(&as_f64.to_string()).as_ref() == Some(value)
+    {
+        SignalValueDto::Number(as_f64)
+    } else {
+        SignalValueDto::Text(value.to_string())
     }
 }
 
@@ -821,36 +813,28 @@ fn load_protocol_dir(dir: &Path, parser: &mut MessageParser) -> Result<()> {
     Ok(())
 }
 
-fn build_capture_response(parser: &MessageParser, file_name: &str, file_bytes: &[u8]) -> Result<ParsedCaptureDto> {
-    let decoded = decode_capture(parser, file_name, file_bytes)?;
-
-    Ok(ParsedCaptureDto {
-        id: format!("{}-{}", file_name, file_bytes.len()),
-        file_name: file_name.to_string(),
-        file_size: file_bytes.len(),
-        ingested_at: decoded.ingested_at,
-        messages: decoded.messages,
-        protocols: decoded.protocols,
-    })
-}
-
-fn decode_capture(parser: &MessageParser, _file_name: &str, file_bytes: &[u8]) -> Result<DecodedCapture> {
+fn decode_capture(
+    parser: &MessageParser,
+    _file_name: &str,
+    file_bytes: &[u8],
+) -> Result<DecodedCapture> {
     let captured_frames = parse_pcap_frames(file_bytes)?;
-    let messages = captured_frames
-        .into_iter()
-        .enumerate()
-        .filter_map(|(index, captured)| {
-            let buffer = Arc::new(Buffer::new(Arc::new(captured.frame.clone())));
-            let result = parser.parse_buffer(buffer)?;
-            let state = result.read().ok()?;
-            Some(build_message_response(
-                index,
-                &captured.timestamp,
-                captured.frame,
-                &*state,
-            ))
-        })
-        .collect::<Vec<_>>();
+    let mut messages = Vec::new();
+    let mut signal_formats = BTreeMap::new();
+
+    for (index, captured) in captured_frames.into_iter().enumerate() {
+        let buffer = Arc::new(Buffer::new(Arc::new(captured.frame.clone())));
+        let Some(result) = parser.parse_buffer(buffer) else {
+            continue;
+        };
+        let Some(state) = result.read().ok() else {
+            continue;
+        };
+        let (message, message_formats) =
+            build_message_response(index, &captured.timestamp, captured.frame, &*state);
+        merge_signal_formats(&mut signal_formats, &message_formats);
+        messages.push(message);
+    }
 
     let mut protocol_counts = BTreeMap::<String, usize>::new();
     for message in &messages {
@@ -863,9 +847,9 @@ fn decode_capture(parser: &MessageParser, _file_name: &str, file_bytes: &[u8]) -
         .collect::<Vec<_>>();
 
     Ok(DecodedCapture {
-        ingested_at: Utc::now().to_rfc3339(),
         messages,
         protocols,
+        signal_formats,
     })
 }
 
@@ -874,7 +858,7 @@ fn build_message_response(
     timestamp: &str,
     frame: Vec<u8>,
     state: &dyn ProcessedState,
-) -> ParsedMessageDto {
+) -> (ParsedMessageDto, BTreeMap<String, String>) {
     let mut ordered_signals = IndexMap::new();
     let mut signal_formats = BTreeMap::<String, String>::new();
 
@@ -894,32 +878,35 @@ fn build_message_response(
         }
 
         if let Some(value) = inst.get_value() {
-            ordered_signals.insert(tag_name.to_string(), SignalValueDto::Number(value));
+            ordered_signals.insert(tag_name.to_string(), number_to_signal_value(&value));
         }
     }
 
     signal_formats = expand_signal_formats(&ordered_signals, &signal_formats);
-
-    let signal_tree = build_signal_tree(&ordered_signals, &signal_formats);
     let protocol = infer_protocol(ordered_signals.keys().map(|key| key.as_str()));
-    let flattened_signals: BTreeMap<String, SignalValueDto> = ordered_signals.into_iter().collect();
-    let signal_count = flattened_signals.len();
+    let signal_tree = build_signal_tree(&ordered_signals);
 
-    ParsedMessageDto {
-        id: format!("msg-{index}"),
-        index,
-        timestamp: timestamp.to_string(),
-        protocol: protocol.clone(),
-        summary: format!("{protocol} · {signal_count} signals"),
-        size_bytes: frame.len(),
-        raw_hex: frame
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<Vec<_>>()
-            .join(" "),
-        flattened_signals,
+    (
+        ParsedMessageDto {
+            id: format!("msg-{index}"),
+            index,
+            timestamp: timestamp.to_string(),
+            protocol,
+            size_bytes: frame.len(),
+            raw_hex: frame
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<Vec<_>>()
+                .join(" "),
+            signal_tree,
+        },
         signal_formats,
-        signal_tree,
+    )
+}
+
+fn merge_signal_formats(target: &mut BTreeMap<String, String>, source: &BTreeMap<String, String>) {
+    for (path, format) in source {
+        target.entry(path.clone()).or_insert_with(|| format.clone());
     }
 }
 
@@ -948,14 +935,10 @@ fn infer_protocol<'a>(tags: impl Iterator<Item = &'a str>) -> String {
 #[derive(Default)]
 struct SignalTreeBuilder {
     value: Option<SignalValueDto>,
-    format: Option<String>,
     children: IndexMap<String, SignalTreeBuilder>,
 }
 
-fn build_signal_tree(
-    flattened: &IndexMap<String, SignalValueDto>,
-    formats: &BTreeMap<String, String>,
-) -> Vec<SignalNodeDto> {
+fn build_signal_tree(flattened: &IndexMap<String, SignalValueDto>) -> Vec<SignalNodeDto> {
     let mut root = IndexMap::<String, SignalTreeBuilder>::new();
 
     for (path, value) in flattened {
@@ -966,7 +949,6 @@ fn build_signal_tree(
             let node = current.entry((*part).to_string()).or_default();
             if index == parts.len() - 1 {
                 node.value = Some(value.clone());
-                node.format = resolve_signal_format(formats, path);
             }
             current = &mut node.children;
         }
@@ -988,12 +970,28 @@ fn finalize_signal_node(path: String, name: String, builder: SignalTreeBuilder) 
         .collect::<Vec<_>>();
 
     SignalNodeDto {
-        id: path.clone(),
         name,
         path,
         value: builder.value,
-        format: builder.format,
         children,
+    }
+}
+
+fn flatten_signal_tree(nodes: &[SignalNodeDto]) -> BTreeMap<String, SignalValueDto> {
+    let mut flattened = BTreeMap::new();
+    append_signal_tree_values(nodes, &mut flattened);
+    flattened
+}
+
+fn append_signal_tree_values(
+    nodes: &[SignalNodeDto],
+    flattened: &mut BTreeMap<String, SignalValueDto>,
+) {
+    for node in nodes {
+        if let Some(value) = &node.value {
+            flattened.insert(node.path.clone(), value.clone());
+        }
+        append_signal_tree_values(&node.children, flattened);
     }
 }
 
@@ -1028,7 +1026,10 @@ fn resolve_signal_format(formats: &BTreeMap<String, String>, path: &str) -> Opti
         .map(|(_, format)| format.clone())
 }
 
-async fn require_authenticated_user(headers: &HeaderMap, state: &AppState) -> ApiResult<CurrentUser> {
+async fn require_authenticated_user(
+    headers: &HeaderMap,
+    state: &AppState,
+) -> ApiResult<CurrentUser> {
     let principal = if let Some(bearer) = bearer_token(headers) {
         state
             .auth
@@ -1055,11 +1056,8 @@ async fn require_authenticated_user(headers: &HeaderMap, state: &AppState) -> Ap
 
 fn bearer_token(headers: &HeaderMap) -> Option<String> {
     let value = headers.get(axum::http::header::AUTHORIZATION)?;
-    let value = value
-        .to_str()
-        .ok()?;
-    let token = value
-        .strip_prefix("Bearer ")?;
+    let value = value.to_str().ok()?;
+    let token = value.strip_prefix("Bearer ")?;
     if token.trim().is_empty() {
         return None;
     }
@@ -1112,7 +1110,10 @@ fn normalize_capture_messages_query(query: CaptureMessagesQuery) -> NormalizedCa
             .limit
             .unwrap_or(DEFAULT_MESSAGE_PAGE_SIZE)
             .clamp(1, MAX_MESSAGE_PAGE_SIZE),
-        query: query.query.map(|value| value.trim().to_string()).filter(|value| !value.is_empty()),
+        query: query
+            .query
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty()),
         protocol: query
             .protocol
             .map(|value| value.trim().to_ascii_uppercase())
@@ -1138,7 +1139,8 @@ async fn ensure_capture_decode_sectors(
         .get_capture(&capture.s3_key)
         .await
         .map_err(internal_error)?;
-    let decoded = decode_capture(&state.parser, &capture.file_name, bytes.as_ref()).map_err(internal_error)?;
+    let decoded = decode_capture(&state.parser, &capture.file_name, bytes.as_ref())
+        .map_err(internal_error)?;
     cache_decoded_capture(state, capture.id, &decoded)
         .await
         .map_err(internal_error)?;
@@ -1157,9 +1159,14 @@ async fn cache_decoded_capture(
 ) -> Result<()> {
     let mut writes = Vec::new();
 
-    for (sector_index, chunk) in decoded.messages.chunks(state.decode_sector_size).enumerate() {
+    for (sector_index, chunk) in decoded
+        .messages
+        .chunks(state.decode_sector_size)
+        .enumerate()
+    {
         let payload = StoredDecodedSector {
             messages: chunk.to_vec(),
+            signal_formats: decoded.signal_formats.clone(),
         };
         let protocol_counts = protocol_counts_from_messages(chunk);
         let s3_key = state
@@ -1169,7 +1176,10 @@ async fn cache_decoded_capture(
 
         writes.push(CaptureDecodeSectorWrite {
             sector_index: sector_index as i32,
-            message_start_index: chunk.first().map(|message| message.index as i64).unwrap_or(0),
+            message_start_index: chunk
+                .first()
+                .map(|message| message.index as i64)
+                .unwrap_or(0),
             message_count: chunk.len() as i32,
             s3_key,
             protocol_names: protocol_counts.keys().cloned().collect(),
@@ -1196,6 +1206,7 @@ async fn load_capture_messages_page(
     if query.query.is_none() && query.protocol.is_none() {
         let end = query.offset.saturating_add(query.limit);
         let mut messages = Vec::new();
+        let mut signal_formats = BTreeMap::new();
 
         for sector in sectors {
             let sector_start = sector.message_start_index as usize;
@@ -1209,6 +1220,7 @@ async fn load_capture_messages_page(
                 .get_json(&sector.s3_key)
                 .await
                 .map_err(internal_error)?;
+            merge_signal_formats(&mut signal_formats, &stored.signal_formats);
             for message in stored.messages {
                 if message.index < query.offset {
                     continue;
@@ -1223,6 +1235,7 @@ async fn load_capture_messages_page(
         return Ok(build_messages_page_from_messages(
             capture,
             protocols,
+            &signal_formats,
             &messages,
             query,
             capture.total_message_count as usize,
@@ -1231,6 +1244,7 @@ async fn load_capture_messages_page(
 
     let mut total_matching_messages = 0usize;
     let mut page_messages = Vec::new();
+    let mut signal_formats = BTreeMap::new();
 
     for sector in sectors {
         let stored: StoredDecodedSector = state
@@ -1238,6 +1252,7 @@ async fn load_capture_messages_page(
             .get_json(&sector.s3_key)
             .await
             .map_err(internal_error)?;
+        merge_signal_formats(&mut signal_formats, &stored.signal_formats);
 
         for message in stored.messages {
             if !message_matches_filters(&message, query) {
@@ -1255,6 +1270,7 @@ async fn load_capture_messages_page(
     Ok(build_messages_page_from_messages(
         capture,
         protocols,
+        &signal_formats,
         &page_messages,
         query,
         total_matching_messages,
@@ -1264,6 +1280,7 @@ async fn load_capture_messages_page(
 fn build_messages_page_from_messages(
     capture: &DbCapture,
     protocols: &[ProtocolSummaryDto],
+    signal_formats: &BTreeMap<String, String>,
     messages: &[ParsedMessageDto],
     query: &NormalizedCaptureMessagesQuery,
     total_matching_messages: usize,
@@ -1289,6 +1306,7 @@ fn build_messages_page_from_messages(
             protocol: query.protocol.clone(),
         },
         protocols: protocols.to_vec(),
+        signal_formats: signal_formats.clone(),
         messages: messages.to_vec(),
     }
 }
@@ -1301,7 +1319,9 @@ fn protocol_counts_from_messages(messages: &[ParsedMessageDto]) -> BTreeMap<Stri
     protocol_counts
 }
 
-fn protocol_summaries_from_sector_metadata(sectors: &[DbCaptureDecodeSector]) -> Vec<ProtocolSummaryDto> {
+fn protocol_summaries_from_sector_metadata(
+    sectors: &[DbCaptureDecodeSector],
+) -> Vec<ProtocolSummaryDto> {
     let mut total = BTreeMap::<String, usize>::new();
     for sector in sectors {
         let counts: BTreeMap<String, usize> =
@@ -1327,7 +1347,10 @@ async fn protocol_summaries_from_sector_index(
     let sector_list = if let Some(existing) = sectors {
         existing
     } else {
-        sector_slice = state.repository.list_capture_decode_sectors(capture_id).await?;
+        sector_slice = state
+            .repository
+            .list_capture_decode_sectors(capture_id)
+            .await?;
         &sector_slice
     };
 
@@ -1345,10 +1368,11 @@ fn build_sector_search_text(messages: &[ParsedMessageDto]) -> String {
     let mut tokens = Vec::new();
 
     for message in messages {
+        let flattened_signals = flatten_signal_tree(&message.signal_tree);
         tokens.push(message.id.to_ascii_lowercase());
         tokens.push(message.protocol.to_ascii_lowercase());
-        tokens.push(message.summary.to_ascii_lowercase());
-        for (key, value) in &message.flattened_signals {
+        tokens.push(message.raw_hex.to_ascii_lowercase());
+        for (key, value) in &flattened_signals {
             tokens.push(key.to_ascii_lowercase());
             match value {
                 SignalValueDto::Number(number) => tokens.push(number.to_string()),
@@ -1361,7 +1385,10 @@ fn build_sector_search_text(messages: &[ParsedMessageDto]) -> String {
     tokens.join(" ")
 }
 
-fn message_matches_filters(message: &ParsedMessageDto, query: &NormalizedCaptureMessagesQuery) -> bool {
+fn message_matches_filters(
+    message: &ParsedMessageDto,
+    query: &NormalizedCaptureMessagesQuery,
+) -> bool {
     if let Some(protocol) = &query.protocol
         && &message.protocol != protocol
     {
@@ -1369,15 +1396,14 @@ fn message_matches_filters(message: &ParsedMessageDto, query: &NormalizedCapture
     }
 
     if let Some(text_query) = &query.query {
+        let flattened_signals = flatten_signal_tree(&message.signal_tree);
         let lower = text_query.to_ascii_lowercase();
         if message.id.to_ascii_lowercase().contains(&lower)
             || message.protocol.to_ascii_lowercase().contains(&lower)
-            || message.summary.to_ascii_lowercase().contains(&lower)
             || message.raw_hex.to_ascii_lowercase().contains(&lower)
-            || message
-                .flattened_signals
-                .iter()
-                .any(|(key, value)| key.to_ascii_lowercase().contains(&lower) || signal_value_matches(value, &lower))
+            || flattened_signals.iter().any(|(key, value)| {
+                key.to_ascii_lowercase().contains(&lower) || signal_value_matches(value, &lower)
+            })
         {
             return true;
         }
@@ -1393,6 +1419,103 @@ fn signal_value_matches(value: &SignalValueDto, query: &str) -> bool {
         SignalValueDto::Number(number) => number.to_string().contains(query),
         SignalValueDto::Text(text) => text.to_ascii_lowercase().contains(query),
         SignalValueDto::Bool(flag) => flag.to_string().contains(query),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use binary_parser::{Buffer, Tag};
+    use std::{env, fs, path::PathBuf};
+
+    fn repo_root() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../..")
+            .canonicalize()
+            .expect("repo root")
+    }
+
+    #[test]
+    fn dhcp_capture_decodes_udp_ports_and_protocol() {
+        let repo_root = repo_root();
+        let data_root = repo_root.join("data/andf-files");
+        let capture_path = repo_root.join("data/pcap/dhcp.pcap");
+        let empty_archive = std::env::temp_dir().join("netalizer-empty-archive");
+
+        fs::create_dir_all(&empty_archive).expect("creates empty archive dir");
+
+        unsafe {
+            env::set_var("NETALIZER_FILE_ARCHIVE_LOCATION", &empty_archive);
+        }
+
+        let mut parser = MessageParser::new().expect("parser loads protocol files");
+        load_protocol_dir(&data_root, &mut parser).expect("loads checked-in protocol files");
+        let capture = fs::read(capture_path).expect("reads dhcp capture");
+        let frames = parse_pcap_frames(&capture).expect("extracts captured frames");
+        let buffer = Arc::new(Buffer::new(Arc::new(frames[0].frame.clone())));
+        let parsed = parser
+            .parse_buffer(buffer)
+            .expect("parses first dhcp frame");
+        let parsed = parsed.read().expect("reads parsed state");
+        let udp_src = parsed
+            .get_variable_instance(&Tag::get_tag("udp.srcport"))
+            .expect("udp.srcport instance");
+        let udp_dst = parsed
+            .get_variable_instance(&Tag::get_tag("udp.dstport"))
+            .expect("udp.dstport instance");
+        let ipv4_ttl = parsed
+            .get_variable_instance(&Tag::get_tag("ipv4.ttl"))
+            .expect("ipv4.ttl instance");
+        let ipv4_proto = parsed
+            .get_variable_instance(&Tag::get_tag("ipv4.proto"))
+            .expect("ipv4.proto instance");
+        let ipv4_dst = parsed
+            .get_variable_instance(&Tag::get_tag("ipv4.dst"))
+            .expect("ipv4.dst instance");
+        let decoded = decode_capture(&parser, "dhcp.pcap", &capture).expect("decodes dhcp capture");
+        let flattened = flatten_signal_tree(&decoded.messages[0].signal_tree);
+        let udp_srcport = flattened.get("udp.srcport");
+        let udp_dstport = flattened.get("udp.dstport");
+
+        assert_eq!(decoded.messages.len(), 4);
+        assert!(
+            matches!(
+                udp_srcport,
+                Some(SignalValueDto::Number(value)) if (*value - 68.0).abs() < f64::EPSILON
+            ),
+            "unexpected udp.srcport: {udp_srcport:?}, bits={}..{}, raw={:?}; ipv4.ttl={}..{} raw={:?}; ipv4.proto={}..{} raw={:?}; ipv4.dst={}..{} raw={:?}",
+            udp_src.get_start(),
+            udp_src.get_end(),
+            udp_src.get_raw_value(),
+            ipv4_ttl.get_start(),
+            ipv4_ttl.get_end(),
+            ipv4_ttl.get_raw_value(),
+            ipv4_proto.get_start(),
+            ipv4_proto.get_end(),
+            ipv4_proto.get_raw_value(),
+            ipv4_dst.get_start(),
+            ipv4_dst.get_end(),
+            ipv4_dst.get_raw_value()
+        );
+        assert!(
+            matches!(
+                udp_dstport,
+                Some(SignalValueDto::Number(value)) if (*value - 67.0).abs() < f64::EPSILON
+            ),
+            "unexpected udp.dstport: {udp_dstport:?}, bits={}..{}, raw={:?}",
+            udp_dst.get_start(),
+            udp_dst.get_end(),
+            udp_dst.get_raw_value()
+        );
+        assert!(
+            flattened
+                .keys()
+                .any(|key| key == "dhcp" || key.starts_with("dhcp."))
+        );
+        assert_eq!(
+            decoded.messages[0].protocol, "DHCP",
+            "missing DHCP classification with udp.srcport={udp_srcport:?} udp.dstport={udp_dstport:?}"
+        );
     }
 }
 

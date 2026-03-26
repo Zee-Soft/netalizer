@@ -82,7 +82,7 @@ fn is_ignored(operator: &OperatorType) -> bool {
 pub(super) fn solve_static_expression(tokens: &Vec<Token>) -> Option<Vec<Token>> {
   assert!(!tokens.is_empty());
   reverse_polish_compressor(tokens, |_, _| None, |_| None)
-    .map(|x| x.iter().map(|x| Token::Constant(*x)).collect())
+    .map(|x| x.iter().map(|x| Token::Constant(x.clone())).collect())
 }
 
 // returns output Reverse polish notation
@@ -142,6 +142,8 @@ pub(super) fn shunting_yard_rec(tokens: Vec<Token>) -> Vec<Token> {
 
 #[cfg(test)]
 mod tests {
+  use crate::number_from_i64;
+  use crate::number_from_u64;
   use crate::expression::token::FunctionType;
 
   use super::super::token::OperatorType;
@@ -150,55 +152,58 @@ mod tests {
   #[test]
   fn multiple_then_subtract_token() {
     let val = shunting_yard_rec(vec![
-      Token::Constant(4.0),
+      Token::Constant(number_from_u64(4)),
       Token::Operator(OperatorType::Subtract),
-      Token::Constant(4.0),
+      Token::Constant(number_from_u64(4)),
       Token::Operator(OperatorType::Multiply),
-      Token::Constant(4.0),
+      Token::Constant(number_from_u64(4)),
     ]);
 
     assert_eq!(val.len(), 1);
     println!("reached {:?}", val);
-    assert_eq!(val, vec![Token::Constant(-12.0)]);
+    assert_eq!(val, vec![Token::Constant(number_from_i64(-12))]);
   }
 
   #[test]
   fn multiple_then_and_token() {
     let val = shunting_yard_rec(vec![
-      Token::Constant(4.0),
+      Token::Constant(number_from_u64(4)),
       Token::Operator(OperatorType::And),
-      Token::Constant(4.0),
+      Token::Constant(number_from_u64(4)),
       Token::Operator(OperatorType::Multiply),
-      Token::Constant(4.0),
+      Token::Constant(number_from_u64(4)),
     ]);
 
     assert_eq!(val.len(), 1);
     println!("reached {:?}", val);
-    assert_eq!(val, vec![Token::Constant(1.0)]);
+    assert_eq!(val, vec![Token::Constant(number_from_u64(1))]);
   }
 
   #[test]
   fn function_token() {
     let val = shunting_yard_rec(vec![
       Token::Function(FunctionType::Min),
-      Token::Tokens(vec![Token::Constant(4.0), Token::Constant(2.0)]),
+      Token::Tokens(vec![
+        Token::Constant(number_from_u64(4)),
+        Token::Constant(number_from_u64(2)),
+      ]),
     ]);
 
     assert_eq!(val.len(), 1);
     println!("reached {:?}", val);
-    assert_eq!(val, vec![Token::Constant(2.0)]);
+    assert_eq!(val, vec![Token::Constant(number_from_u64(2))]);
   }
 
   #[test]
   fn min_token() {
     let val = shunting_yard_rec(vec![
-      Token::Constant(4.0),
+      Token::Constant(number_from_u64(4)),
       Token::Function(FunctionType::Min),
-      Token::Constant(2.0),
+      Token::Constant(number_from_u64(2)),
     ]);
 
     assert_eq!(val.len(), 1);
-    assert_eq!(val, vec![Token::Constant(2.0)]);
+    assert_eq!(val, vec![Token::Constant(number_from_u64(2))]);
     println!("reached {:?}", val);
     //assert!(matches!(val.last().unwrap().clone(), Token::Constant(64.0)));
   }

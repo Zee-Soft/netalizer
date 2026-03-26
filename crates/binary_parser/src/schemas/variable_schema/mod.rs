@@ -4,16 +4,17 @@ mod state;
 use std::sync::Arc;
 use std::sync::RwLock;
 
+use crate::Hooks;
 use crate::traits::PreprocessedState;
 use crate::traits::SchemaInitializer;
-use crate::Hooks;
 use state::VariableSchemaInstance;
 
+use crate::Variable;
 use crate::expression::Expression;
 use crate::tags::Tag;
 use crate::traits::Schema;
 use crate::traits::State;
-use crate::Variable;
+use crate::{number_is_zero, number_to_u64};
 
 use anyhow::{Error, Result};
 use log::{debug, trace, warn};
@@ -107,8 +108,8 @@ fn process_schema(
         .read()
         .unwrap()
         .solve_with_segment(expression, if_true)
-        .unwrap_or(0.0);
-      let took_true = result != 0.0;
+        .unwrap_or_else(crate::number_zero);
+      let took_true = !number_is_zero(&result);
       trace!(
         "[If] @ bit {} expression {:?} => {} (branch={})",
         buf_pos,
@@ -137,7 +138,12 @@ fn process_schema(
       );
       result
         .ok_or_else(|| Error::msg("could not identify the next section"))
-        .map(|v| cases.get(&(v as i64)).unwrap_or(default).clone())
+        .and_then(|v| {
+          let case = crate::number_to_u64(&v)
+            .and_then(|integer| i64::try_from(integer).ok())
+            .ok_or_else(|| Error::msg("switch expression did not resolve to an integer"))?;
+          Ok(cases.get(&case).unwrap_or(default).clone())
+        })
     }
     NextSegment::Loop {
       condition,
@@ -168,12 +174,10 @@ fn process_schema(
       let cond_result = state.read().unwrap().solve(condition);
       trace!(
         "[Loop] @ bit {} condition {:?} => {:?}",
-        buf_pos,
-        condition,
-        cond_result
+        buf_pos, condition, cond_result
       );
       if let Some(i) = cond_result {
-        if i != 0.0 {
+        if !number_is_zero(&i) {
           Ok(Some(if_continue.clone()))
         } else {
           Ok(if_break.clone())
@@ -219,15 +223,15 @@ fn process_schema(
       let length = state.read().unwrap().solve(&variable.get_length());
       trace!(
         "[Hook] {:?} variable length => {:?}, advancing from bit {}",
-        hook,
-        length,
-        current_location
+        hook, length, current_location
       );
       if let Some(length) = length {
+        let length = number_to_u64(&length)
+          .ok_or_else(|| Error::msg("hook variable length did not resolve to an integer"))?;
         state
           .write()
           .unwrap()
-          .set_buffer_position(current_location + length as u64);
+          .set_buffer_position(current_location + length);
       }
 
       Ok(next.clone())

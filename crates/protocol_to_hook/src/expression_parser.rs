@@ -15,10 +15,14 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
+use anyhow::{Result, anyhow};
 use regex::Regex;
 
 use crate::serde_decoding::ExpressionValue;
-use binary_parser::{Expression, FunctionType, OperatorType, Tag, Token, VariableType};
+use binary_parser::{
+  Expression, FunctionType, OperatorType, Tag, Token, VariableType, number_from_i64,
+  number_from_str, number_from_u64, number_zero,
+};
 
 static TOKENIZER_RE: LazyLock<Regex> = LazyLock::new(|| {
   Regex::new(&format!(
@@ -61,13 +65,13 @@ static TOKENIZER_RE: LazyLock<Regex> = LazyLock::new(|| {
   .unwrap()
 });
 
-/// Compiles an optional expression, returning `Constant(0.0)` if `None`.
+/// Compiles an optional expression, returning `Constant(0)` if `None`.
 pub fn gen_expression_option(
   expression: &Option<ExpressionValue>,
   states: &HashMap<String, u64>,
   variable_tag: &str,
 ) -> Expression {
-  expression.as_ref().map_or(Expression::Constant(0.0), |f| {
+  expression.as_ref().map_or(Expression::Constant(number_zero()), |f| {
     gen_expression(f, states, variable_tag)
   })
 }
@@ -81,8 +85,10 @@ pub fn gen_expression(
   variable_tag: &str,
 ) -> Expression {
   match expression {
-    ExpressionValue::Float(float) => Expression::Constant(*float),
-    ExpressionValue::Integer(int) => Expression::Constant(*int as f64),
+    ExpressionValue::Float(float) => Expression::Constant(
+      number_from_str(&float.to_string()).unwrap_or_else(number_zero),
+    ),
+    ExpressionValue::Integer(int) => Expression::Constant(number_from_u64(*int)),
     ExpressionValue::String(string) => expression_from_str(string.as_str(), states, variable_tag),
   }
 }
@@ -140,6 +146,28 @@ fn rec_expression(
 /// Handles operators, functions, numeric literals (hex/bin/oct/dec),
 /// state tag references (#name), and variable references (with caret/suffix support).
 fn token_from_str(value: &str, states: &HashMap<String, u64>, variable_tag: &str) -> Token {
+  fn parse_number_token(value: &str) -> Result<Token> {
+    if let Some(value) = value.strip_prefix("0x") {
+      return Ok(Token::Constant(number_from_i64(
+        i64::from_str_radix(value, 16)?,
+      )));
+    }
+    if let Some(value) = value.strip_prefix("0b") {
+      return Ok(Token::Constant(number_from_i64(
+        i64::from_str_radix(value, 2)?,
+      )));
+    }
+    if let Some(value) = value.strip_prefix("0o") {
+      return Ok(Token::Constant(number_from_i64(
+        i64::from_str_radix(value, 8)?,
+      )));
+    }
+
+    number_from_str(value)
+      .map(Token::Constant)
+      .ok_or_else(|| anyhow!("invalid numeric token: {value}"))
+  }
+
   match value {
     "+" => Token::Operator(OperatorType::Add),
     "-" => Token::Operator(OperatorType::Subtract),
@@ -165,22 +193,13 @@ fn token_from_str(value: &str, states: &HashMap<String, u64>, variable_tag: &str
     "max" => Token::Function(FunctionType::Max),
     "min" => Token::Function(FunctionType::Min),
     _ => {
-      if let Some(value) = value.strip_prefix("0x") {
-        return Token::Constant(i64::from_str_radix(value, 16).unwrap() as f64);
-      }
-      if let Some(value) = value.strip_prefix("0b") {
-        return Token::Constant(i64::from_str_radix(value, 2).unwrap() as f64);
-      }
-      if let Some(value) = value.strip_prefix("0o") {
-        return Token::Constant(i64::from_str_radix(value, 8).unwrap() as f64);
-      }
-      if let Ok(n) = value.parse::<f64>() {
-        return Token::Constant(n);
+      if let Ok(token) = parse_number_token(value) {
+        return token;
       }
 
       // State tag reference: #Ethercat_CMD_APRD → look up numeric value in states map
       if let Some(value) = value.strip_prefix('#') {
-        return Token::Constant(*states.get(value).unwrap_or(&0) as f64);
+        return Token::Constant(number_from_u64(*states.get(value).unwrap_or(&0)));
       }
 
       // Variable reference with optional :suffix (e.g. "eth.type", "var:length", "^.hdr_len:start")

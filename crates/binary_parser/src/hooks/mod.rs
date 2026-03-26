@@ -5,6 +5,7 @@ pub use hook::Hook;
 
 use crate::tags::Tag;
 use crate::traits::State;
+use crate::number_is_zero;
 use log::{debug, trace, warn};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -60,7 +61,7 @@ impl Hooks {
           let result = state.solve(&expr);
           trace!("  Hook[{}] expression {:?} => {:?}", i, expr, result);
           if let Some(v) = result
-            && v != 0.0
+            && !number_is_zero(&v)
           {
             debug!("  Hook[{}] MATCHED for {:?} (result={})", i, tag, v);
             return Some(hook.clone());

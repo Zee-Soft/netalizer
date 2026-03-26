@@ -11,3 +11,6 @@ anyhow.workspace = true
 lazy_static.workspace = true
 log.workspace = true
 mlua = { workspace = true, features = ["lua54", "vendored", "send"] }
+num-bigint = "0.4"
+num-rational = "0.4"
+num-traits = "0.2"

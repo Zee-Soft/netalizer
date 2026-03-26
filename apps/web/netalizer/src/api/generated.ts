@@ -11,8 +11,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * List accessible captures
+         * @description Returns every persisted capture the authenticated caller can access, including captures they own directly and captures made visible through group grants.
+         */
         get: operations["list_captures"];
         put?: never;
+        /**
+         * Upload and persist a capture
+         * @description Stores a packet capture in object storage, creates a persistent metadata record, decodes the capture into cached sectors, and returns the persisted capture record together with the first message page so the client can render immediately.
+         */
         post: operations["upload_capture"];
         delete?: never;
         options?: never;
@@ -27,6 +35,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * Page through decoded messages for a persisted capture
+         * @description Returns a filtered window of decoded messages for a persisted capture. The response includes totals, active filters, protocol summaries, and `nextOffset` so clients can implement incremental loading, jump-to, and server-side search.
+         */
         get: operations["list_capture_messages"];
         put?: never;
         post?: never;
@@ -43,6 +55,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * Return a fully materialized persisted capture
+         * @description Loads a persisted capture and returns every decoded message in a single response. This route is only suitable for smaller captures; larger captures must be consumed through the paged messages endpoint.
+         */
         get: operations["parse_saved_capture"];
         put?: never;
         post?: never;
@@ -61,6 +77,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Share a capture with a group
+         * @description Creates or updates a group grant for a persisted capture. The caller must own the capture and also be able to manage the target group in order to assign a permission level.
+         */
         post: operations["share_capture_with_group"];
         delete?: never;
         options?: never;
@@ -77,6 +97,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Evaluate an expression against decoded messages
+         * @description Runs a boolean-like expression against the flattened signal map of each provided message and returns the ids of the messages that matched. The endpoint does not fetch captures from storage; it only evaluates the request payload supplied by the caller.
+         */
         post: operations["evaluate_expression"];
         delete?: never;
         options?: never;
@@ -91,8 +115,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * List groups for the current user
+         * @description Returns every collaboration group the authenticated caller belongs to, including the caller's membership role and the current group member roster.
+         */
         get: operations["list_groups"];
         put?: never;
+        /**
+         * Create a collaboration group
+         * @description Creates a new group owned by the authenticated caller. The creator is added as the initial owner and the response returns the fully populated group record, including the starting membership roster.
+         */
         post: operations["create_group"];
         delete?: never;
         options?: never;
@@ -109,6 +141,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Add a member to a group
+         * @description Adds or updates a user membership for the target group. The caller must be allowed to manage the group, and the request may include optional identity fields used to seed or refresh the known user profile.
+         */
         post: operations["add_group_member"];
         delete?: never;
         options?: never;
@@ -123,25 +159,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * Check service health
+         * @description Returns a lightweight health payload that confirms the API process is running and identifies the service instance answering the request.
+         */
         get: operations["health"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/parse-capture": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["parse_capture"];
         delete?: never;
         options?: never;
         head?: never;
@@ -153,10 +177,27 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         AddGroupMemberRequestDto: {
+            /**
+             * @description Optional display name shown in group membership views.
+             * @example Jane Doe
+             */
             displayName?: string | null;
+            /**
+             * @description Optional e-mail used to seed or refresh the stored user profile.
+             * @example user@example.com
+             */
             email?: string | null;
+            /**
+             * @description Optional login or preferred username stored for later display.
+             * @example jdoe
+             */
             preferredUsername?: string | null;
+            /** @description Role to grant to the member within the target group. */
             role: components["schemas"]["GroupRoleDto"];
+            /**
+             * @description External auth subject for the user being added to the group.
+             * @example 5ac0f3db-bad0-4e60-a2eb-5e899ce5296f
+             */
             subject: string;
         };
         CaptureGroupGrantDto: {
@@ -238,8 +279,20 @@ export interface components {
             uploadedAt: string;
         };
         CreateGroupRequestDto: {
+            /**
+             * @description Optional free-form description explaining the purpose or membership of the group.
+             * @example Engine and drivetrain engineers reviewing shared captures.
+             */
             description?: string | null;
+            /**
+             * @description Human-readable group name shown in collaboration UIs.
+             * @example Powertrain Team
+             */
             name: string;
+            /**
+             * @description Optional stable slug to use instead of deriving one from the group name.
+             * @example powertrain-team
+             */
             slug?: string | null;
         };
         ErrorResponseDto: {
@@ -342,7 +395,10 @@ export interface components {
             query?: string | null;
         };
         ParseCaptureRequestDto: {
-            /** Format: binary */
+            /**
+             * Format: binary
+             * @description Binary packet capture file included in a multipart form upload.
+             */
             file: string;
         };
         ParsedCaptureDto: {
@@ -370,6 +426,10 @@ export interface components {
             messages: components["schemas"]["ParsedMessageDto"][];
             /** @description Protocol counts aggregated across the returned messages. */
             protocols: components["schemas"]["ProtocolSummaryDto"][];
+            /** @description Shared formatting hints for flattened signals across this capture response. */
+            signalFormats?: {
+                [key: string]: string;
+            };
         };
         ParsedCaptureMessagesPageDto: {
             /**
@@ -411,6 +471,10 @@ export interface components {
             offset: number;
             /** @description Protocol histogram for the capture scope returned alongside the page. */
             protocols: components["schemas"]["ProtocolSummaryDto"][];
+            /** @description Shared formatting hints for flattened signals across this capture response. */
+            signalFormats?: {
+                [key: string]: string;
+            };
             /**
              * @description Number of messages matching the current server-side filter set.
              * @example 401
@@ -428,10 +492,6 @@ export interface components {
             totalSectors: number;
         };
         ParsedMessageDto: {
-            /** @description Flat signal map keyed by dotted tag path for filtering, search, and grid rendering. */
-            flattenedSignals: {
-                [key: string]: components["schemas"]["SignalValueDto"];
-            };
             /**
              * @description Stable message id inside the capture response.
              * @example msg-0
@@ -452,22 +512,13 @@ export interface components {
              * @example 01 00 00 00 00 67 e0 ef 2c 00 12 d6 87 03 00 ff ff ff ff
              */
             rawHex: string;
-            /** @description Optional formatting hints for individual flattened signals. */
-            signalFormats?: {
-                [key: string]: string;
-            };
-            /** @description Hierarchical signal tree used by the UI detail panel. */
+            /** @description Hierarchical signal tree preserved in parser order for UI rendering and local flattening. */
             signalTree: components["schemas"]["SignalNodeDto"][];
             /**
              * @description Raw frame size in bytes.
              * @example 98
              */
             sizeBytes: number;
-            /**
-             * @description Short human-readable summary shown in message lists.
-             * @example TCP · 18 signals
-             */
-            summary: string;
             /**
              * @description Timestamp associated with the frame as parsed from the capture.
              * @example 2026-03-23T09:14:52.123456789+00:00
@@ -489,23 +540,17 @@ export interface components {
             name: string;
         };
         ShareCaptureWithGroupRequestDto: {
-            /** @example 1123d6e3-981b-4e53-af19-b3ae95db52c7 */
+            /**
+             * @description Target group id that should receive the capture grant.
+             * @example 1123d6e3-981b-4e53-af19-b3ae95db52c7
+             */
             groupId: string;
+            /** @description Permission level the target group should receive for the shared capture. */
             permission: components["schemas"]["PermissionLevelDto"];
         };
         SignalNodeDto: {
             /** @description Nested decoded child signals under this node. */
             children?: components["schemas"]["SignalNodeDto"][];
-            /**
-             * @description Optional presentation format hint used by the client when rendering the value.
-             * @example ipv4_address
-             */
-            format?: string | null;
-            /**
-             * @description Stable identifier for the node within the decoded signal tree.
-             * @example ipv4.src
-             */
-            id: string;
             /**
              * @description Display name for this node segment.
              * @example src
@@ -543,7 +588,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description All captures visible to the authenticated caller, including ownership and effective permission metadata */
+            /** @description Capture listing succeeded. Each item includes identity, file metadata, message totals, cached decode-sector counts, and the caller's effective permission for that capture. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -552,7 +597,7 @@ export interface operations {
                     "application/json": components["schemas"]["CaptureRecordDto"][];
                 };
             };
-            /** @description Authentication is required to list persisted captures */
+            /** @description The caller was not authenticated, so the service could not determine which persisted captures should be visible. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -561,7 +606,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseDto"];
                 };
             };
-            /** @description Capture listing failed while reading from the repository */
+            /** @description The service failed to load the caller's accessible captures from the repository. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -579,14 +624,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Packet capture file to persist, decode, and seed with the first message page. */
+        /** @description Multipart form-data payload containing the packet capture file to persist, decode, and seed with the first message page. The uploaded file must be provided in the `file` field. */
         requestBody: {
             content: {
                 "multipart/form-data": components["schemas"]["ParseCaptureRequestDto"];
             };
         };
         responses: {
-            /** @description Capture stored successfully with persisted metadata and the first decoded message page */
+            /** @description The capture was persisted successfully. The response includes the durable capture record, ownership metadata, decoded message counts, and the first paged window of parsed messages for immediate client use. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -595,7 +640,7 @@ export interface operations {
                     "application/json": components["schemas"]["UploadCaptureResponseDto"];
                 };
             };
-            /** @description Missing upload payload or unsupported multipart content */
+            /** @description The upload request was invalid, such as a missing `file` part, malformed multipart payload, or otherwise unsupported upload content. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -604,7 +649,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseDto"];
                 };
             };
-            /** @description Authentication is required to persist a capture */
+            /** @description The caller was not authenticated, so the server could not create a persisted capture owned by a user identity. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -613,7 +658,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseDto"];
                 };
             };
-            /** @description Storage, decode, or database persistence failed */
+            /** @description Persistence failed while writing the raw capture, decoding messages, caching decoded sectors, or committing metadata to the database. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -645,7 +690,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Paged decoded messages for a persisted capture, including total counts, filters, and nextOffset for incremental loading */
+            /** @description The requested page was loaded successfully. The response includes the current page of messages, total matching counts, protocol histogram data, the applied filters, and the next offset when more results remain. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -654,7 +699,7 @@ export interface operations {
                     "application/json": components["schemas"]["ParsedCaptureMessagesPageDto"];
                 };
             };
-            /** @description Authentication is required to read paged capture messages */
+            /** @description The caller was not authenticated, so the service could not authorize paged access to the capture. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -663,7 +708,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseDto"];
                 };
             };
-            /** @description Capture does not exist or is not accessible to the caller */
+            /** @description No persisted capture matching the supplied id was found for the caller, or the caller lacks permission to access it. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -672,7 +717,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseDto"];
                 };
             };
-            /** @description Loading filtered sector metadata or decoding the requested page failed */
+            /** @description The service failed while reading filtered sector metadata, loading cached decoded sectors, or constructing the paged message response. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -695,7 +740,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Complete decoded capture response for smaller persisted captures */
+            /** @description The persisted capture was loaded successfully and returned as a single fully decoded response, including every parsed message and protocol summary. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -704,7 +749,7 @@ export interface operations {
                     "application/json": components["schemas"]["ParsedCaptureDto"];
                 };
             };
-            /** @description Capture is too large to return in one response; use the paged messages endpoint instead */
+            /** @description The capture exists but is too large for a single-response materialization. Clients should switch to `/captures/{capture_id}/messages` with paging parameters. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -713,7 +758,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseDto"];
                 };
             };
-            /** @description Authentication is required to read persisted captures */
+            /** @description The caller was not authenticated, so the service could not authorize access to the persisted capture. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -722,7 +767,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseDto"];
                 };
             };
-            /** @description Capture does not exist or is not accessible to the caller */
+            /** @description No persisted capture matching the supplied id was found for the caller, or the caller lacks permission to access it. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -731,7 +776,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseDto"];
                 };
             };
-            /** @description Loading decoded sectors or building the full capture response failed */
+            /** @description The service failed while loading decoded sectors from storage or constructing the full parsed capture response. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -752,13 +797,14 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description JSON body naming the target group and the permission level that group should receive for the persisted capture. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ShareCaptureWithGroupRequestDto"];
             };
         };
         responses: {
-            /** @description Capture shared with the target group at the requested permission level */
+            /** @description The share grant was created successfully. The response includes the capture id, target group id and name, granted permission level, and the timestamp of the resulting grant record. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -767,7 +813,7 @@ export interface operations {
                     "application/json": components["schemas"]["CaptureGroupGrantDto"];
                 };
             };
-            /** @description The request contains an invalid group id or permission payload */
+            /** @description The request body was invalid, such as a malformed group id or unsupported permission payload. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -776,7 +822,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseDto"];
                 };
             };
-            /** @description Authentication is required to share persisted captures */
+            /** @description The caller was not authenticated, so the service could not authorize capture sharing. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -785,7 +831,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseDto"];
                 };
             };
-            /** @description Caller is not allowed to share this capture or manage the target group */
+            /** @description The caller either does not own the capture or lacks permission to manage the target group. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -794,7 +840,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseDto"];
                 };
             };
-            /** @description Grant creation failed while updating capture sharing state */
+            /** @description The service failed while creating or updating the persisted capture-to-group grant in the repository. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -818,7 +864,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Expression evaluated successfully */
+            /** @description Expression evaluation completed successfully. The response contains the number of matching messages together with the ids of the messages whose flattened signals satisfied the expression. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -827,7 +873,7 @@ export interface operations {
                     "application/json": components["schemas"]["EvaluateExpressionResponseDto"];
                 };
             };
-            /** @description Invalid expression request */
+            /** @description The expression request was invalid, for example because the payload structure was malformed or the expression could not be interpreted. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -847,7 +893,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description All collaboration groups the authenticated caller belongs to, including membership roster and effective role */
+            /** @description Group listing succeeded. Each group includes its persisted metadata, the caller's membership role, and the currently resolved set of group members. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -856,7 +902,7 @@ export interface operations {
                     "application/json": components["schemas"]["GroupDto"][];
                 };
             };
-            /** @description Authentication is required to list groups */
+            /** @description The caller was not authenticated, so the service could not determine which groups should be visible. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -865,7 +911,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseDto"];
                 };
             };
-            /** @description Group listing failed while reading membership data */
+            /** @description The service failed while loading group memberships or member rosters from the repository. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -883,13 +929,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description JSON body describing the group to create, including a required human-readable name and optional slug and description fields. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CreateGroupRequestDto"];
             };
         };
         responses: {
-            /** @description Group created successfully with the caller added as the initial owner */
+            /** @description The group was created successfully. The response includes the persisted group id, slug, membership role for the caller, and the initial member list containing the owner. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -898,7 +945,7 @@ export interface operations {
                     "application/json": components["schemas"]["GroupDto"];
                 };
             };
-            /** @description The request is missing a valid group name */
+            /** @description The request body was invalid, such as a missing or blank group name after trimming. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -907,7 +954,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseDto"];
                 };
             };
-            /** @description Authentication is required to create groups */
+            /** @description The caller was not authenticated, so the service could not create a group tied to a user identity. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -916,7 +963,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseDto"];
                 };
             };
-            /** @description Group creation failed while writing to the repository */
+            /** @description The service failed while creating the group or loading its initial membership state from the repository. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -937,20 +984,21 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description JSON body describing the user to add to the group, including the required subject and the role that should be granted within the group. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AddGroupMemberRequestDto"];
             };
         };
         responses: {
-            /** @description Member added to the group successfully */
+            /** @description The membership mutation succeeded. No response body is returned when the member was added or updated successfully. */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description The request is missing a valid member subject */
+            /** @description The request body was invalid, such as a missing or blank member subject. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -959,7 +1007,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseDto"];
                 };
             };
-            /** @description Authentication is required to manage group membership */
+            /** @description The caller was not authenticated, so the service could not authorize a group membership change. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -968,7 +1016,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseDto"];
                 };
             };
-            /** @description Caller does not have permission to manage the target group */
+            /** @description The caller does not have sufficient permissions to manage the specified group. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -977,7 +1025,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseDto"];
                 };
             };
-            /** @description Adding the member failed while writing membership state */
+            /** @description The service failed while ensuring the target user exists or while writing the membership update to the repository. */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -997,55 +1045,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Process-level health response identifying the running service instance */
+            /** @description Health probe succeeded. The response body indicates the service is up and includes the stable service name used by local tooling and observability. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["HealthResponseDto"];
-                };
-            };
-        };
-    };
-    parse_capture: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "multipart/form-data": components["schemas"]["ParseCaptureRequestDto"];
-            };
-        };
-        responses: {
-            /** @description Capture parsed successfully */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ParsedCaptureDto"];
-                };
-            };
-            /** @description Missing or invalid upload */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseDto"];
-                };
-            };
-            /** @description Parser or server error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponseDto"];
                 };
             };
         };

@@ -13,6 +13,7 @@ use crate::traits::SchemaInitializer;
 use crate::traits::SchemaInstance;
 use crate::traits::State;
 use crate::traits::VariableInstance;
+use crate::{number_from_u64, number_zero};
 
 use log::{debug, trace};
 use std::collections::HashMap;
@@ -29,11 +30,11 @@ pub struct ParseState {
 
 impl ParseState {
   pub fn initialize(buffer: Arc<Buffer>, hooks: Arc<Hooks>) -> Arc<RwLock<dyn State>> {
-    let buffer_len = buffer.get_buffer_bit_size() as f64;
+    let buffer_len = number_from_u64(buffer.get_buffer_bit_size());
     debug!(
       "[ParseState] new: buffer={} bits ({} bytes), {} hook locations",
-      buffer_len as u64,
-      buffer_len as u64 / 8,
+      buffer.get_buffer_bit_size(),
+      buffer.get_buffer_byte_size(),
       hooks.location_count()
     );
     let state = Arc::new(RwLock::new(ParseState {
@@ -50,7 +51,7 @@ impl ParseState {
           Arc::new(vec![]),
           Tag::get_tag("parser.main"),
           Endianess::BigEndian,
-          Arc::new(Expression::Constant(0.0)),
+          Arc::new(Expression::Constant(number_zero())),
           Arc::new(Expression::Constant(buffer_len)),
         )),
         false,
@@ -79,7 +80,7 @@ impl PreprocessedState for ParseState {
   }
 
   fn get_state_value(&self, tag: &std::sync::Arc<Tag>) -> Option<Number> {
-    self.state.get(tag).copied()
+    self.state.get(tag).cloned()
   }
 
   fn set_state_value(&mut self, tag: &std::sync::Arc<Tag>, value: Number) {

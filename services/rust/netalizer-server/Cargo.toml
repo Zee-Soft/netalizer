@@ -16,11 +16,20 @@ env_logger.workspace = true
 jsonwebtoken = { version = "10.3.0", features = ["rust_crypto"] }
 object_store = { version = "0.13.1", features = ["aws"] }
 log.workspace = true
-reqwest = { version = "0.12.22", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { version = "0.12.22", default-features = false, features = [
+	"json",
+	"rustls-tls",
+] }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2 = "0.10.9"
-sqlx = { version = "0.8.6", default-features = false, features = ["postgres", "runtime-tokio-rustls", "uuid", "chrono", "macros"] }
+sqlx = { version = "0.8.6", default-features = false, features = [
+	"postgres",
+	"runtime-tokio-rustls",
+	"uuid",
+	"chrono",
+	"macros",
+] }
 tokio = { workspace = true, features = ["full"] }
 tower-http = { version = "=0.5.2", features = ["cors"] }
 utoipa = { version = "5.3.1", features = ["axum_extras", "chrono"] }

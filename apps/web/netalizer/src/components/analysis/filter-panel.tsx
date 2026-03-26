@@ -33,7 +33,7 @@ function extractFacet(capture: ParsedCapture, ...keys: string[]): FacetEntry[] {
       const val = msg.flattenedSignals[key];
       const formatted = formatSignalValue(
         val,
-        getSignalFormat(msg.signalFormats, key, val, msg.flattenedSignals),
+        getSignalFormat(capture.signalFormats, key, val, msg.flattenedSignals),
         key,
         msg.flattenedSignals,
       );

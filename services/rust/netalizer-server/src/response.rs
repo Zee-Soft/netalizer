@@ -4,9 +4,6 @@ use utoipa::ToSchema;
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SignalNodeDto {
-    /// Stable identifier for the node within the decoded signal tree.
-    #[schema(example = "ipv4.src")]
-    pub id: String,
     /// Display name for this node segment.
     #[schema(example = "src")]
     pub name: String,
@@ -16,10 +13,6 @@ pub struct SignalNodeDto {
     /// Decoded scalar value when this node is a leaf or carries a direct value.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<SignalValueDto>,
-    /// Optional presentation format hint used by the client when rendering the value.
-    #[schema(example = "ipv4_address")]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub format: Option<String>,
     #[schema(no_recursion)]
     /// Nested decoded child signals under this node.
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
@@ -79,21 +72,13 @@ pub struct ParsedMessageDto {
     /// Best-effort top-level protocol inferred from decoded tags.
     #[schema(example = "TCP")]
     pub protocol: String,
-    /// Short human-readable summary shown in message lists.
-    #[schema(example = "TCP · 18 signals")]
-    pub summary: String,
     /// Raw frame size in bytes.
     #[schema(example = 98)]
     pub size_bytes: usize,
     /// Hex dump of the raw frame bytes for detail inspection.
     #[schema(example = "01 00 00 00 00 67 e0 ef 2c 00 12 d6 87 03 00 ff ff ff ff")]
     pub raw_hex: String,
-    /// Flat signal map keyed by dotted tag path for filtering, search, and grid rendering.
-    pub flattened_signals: std::collections::BTreeMap<String, SignalValueDto>,
-    /// Optional formatting hints for individual flattened signals.
-    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty", default)]
-    pub signal_formats: std::collections::BTreeMap<String, String>,
-    /// Hierarchical signal tree used by the UI detail panel.
+    /// Hierarchical signal tree preserved in parser order for UI rendering and local flattening.
     pub signal_tree: Vec<SignalNodeDto>,
 }
 
@@ -123,6 +108,9 @@ pub struct ParsedCaptureDto {
     /// Server-side ingestion timestamp for this parse response.
     #[schema(example = "2026-03-23T09:15:02.000000000+00:00")]
     pub ingested_at: String,
+    /// Shared formatting hints for flattened signals across this capture response.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty", default)]
+    pub signal_formats: std::collections::BTreeMap<String, String>,
     /// All decoded messages in the capture. This response is intended for smaller or stateless parsing flows.
     pub messages: Vec<ParsedMessageDto>,
     /// Protocol counts aggregated across the returned messages.
@@ -278,6 +266,9 @@ pub struct ParsedCaptureMessagesPageDto {
     pub filters: MessagePageFiltersDto,
     /// Protocol histogram for the capture scope returned alongside the page.
     pub protocols: Vec<ProtocolSummaryDto>,
+    /// Shared formatting hints for flattened signals across this capture response.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty", default)]
+    pub signal_formats: std::collections::BTreeMap<String, String>,
     /// Decoded messages contained in this page window.
     pub messages: Vec<ParsedMessageDto>,
 }

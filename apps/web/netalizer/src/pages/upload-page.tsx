@@ -2,7 +2,7 @@ import { Network, UploadCloud } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { parseCapture, saveCaptureSession } from "@/lib/parser-client";
+import { saveCaptureSession, uploadCapture } from "@/lib/parser-client";
 
 export default function UploadPage() {
   const navigate = useNavigate();
@@ -16,12 +16,12 @@ export default function UploadPage() {
       setLoading(true);
       setError(null);
       try {
-        const capture = await parseCapture(file);
+        const capture = await uploadCapture(file);
         saveCaptureSession(capture);
         navigate("/analysis");
       } catch (caught) {
         setError(
-          caught instanceof Error ? caught.message : "Unable to parse file",
+          caught instanceof Error ? caught.message : "Unable to upload capture",
         );
       } finally {
         setLoading(false);

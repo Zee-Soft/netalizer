@@ -18,7 +18,7 @@ services:
     <<: *common
     image: ghcr.io/nats-nui/nui:latest
     ports:
-      - "31311:31311"
+      - "31311"
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
@@ -49,7 +49,7 @@ services:
       signoz-telemetrystore-migrator:
         condition: service_completed_successfully
     ports:
-      - "8080:8080"
+      - "8080"
     volumes:
       - sqlite:/var/lib/signoz
     environment:
@@ -96,8 +96,8 @@ services:
       SIGNOZ_OTEL_COLLECTOR_CLICKHOUSE_REPLICATION: "true"
       SIGNOZ_OTEL_COLLECTOR_TIMEOUT: 10m
     ports:
-      - "4317:4317"
-      - "4318:4318"
+      - "4317"
+      - "4318"
 
 volumes:
   sqlite:

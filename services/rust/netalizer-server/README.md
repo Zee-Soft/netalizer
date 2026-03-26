@@ -169,11 +169,6 @@ The OpenAPI document is served from `GET /openapi.json` and Scalar docs are avai
 - `POST /evaluate-expression`
   Evaluates an expression against caller-supplied flattened messages and returns matching ids.
 
-### Stateless parsing
-
-- `POST /parse-capture`
-  Parses an uploaded capture and returns a fully materialized `ParsedCaptureDto`.
-
 ### Persisted captures
 
 - `POST /captures`

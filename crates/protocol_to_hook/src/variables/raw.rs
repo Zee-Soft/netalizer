@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use binary_parser::{Endianess, Expression, SignalFormat, Tag, Variable, VariableInstance};
+use binary_parser::{Endianess, Expression, Number, SignalFormat, Tag, Variable, VariableInstance};
 
 use crate::traits::EditableVariable;
 
@@ -87,7 +87,7 @@ impl Variable for RawVariable {
     self.format
   }
 
-  fn get_value(&self, inst: &dyn VariableInstance) -> Option<f64> {
+  fn get_value(&self, inst: &dyn VariableInstance) -> Option<Number> {
     inst.get_raw_value()
   }
 

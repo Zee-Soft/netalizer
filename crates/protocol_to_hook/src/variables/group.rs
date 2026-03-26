@@ -2,7 +2,9 @@
 
 use std::sync::{Arc, Mutex};
 
-use binary_parser::{Endianess, Expression, StaticSchemaBuilder, Tag, Variable, VariableInstance};
+use binary_parser::{
+  Endianess, Expression, Number, StaticSchemaBuilder, Tag, Variable, VariableInstance,
+};
 
 use crate::traits::EditableVariable;
 
@@ -116,7 +118,7 @@ impl Variable for Group {
     self.length.clone()
   }
 
-  fn get_value(&self, inst: &dyn VariableInstance) -> Option<f64> {
+  fn get_value(&self, inst: &dyn VariableInstance) -> Option<Number> {
     inst.get_raw_value()
   }
 

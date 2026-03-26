@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { AgGridReact } from "ag-grid-react";
 import type { ColDef } from "ag-grid-community";
+import { getMessageSummary } from "@/lib/message-summary";
 import { formatSignalValue, getSignalFormat } from "@/lib/signal-format";
 import type { ParsedMessage } from "@/types/analysis";
 
@@ -9,6 +10,7 @@ import "ag-grid-community/styles/ag-theme-quartz.css";
 
 interface MessageGridProps {
   messages: ParsedMessage[];
+  signalFormats: Record<string, string>;
   selectedMessageId: string | null;
   onSelectMessage: (message: ParsedMessage) => void;
   quickFilter?: string;
@@ -18,13 +20,13 @@ interface MessageGridProps {
   onReachEnd?: () => void;
 }
 
-function signalGetter(key: string) {
+function signalGetter(key: string, signalFormats: Record<string, string>) {
   return (params: { data?: ParsedMessage }) => {
     const signals = params.data?.flattenedSignals;
     const value = signals?.[key];
     return formatSignalValue(
       value,
-      getSignalFormat(params.data?.signalFormats, key, value, signals),
+      getSignalFormat(signalFormats, key, value, signals),
       key,
       signals,
     );
@@ -33,6 +35,7 @@ function signalGetter(key: string) {
 
 export function MessageGrid({
   messages,
+  signalFormats,
   selectedMessageId,
   onSelectMessage,
   quickFilter,
@@ -54,12 +57,11 @@ export function MessageGrid({
         valueGetter: (params) => {
           const s = params.data?.flattenedSignals;
           if (!s) return "";
-          const f = params.data?.signalFormats;
           const sourceKey = s["ipv4.src"] == null ? "eth.source" : "ipv4.src";
           const value = s[sourceKey] ?? "";
           return formatSignalValue(
             value,
-            getSignalFormat(f, sourceKey, value, s),
+            getSignalFormat(signalFormats, sourceKey, value, s),
             sourceKey,
             s,
           );
@@ -73,19 +75,24 @@ export function MessageGrid({
         valueGetter: (params) => {
           const s = params.data?.flattenedSignals;
           if (!s) return "";
-          const f = params.data?.signalFormats;
           const destinationKey =
             s["ipv4.dst"] == null ? "eth.destination" : "ipv4.dst";
           const value = s[destinationKey] ?? "";
           return formatSignalValue(
             value,
-            getSignalFormat(f, destinationKey, value, s),
+            getSignalFormat(signalFormats, destinationKey, value, s),
             destinationKey,
             s,
           );
         },
       },
-      { headerName: "Summary", field: "summary", minWidth: 200, flex: 1 },
+      {
+        headerName: "Summary",
+        colId: "summary",
+        minWidth: 200,
+        flex: 1,
+        valueGetter: (params) => (params.data ? getMessageSummary(params.data) : ""),
+      },
       { headerName: "Size", field: "sizeBytes", width: 72 },
     ];
 
@@ -93,14 +100,14 @@ export function MessageGrid({
       (signalKey) => ({
         headerName: signalKey,
         colId: signalKey,
-        valueGetter: signalGetter(signalKey),
+        valueGetter: signalGetter(signalKey, signalFormats),
         minWidth: 120,
         cellClass: "font-mono",
       }),
     );
 
     return [...baseColumns, ...dynamicColumns];
-  }, [signalColumns]);
+  }, [signalColumns, signalFormats]);
 
   return (
     <div className="ag-theme-quartz-dark netalizer-grid h-full w-full">

@@ -92,7 +92,9 @@ struct KeycloakClaims {
 
 impl KeycloakClaims {
     fn has_audience(&self, audience: &str) -> bool {
-        self.aud.as_ref().is_some_and(|claim| claim.contains(audience))
+        self.aud
+            .as_ref()
+            .is_some_and(|claim| claim.contains(audience))
     }
 }
 

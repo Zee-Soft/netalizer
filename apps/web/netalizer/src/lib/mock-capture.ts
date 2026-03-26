@@ -11,33 +11,30 @@ function buildSignalTree(index: number, protocol: string): SignalNode[] {
 
 	return [
 		{
-			id: `${index}-eth`,
 			name: 'eth',
 			path: 'eth',
 			children: [
-				{ id: `${index}-eth-src`, name: 'source', path: 'eth.source', value: `02:00:00:00:${(index % 99).toString().padStart(2, '0')}:10` },
-				{ id: `${index}-eth-dst`, name: 'destination', path: 'eth.destination', value: 'ff:ff:ff:ff:ff:ff' },
-				{ id: `${index}-eth-type`, name: 'type', path: 'eth.type', value: protocol },
+				{ name: 'source', path: 'eth.source', value: `02:00:00:00:${(index % 99).toString().padStart(2, '0')}:10`, children: [] },
+				{ name: 'destination', path: 'eth.destination', value: 'ff:ff:ff:ff:ff:ff', children: [] },
+				{ name: 'type', path: 'eth.type', value: protocol, children: [] },
 			],
 		},
 		{
-			id: `${index}-ipv4`,
 			name: 'ipv4',
 			path: 'ipv4',
 			children: [
-				{ id: `${index}-ipv4-src`, name: 'src', path: 'ipv4.src', value: srcIp },
-				{ id: `${index}-ipv4-dst`, name: 'dst', path: 'ipv4.dst', value: dstIp },
-				{ id: `${index}-ipv4-ttl`, name: 'ttl', path: 'ipv4.ttl', value: 64 + (index % 32) },
+				{ name: 'src', path: 'ipv4.src', value: srcIp, children: [] },
+				{ name: 'dst', path: 'ipv4.dst', value: dstIp, children: [] },
+				{ name: 'ttl', path: 'ipv4.ttl', value: 64 + (index % 32), children: [] },
 			],
 		},
 		{
-			id: `${index}-transport`,
 			name: protocol.toLowerCase(),
 			path: protocol.toLowerCase(),
 			children: [
-				{ id: `${index}-sport`, name: 'src.port', path: `${protocol.toLowerCase()}.src.port`, value: srcPort },
-				{ id: `${index}-dport`, name: 'dst.port', path: `${protocol.toLowerCase()}.dst.port`, value: dstPort },
-				{ id: `${index}-length`, name: 'length', path: `${protocol.toLowerCase()}.length`, value: payloadLength },
+				{ name: 'src.port', path: `${protocol.toLowerCase()}.src.port`, value: srcPort, children: [] },
+				{ name: 'dst.port', path: `${protocol.toLowerCase()}.dst.port`, value: dstPort, children: [] },
+				{ name: 'length', path: `${protocol.toLowerCase()}.length`, value: payloadLength, children: [] },
 			],
 		},
 	]
@@ -66,11 +63,10 @@ function buildMessage(index: number, baseTime: number): ParsedMessage {
 		index,
 		timestamp: new Date(baseTime + index * 42).toISOString(),
 		protocol,
-		summary: `${protocol} message ${index}`,
 		sizeBytes,
 		rawHex: Array.from({ length: 24 }, (_, hexIndex) => ((index + hexIndex) % 255).toString(16).padStart(2, '0')).join(' '),
-		flattenedSignals,
 		signalTree,
+		flattenedSignals,
 	}
 }
 
@@ -91,6 +87,12 @@ export function createMockCapture(fileName: string, fileSize: number): ParsedCap
 		fileName,
 		fileSize,
 		ingestedAt: new Date().toISOString(),
+		signalFormats: {
+			'eth.source': 'mac_address',
+			'eth.destination': 'mac_address',
+			'ipv4.src': 'ipv4_address',
+			'ipv4.dst': 'ipv4_address',
+		},
 		messages,
 		protocols,
 	}

@@ -1,24 +1,27 @@
 import { ChevronRight, Minus, Plus } from "lucide-react";
 import { useState } from "react";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { getSignalFormat } from "@/lib/signal-format";
 import { formatSignalValue } from "@/lib/signal-format";
 import type { SignalNode } from "@/types/analysis";
 
-function getNodeFormat(node: SignalNode): string | undefined {
-  if (node.format) return node.format;
+function getNodeFormat(
+  node: SignalNode,
+  signalFormats: Record<string, string>,
+): string | undefined {
+  const directFormat = getSignalFormat(
+    signalFormats,
+    node.path,
+    node.value,
+    collectNodeSignals(node),
+  );
+  if (directFormat) return directFormat;
 
   const hasSeconds = (node.children ?? []).some((child) => child.name === "seconds");
   const hasNanoseconds = (node.children ?? []).some(
     (child) => child.name === "nanoseconds",
   );
   if (hasSeconds && hasNanoseconds) return "unix_timespec";
-
-  for (const child of node.children ?? []) {
-    if (child.value === node.value) {
-      const format = getNodeFormat(child);
-      if (format) return format;
-    }
-  }
 
   return undefined;
 }
@@ -37,6 +40,7 @@ function collectNodeSignals(node: SignalNode, signals: Record<string, unknown> =
 
 interface SignalTreeProps {
   nodes: SignalNode[];
+  signalFormats?: Record<string, string>;
   activeColumnPaths?: Set<string>;
   onToggleColumn?: (path: string) => void;
 }
@@ -81,11 +85,13 @@ function renderColumnToggle(
 function TreeRow({
   node,
   depth,
+  signalFormats,
   activeColumnPaths,
   onToggleColumn,
 }: Readonly<{
   node: SignalNode;
   depth: number;
+  signalFormats: Record<string, string>;
   activeColumnPaths: Set<string>;
   onToggleColumn?: (path: string) => void;
 }>) {
@@ -122,7 +128,7 @@ function TreeRow({
           <span className="font-mono text-[10px] text-muted-foreground">
             {formatSignalValue(
               node.value,
-              getNodeFormat(node),
+              getNodeFormat(node, signalFormats),
               node.path,
               collectNodeSignals(node),
             )}
@@ -132,9 +138,10 @@ function TreeRow({
       {open && hasChildren
         ? node.children?.map((child) => (
             <TreeRow
-              key={child.id}
+              key={child.path}
               node={child}
               depth={depth + 1}
+              signalFormats={signalFormats}
               activeColumnPaths={activeColumnPaths}
               onToggleColumn={onToggleColumn}
             />
@@ -146,6 +153,7 @@ function TreeRow({
 
 export function SignalTree({
   nodes,
+  signalFormats = {},
   activeColumnPaths = new Set<string>(),
   onToggleColumn,
 }: Readonly<SignalTreeProps>) {
@@ -154,9 +162,10 @@ export function SignalTree({
       <div className="py-1">
         {nodes.map((node) => (
           <TreeRow
-            key={node.id}
+            key={node.path}
             node={node}
             depth={0}
+            signalFormats={signalFormats}
             activeColumnPaths={activeColumnPaths}
             onToggleColumn={onToggleColumn}
           />

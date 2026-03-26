@@ -30,7 +30,7 @@ use crate::{
 };
 use binary_parser::{
   Endianess, Expression, LoopState, NextSegment, Number, OperatorType, SignalFormat, Tag, Token,
-  VariableType,
+  VariableType, number_one, number_zero,
 };
 use segment_builder::{
   BuildNextSegment, SchemaVar, build_segment_to_next_segment, get_length_of_schema,
@@ -74,7 +74,7 @@ pub fn get_segment_recur_single(
                     var_type: VariableType::Value,
                   },
                   Token::Operator(OperatorType::LessThen),
-                  Token::Constant(1.0),
+                  Token::Constant(number_one()),
                 ]),
               )),
               // add a temp schema to the if_continue_segment
@@ -82,8 +82,8 @@ pub fn get_segment_recur_single(
               if_break_segment: next_segment.clone(),
               loop_states: vec![LoopState {
                 key: get_full_path_tag("_do_while_count", tag_path),
-                initial: Arc::new(Expression::Constant(0.0)),
-                increment: Arc::new(Expression::Constant(1.0)),
+                initial: Arc::new(Expression::Constant(number_zero())),
+                increment: Arc::new(Expression::Constant(number_one())),
               }],
             },
             Loop::For {
@@ -121,8 +121,8 @@ pub fn get_segment_recur_single(
               if_break_segment: next_segment.clone(),
               loop_states: vec![LoopState {
                 key: get_full_path_tag("_count", tag_path),
-                initial: Arc::new(Expression::Constant(0.0)),
-                increment: Arc::new(Expression::Constant(1.0)),
+                initial: Arc::new(Expression::Constant(number_zero())),
+                increment: Arc::new(Expression::Constant(number_one())),
               }],
             },
           }));
@@ -186,7 +186,7 @@ pub fn get_segment_recur_single(
             Arc::new(aliases.clone()),
             Tag::get_tag(tag.as_str()),
             Endianess::BigEndian,
-            Arc::new(Expression::Constant(0.0)),
+            Arc::new(Expression::Constant(number_zero())),
             Arc::new(gen_expression_option(&hook.length, states, &tag)),
             None,
           )),
@@ -299,7 +299,7 @@ fn get_group_variable(
       states,
       tag,
     )),
-    Arc::new(Expression::Constant(*length)),
+    Arc::new(Expression::Constant(length.clone())),
     group
       .format
       .as_deref()
@@ -337,7 +337,7 @@ fn gen_group(
     // if the group has no fields then we can simply return the next segment
     return Some(Arc::new(RwLock::new(BuildNextSegment::Schema {
       schema: vec![SchemaVar::new(
-        get_group_variable(group, &tag, tag_path, states, &0.0),
+        get_group_variable(group, &tag, tag_path, states, &number_zero()),
         false,
       )],
       next_segment: next_segment.clone(),
@@ -367,7 +367,7 @@ fn gen_group(
   }
 
   let start_group = Arc::new(RwLock::new(BuildNextSegment::GroupStart {
-    group: get_group_variable(group, &tag, tag_path, states, &0.0),
+    group: get_group_variable(group, &tag, tag_path, states, &number_zero()),
     next_segment: group_field_segments,
   }));
   Some(start_group)

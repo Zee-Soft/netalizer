@@ -23,6 +23,7 @@ import {
   removeExpressionBuilderGroup,
   replaceExpressionBuilder,
   setExpressionBuilderActiveTarget,
+  cloneExpressionModel,
   setExpressionModelMode,
   updateExpressionBuilderClause,
   updateExpressionBuilderGroup,
@@ -31,6 +32,12 @@ import {
   type ExpressionBuilderOperator,
   type ExpressionModel,
 } from "@/lib/expression-builder";
+import {
+  deleteExpressionFilter,
+  listSavedExpressionFilters,
+  saveExpressionFilter,
+  type SavedExpressionFilter,
+} from "@/lib/expression-presets";
 import { formatSignalValue, getSignalFormat } from "@/lib/signal-format";
 import type { ParsedCapture } from "@/types/analysis";
 
@@ -64,7 +71,7 @@ function collectSignals(capture: ParsedCapture): SignalEntry[] {
         count: 1,
         sample: formatSignalValue(
           value,
-          getSignalFormat(message.signalFormats, path, value, message.flattenedSignals),
+          getSignalFormat(capture.signalFormats, path, value, message.flattenedSignals),
           path,
           message.flattenedSignals,
         ),
@@ -131,6 +138,11 @@ function ExpressionDialogContent({
   const [suggestionIndex, setSuggestionIndex] = useState(0);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [builderDropdownIndex, setBuilderDropdownIndex] = useState(0);
+  const [savedFilters, setSavedFilters] = useState<SavedExpressionFilter[]>(() =>
+    listSavedExpressionFilters(),
+  );
+  const [saveName, setSaveName] = useState("");
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [dropdownRect, setDropdownRect] = useState<{
     top: number;
     left: number;
@@ -263,6 +275,31 @@ function ExpressionDialogContent({
     onClose();
   }
 
+  function handleSaveFilter() {
+    try {
+      const saved = saveExpressionFilter(saveName, draft);
+      setSavedFilters(listSavedExpressionFilters());
+      setSaveName(saved.name);
+      setSaveError(null);
+    } catch (error) {
+      setSaveError(
+        error instanceof Error ? error.message : "Failed to save expression filter",
+      );
+    }
+  }
+
+  function handleLoadFilter(filter: SavedExpressionFilter) {
+    patchDraft(cloneExpressionModel(filter.expression));
+    setSaveName(filter.name);
+    setSaveError(null);
+  }
+
+  function handleDeleteFilter(id: string) {
+    deleteExpressionFilter(id);
+    setSavedFilters(listSavedExpressionFilters());
+    setSaveError(null);
+  }
+
   function handleClear() {
     onApply(createExpressionModel());
     onClose();
@@ -301,6 +338,88 @@ function ExpressionDialogContent({
           >
             Manual Expression
           </button>
+        </div>
+
+        <div className="space-y-3 rounded border border-border bg-background/20 p-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-semibold text-foreground">
+                Saved Filters
+              </div>
+              <div className="text-[11px] text-muted-foreground">
+                Name the current expression so you can load it later.
+              </div>
+            </div>
+            <div className="text-[10px] tabular-nums text-muted-foreground">
+              {savedFilters.length} saved
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={saveName}
+              onChange={(event) => {
+                setSaveName(event.target.value);
+                if (saveError) setSaveError(null);
+              }}
+              placeholder="Filter name"
+              className="h-8 min-w-0 flex-1 rounded border border-border bg-background/60 px-2 text-[12px] text-foreground placeholder:text-muted-foreground/60 outline-none focus:border-primary/40"
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleSaveFilter}
+              disabled={!saveName.trim()}
+            >
+              Save
+            </Button>
+          </div>
+
+          {saveError ? (
+            <div className="text-[11px] text-destructive">{saveError}</div>
+          ) : null}
+
+          {savedFilters.length > 0 ? (
+            <div className="max-h-40 space-y-1 overflow-y-auto pr-1">
+              {savedFilters.map((filter) => {
+                const filterExpression = getExpressionModelExpression(filter.expression);
+                return (
+                  <div
+                    key={filter.id}
+                    className="flex items-start gap-2 rounded border border-border bg-background/40 px-2 py-1.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleLoadFilter(filter)}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <div className="truncate text-[12px] font-medium text-foreground hover:text-primary">
+                        {filter.name}
+                      </div>
+                      <div className="truncate font-mono text-[10px] text-muted-foreground">
+                        {filterExpression || "Empty expression"}
+                      </div>
+                    </button>
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      onClick={() => handleDeleteFilter(filter.id)}
+                      aria-label={`Delete saved filter ${filter.name}`}
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="rounded border border-dashed border-border px-3 py-4 text-[11px] text-muted-foreground">
+              No saved filters yet.
+            </div>
+          )}
         </div>
 
         {/* ── Builder mode ── */}

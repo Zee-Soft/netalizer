@@ -80,6 +80,50 @@ export function createExpressionModel(): ExpressionModel {
 	};
 }
 
+export function cloneExpressionModel(model: ExpressionModel): ExpressionModel {
+	const groupIdMap = new Map<string, string>();
+	const clauseIdMap = new Map<string, string>();
+
+	const groups = model.builder.groups.map((group) => {
+		const nextGroupId = nextExpressionBuilderId("group");
+		groupIdMap.set(group.id, nextGroupId);
+
+		const clauses = group.clauses.map((clause) => {
+			const nextClauseId = nextExpressionBuilderId("clause");
+			clauseIdMap.set(clause.id, nextClauseId);
+			return {
+				...clause,
+				id: nextClauseId,
+			};
+		});
+
+		return {
+			...group,
+			id: nextGroupId,
+			clauses,
+		};
+	});
+
+	const activeTarget = model.builder.activeTarget
+		? {
+			groupId:
+				groupIdMap.get(model.builder.activeTarget.groupId)
+				?? model.builder.activeTarget.groupId,
+			clauseId:
+				clauseIdMap.get(model.builder.activeTarget.clauseId)
+				?? model.builder.activeTarget.clauseId,
+		}
+		: null;
+
+	return {
+		...model,
+		builder: {
+			groups,
+			activeTarget,
+		},
+	};
+}
+
 export function buildClauseExpression(
 	clause: ExpressionBuilderClause,
 ): string | null {

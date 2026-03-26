@@ -51,8 +51,7 @@ impl AppConfig {
         });
 
         Ok(Self {
-            bind: env::var("NETALIZER_SERVER_BIND")
-                .unwrap_or_else(|_| "0.0.0.0:9002".to_string()),
+            bind: env::var("NETALIZER_SERVER_BIND").unwrap_or_else(|_| "0.0.0.0:9002".to_string()),
             protocol_root,
             database_url: env::var("DATABASE_URL").context("DATABASE_URL is required")?,
             decode_sector_size: env_usize("NETALIZER_DECODE_SECTOR_SIZE", 250),
@@ -63,8 +62,7 @@ impl AppConfig {
             s3: S3Config {
                 endpoint: env::var("NETALIZER_S3_ENDPOINT")
                     .unwrap_or_else(|_| "http://minio:9000".to_string()),
-                region: env::var("NETALIZER_S3_REGION")
-                    .unwrap_or_else(|_| "us-east-1".to_string()),
+                region: env::var("NETALIZER_S3_REGION").unwrap_or_else(|_| "us-east-1".to_string()),
                 bucket: env::var("NETALIZER_S3_BUCKET")
                     .unwrap_or_else(|_| "netalizer-captures".to_string()),
                 access_key_id: env::var("NETALIZER_S3_ACCESS_KEY")
@@ -76,7 +74,9 @@ impl AppConfig {
             keycloak: KeycloakConfig {
                 issuer_url,
                 jwks_url,
-                audience: env::var("KEYCLOAK_AUDIENCE").ok().filter(|value| !value.is_empty()),
+                audience: env::var("KEYCLOAK_AUDIENCE")
+                    .ok()
+                    .filter(|value| !value.is_empty()),
             },
         })
     }

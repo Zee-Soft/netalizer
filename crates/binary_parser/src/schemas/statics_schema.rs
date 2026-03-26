@@ -7,6 +7,8 @@ use crate::Expression;
 use crate::FunctionType;
 use crate::OperatorType;
 use crate::Token;
+use crate::number_to_u64;
+use crate::number_zero;
 use crate::instance::Instance;
 use crate::traits::Schema;
 use crate::traits::SchemaInitializer;
@@ -20,6 +22,7 @@ use log::trace;
 
 pub struct StaticSchemaBuilder {
   variables: Vec<Arc<dyn Variable>>,
+  variable_included_in_length: Vec<bool>,
   variables_included_in_length: Vec<Arc<dyn Variable>>,
   variables_hash: std::collections::HashMap<Arc<Tag>, Arc<dyn Variable>>,
 }
@@ -34,6 +37,7 @@ impl StaticSchemaBuilder {
   pub fn new() -> StaticSchemaBuilder {
     StaticSchemaBuilder {
       variables: Vec::new(),
+      variable_included_in_length: Vec::new(),
       variables_included_in_length: Vec::new(),
       variables_hash: std::collections::HashMap::new(),
     }
@@ -48,6 +52,7 @@ impl StaticSchemaBuilder {
       self.variables_hash.insert(tag.clone(), variable.clone());
     });
     self.variables.push(variable.clone());
+    self.variable_included_in_length.push(change_buffer_position);
 
     if change_buffer_position {
       self.variables_included_in_length.push(variable);
@@ -63,24 +68,26 @@ impl StaticSchemaBuilder {
     let length_expr = Self::calculate_length_expression_rec(&self.variables_included_in_length[..]);
     let pre_computed_length = Arc::new(length_expr)
       .solve(|_, _| None, |_| None)
-      .map(|v| v as u64);
+      .and_then(|v| number_to_u64(&v));
 
     let layout: Vec<VariableLayout> = self
       .variables
       .iter()
-      .map(|variable| {
+      .zip(self.variable_included_in_length.iter())
+      .map(|(variable, included_in_length)| {
         let pre_start = variable
           .get_start()
           .solve(|_, _| None, |_| None)
-          .map(|v| v as u64);
+          .and_then(|v| number_to_u64(&v));
         let pre_length = variable
           .get_length()
           .solve(|_, _| None, |_| None)
-          .map(|v| v as u64);
+          .and_then(|v| number_to_u64(&v));
         VariableLayout {
           variable: variable.clone(),
           pre_start,
           pre_length,
+          included_in_length: *included_in_length,
         }
       })
       .collect();
@@ -113,7 +120,7 @@ impl StaticSchemaBuilder {
 
   pub fn calculate_length_expression_rec(variables: &[Arc<dyn Variable>]) -> Expression {
     if variables.is_empty() {
-      Expression::Constant(0.0)
+      Expression::Constant(number_zero())
     } else if variables.len() == 1 {
       let var = variables.first().unwrap();
       Expression::new(vec![
@@ -158,6 +165,7 @@ struct VariableLayout {
   variable: Arc<dyn Variable>,
   pre_start: Option<u64>,
   pre_length: Option<u64>,
+  included_in_length: bool,
 }
 
 impl Debug for VariableLayout {
@@ -165,6 +173,7 @@ impl Debug for VariableLayout {
     f.debug_struct("VariableLayout")
       .field("pre_start", &self.pre_start)
       .field("pre_length", &self.pre_length)
+      .field("included_in_length", &self.included_in_length)
       .finish()
   }
 }
@@ -230,13 +239,9 @@ impl Schema for StaticSchema {
       current_location,
       &self.schema,
     )));
-    state.write().unwrap().add_schema_instance(instance);
+    state.write().unwrap().add_schema_instance(instance.clone());
 
-    let length = state
-      .read()
-      .unwrap()
-      .solve(&self.schema.length_of_schema)
-      .unwrap_or(0.0) as u64;
+    let length = instance.read().unwrap().get_length();
 
     trace!(
       "[StaticSchema] length={} bits, advancing to bit {}",
@@ -273,9 +278,6 @@ impl StaticSchemaInstance {
     schema: &Arc<StaticSchemaState>,
   ) -> StaticSchemaInstance {
     let state_read = state.read().unwrap();
-    let length = schema
-      .pre_computed_length
-      .unwrap_or_else(|| state_read.solve(&schema.length_of_schema).unwrap_or(0.0) as u64);
     let buffer = state_read.get_buffer();
 
     let instances: Vec<Arc<dyn VariableInstance>> = schema
@@ -284,11 +286,21 @@ impl StaticSchemaInstance {
       .map(|lay| {
         let start = lay
           .pre_start
-          .unwrap_or_else(|| state_read.solve(&lay.variable.get_start()).unwrap_or(0.0) as u64)
+          .unwrap_or_else(|| {
+            state_read
+              .solve(&lay.variable.get_start())
+              .and_then(|value| number_to_u64(&value))
+              .unwrap_or(0)
+          })
           + location;
         let var_length = lay
           .pre_length
-          .unwrap_or_else(|| state_read.solve(&lay.variable.get_length()).unwrap_or(0.0) as u64);
+          .unwrap_or_else(|| {
+            state_read
+              .solve(&lay.variable.get_length())
+              .and_then(|value| number_to_u64(&value))
+              .unwrap_or(0)
+          });
         Arc::new(Instance::new(
           buffer.clone(),
           start,
@@ -303,6 +315,17 @@ impl StaticSchemaInstance {
       .iter()
       .map(|(tag, &idx)| (tag.clone(), instances[idx].clone()))
       .collect();
+
+    let length = schema.pre_computed_length.unwrap_or_else(|| {
+      schema
+        .layout
+        .iter()
+        .zip(instances.iter())
+        .filter(|(layout, _)| layout.included_in_length)
+        .map(|(_, instance)| instance.get_end().saturating_sub(location))
+        .max()
+        .unwrap_or(0)
+    });
 
     drop(state_read);
 

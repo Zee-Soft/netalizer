@@ -5,6 +5,22 @@ mod token;
 use crate::tags::Tag;
 pub use token::FunctionType;
 pub use token::Number;
+pub use token::number_bitwise_and;
+pub use token::number_bitwise_or;
+pub use token::number_bitwise_xor;
+pub use token::number_from_i64;
+pub use token::number_from_str;
+pub use token::number_from_u64;
+pub use token::number_from_usize;
+pub use token::number_is_zero;
+pub use token::number_modulo;
+pub use token::number_one;
+pub use token::number_pow;
+pub use token::number_shift_left;
+pub use token::number_shift_right;
+pub use token::number_to_f64;
+pub use token::number_to_u64;
+pub use token::number_zero;
 pub use token::OperatorType;
 pub use token::Token;
 pub use token::VariableType;
@@ -45,7 +61,7 @@ impl Expression {
     G: Fn(&std::sync::Arc<Tag>) -> Option<Number>,
   {
     match self {
-      Expression::Constant(x) => Some(*x),
+      Expression::Constant(x) => Some(x.clone()),
       Expression::Variable(rpn) => {
         reverse_polish::reverse_polish_solver(rpn, variable_callback, state_callback)
       }
@@ -54,7 +70,7 @@ impl Expression {
 
   pub fn get_tokens(&self) -> Token {
     match self {
-      Expression::Constant(x) => Token::Constant(*x),
+      Expression::Constant(x) => Token::Constant(x.clone()),
       Expression::Variable(x) => Token::ShuntingYard(x.clone()),
     }
   }

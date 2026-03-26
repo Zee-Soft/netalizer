@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-use binary_parser::{Endianess, Expression, Tag, Variable, VariableInstance};
+use binary_parser::{Endianess, Expression, Number, Tag, Variable, VariableInstance, number_to_u64};
 
 pub struct StateEncoded {
   pub aliases: std::sync::Arc<Vec<std::sync::Arc<Tag>>>,
@@ -54,16 +54,17 @@ impl Variable for StateEncoded {
     self.endianess
   }
 
-  fn get_value(&self, inst: &dyn VariableInstance) -> Option<f64> {
+  fn get_value(&self, inst: &dyn VariableInstance) -> Option<Number> {
     inst.get_raw_value()
   }
 
   fn get_value_as_string(&self, inst: &dyn VariableInstance) -> Option<String> {
     let val = inst.get_raw_value()?;
+    let key = number_to_u64(&val)?;
     Some(
       self
         .states
-        .get(&(val as u64))
+        .get(&key)
         .unwrap_or(&val.to_string())
         .clone(),
     )

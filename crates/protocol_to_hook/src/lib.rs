@@ -63,3 +63,153 @@ pub fn gen_hook_from_protocol(protocol: Protocol) -> Result<Vec<Hook>> {
     })
     .collect::<Result<Vec<Hook>>>()
 }
+
+#[cfg(test)]
+mod tests {
+  use std::sync::Arc;
+
+  use binary_parser::{Buffer, Parser, ProcessedState};
+
+  use super::*;
+
+  fn parse_with_protocol(protocol_yml: &str, data: Vec<u8>) -> Arc<std::sync::RwLock<dyn ProcessedState>> {
+    let protocol: Protocol = serde_yaml::from_str(protocol_yml).expect("protocol parses");
+    let hooks = gen_hook_from_protocol(protocol).expect("hooks build");
+    let mut parser = Parser::new();
+    for hook in hooks {
+      parser.add_hook(Arc::new(hook));
+    }
+
+    parser
+      .parse_buffer(Arc::new(Buffer::new(Arc::new(data))))
+      .expect("buffer parses")
+  }
+
+  #[test]
+  fn hook_runs_after_trailing_variables_following_group_field() {
+    let parsed = parse_with_protocol(
+      r#"
+version: 1.0.0
+hooks:
+  - expression: "1"
+    location: parser.main
+    decoding:
+      tag: root
+      type: group
+      fields:
+        - name: Prefix
+          tag: prefix
+          length: 3
+        - name: Flags
+          tag: flags
+          type: group
+          fields:
+            - name: A
+              tag: a
+              length: 1
+            - name: B
+              tag: b
+              length: 1
+            - name: C
+              tag: c
+              length: 1
+        - name: Trailer
+          tag: trailer
+          length: 13
+        - name: Payload
+          tag: payload
+          type: hook
+          length: 8
+  - expression: "1"
+    location: root.payload
+    decoding:
+      tag: child
+      type: group
+      fields:
+        - name: Inner
+          tag: inner
+          length: 8
+"#,
+      vec![0xFF, 0xFF, 0xFF, 0xFF],
+    );
+
+    let parsed = parsed.read().expect("state readable");
+    let inner = parsed
+      .get_variable_instance(&Tag::get_tag("child.inner"))
+      .expect("child.inner exists");
+    let trailer = parsed
+      .get_variable_instance(&Tag::get_tag("root.trailer"))
+      .expect("root.trailer exists");
+
+    assert_eq!(trailer.get_start(), 6);
+    assert_eq!(trailer.get_end(), 19);
+    assert_eq!(inner.get_start(), 19);
+    assert_eq!(inner.get_end(), 27);
+  }
+
+  #[test]
+  #[ignore = "Known reduced repro for dynamic trailing field hook placement; DHCP path is covered separately"]
+  fn hook_waits_for_dynamic_trailing_field_after_group_field() {
+    let parsed = parse_with_protocol(
+      r#"
+version: 1.0.0
+hooks:
+  - expression: "1"
+    location: parser.main
+    decoding:
+      tag: root
+      type: group
+      fields:
+        - name: Dynamic bytes
+          tag: dyn_bytes
+          length: 8
+        - name: Flags
+          tag: flags
+          type: group
+          fields:
+            - name: A
+              tag: a
+              length: 1
+            - name: B
+              tag: b
+              length: 1
+            - name: C
+              tag: c
+              length: 1
+        - name: Trailer
+          tag: trailer
+          length: 13
+        - name: Dynamic field
+          tag: dynamic_field
+          length: ^.dyn_bytes * 8
+        - name: Payload
+          tag: payload
+          type: hook
+          length: 8
+  - expression: "1"
+    location: root.payload
+    decoding:
+      tag: child
+      type: group
+      fields:
+        - name: Inner
+          tag: inner
+          length: 8
+"#,
+      vec![0x02, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF],
+    );
+
+    let parsed = parsed.read().expect("state readable");
+    let dynamic_field = parsed
+      .get_variable_instance(&Tag::get_tag("root.dynamic_field"))
+      .expect("root.dynamic_field exists");
+    let inner = parsed
+      .get_variable_instance(&Tag::get_tag("child.inner"))
+      .expect("child.inner exists");
+
+    assert_eq!(dynamic_field.get_start(), 24);
+    assert_eq!(dynamic_field.get_end(), 40);
+    assert_eq!(inner.get_start(), 40);
+    assert_eq!(inner.get_end(), 48);
+  }
+}

@@ -1,5 +1,6 @@
 use super::Number;
 use super::Token;
+use super::{number_bitwise_and, number_bitwise_or, number_bitwise_xor, number_is_zero, number_modulo, number_one, number_pow, number_shift_left, number_shift_right, number_zero};
 use super::token::{OperatorType, VariableType};
 use crate::expression::token::FunctionType;
 use crate::tags::Tag;
@@ -16,7 +17,7 @@ where
 {
   let stack = reverse_polish_compressor(tokens, variable_callback, state_callback)?;
   if stack.len() == 1 {
-    Some(*stack.last()?)
+    stack.last().cloned()
   } else {
     None
   }
@@ -44,31 +45,31 @@ where
           OperatorType::Subtract => stack.push(lhs? - rhs?),
           OperatorType::Divide => stack.push(lhs? / rhs?),
           OperatorType::Multiply => stack.push(lhs? * rhs?),
-          OperatorType::Power => stack.push(Number::powf(lhs?, rhs?)),
+          OperatorType::Power => stack.push(number_pow(&lhs?, &rhs?)?),
 
-          OperatorType::Equal => stack.push(if lhs? == rhs? { 1.0 } else { 0.0 }),
-          OperatorType::NotEqual => stack.push(if lhs? != rhs? { 1.0 } else { 0.0 }),
+          OperatorType::Equal => stack.push(if lhs? == rhs? { number_one() } else { number_zero() }),
+          OperatorType::NotEqual => stack.push(if lhs? != rhs? { number_one() } else { number_zero() }),
 
-          OperatorType::GreaterThen => stack.push(if lhs? > rhs? { 1.0 } else { 0.0 }),
-          OperatorType::GreaterThenEqualTo => stack.push(if lhs? >= rhs? { 1.0 } else { 0.0 }),
-          OperatorType::LessThen => stack.push(if lhs? < rhs? { 1.0 } else { 0.0 }),
-          OperatorType::LessThenEqualTo => stack.push(if lhs? <= rhs? { 1.0 } else { 0.0 }),
+          OperatorType::GreaterThen => stack.push(if lhs? > rhs? { number_one() } else { number_zero() }),
+          OperatorType::GreaterThenEqualTo => stack.push(if lhs? >= rhs? { number_one() } else { number_zero() }),
+          OperatorType::LessThen => stack.push(if lhs? < rhs? { number_one() } else { number_zero() }),
+          OperatorType::LessThenEqualTo => stack.push(if lhs? <= rhs? { number_one() } else { number_zero() }),
 
-          OperatorType::Or => stack.push(if lhs? != 0.0 || rhs? != 0.0 { 1.0 } else { 0.0 }),
-          OperatorType::And => stack.push(if lhs? != 0.0 && rhs? != 0.0 { 1.0 } else { 0.0 }),
+          OperatorType::Or => stack.push(if !number_is_zero(&lhs?) || !number_is_zero(&rhs?) { number_one() } else { number_zero() }),
+          OperatorType::And => stack.push(if !number_is_zero(&lhs?) && !number_is_zero(&rhs?) { number_one() } else { number_zero() }),
           OperatorType::Not => {
             stack.push(lhs?);
-            stack.push(if rhs? == 0.0 { 1.0 } else { 0.0 })
+            stack.push(if number_is_zero(&rhs?) { number_one() } else { number_zero() })
           }
 
-          OperatorType::BitwiseAnd => stack.push(((lhs? as u64) & (rhs? as u64)) as f64),
-          OperatorType::BitwiseOr => stack.push(((lhs? as u64) | (rhs? as u64)) as f64),
-          OperatorType::BitwiseXor => stack.push(((lhs? as u64) ^ (rhs? as u64)) as f64),
+          OperatorType::BitwiseAnd => stack.push(number_bitwise_and(&lhs?, &rhs?)?),
+          OperatorType::BitwiseOr => stack.push(number_bitwise_or(&lhs?, &rhs?)?),
+          OperatorType::BitwiseXor => stack.push(number_bitwise_xor(&lhs?, &rhs?)?),
 
-          OperatorType::BitShiftLeft => stack.push(((lhs? as u64) << (rhs? as u64)) as f64),
-          OperatorType::BitShiftRight => stack.push(((lhs? as u64) >> (rhs? as u64)) as f64),
+          OperatorType::BitShiftLeft => stack.push(number_shift_left(&lhs?, &rhs?)?),
+          OperatorType::BitShiftRight => stack.push(number_shift_right(&lhs?, &rhs?)?),
 
-          OperatorType::Modulo => stack.push(lhs? % rhs?),
+          OperatorType::Modulo => stack.push(number_modulo(&lhs?, &rhs?)?),
 
           OperatorType::Comma => {}
         }
@@ -77,15 +78,15 @@ where
         FunctionType::Max => {
           let val1 = stack.pop();
           let val2 = stack.pop();
-          stack.push(val1?.max(val2?))
+          stack.push(std::cmp::max(val1?, val2?))
         }
         FunctionType::Min => {
           let val1 = stack.pop();
           let val2 = stack.pop();
-          stack.push(val1?.min(val2?))
+          stack.push(std::cmp::min(val1?, val2?))
         }
       },
-      Token::Constant(value) => stack.push(*value),
+      Token::Constant(value) => stack.push(value.clone()),
       Token::Variable { tag, var_type } => match variable_callback(tag, var_type) {
         Some(val) => stack.push(val),
         None => return None,
@@ -112,11 +113,11 @@ mod tests {
   fn one_const_token() {
     assert_eq!(
       reverse_polish_solver(
-        &vec![Token::Constant(64.0)],
-        |_, _| Some(1.0),
-        |_| Some(1.0)
+        &vec![Token::Constant(crate::number_from_u64(64))],
+        |_, _| Some(crate::number_one()),
+        |_| Some(crate::number_one())
       ),
-      Some(64.0)
+      Some(crate::number_from_u64(64))
     );
   }
 
@@ -125,16 +126,16 @@ mod tests {
     assert_eq!(
       reverse_polish_solver(
         &vec![
-          Token::Constant(4.0),
-          Token::Constant(4.0),
-          Token::Constant(4.0),
+          Token::Constant(crate::number_from_u64(4)),
+          Token::Constant(crate::number_from_u64(4)),
+          Token::Constant(crate::number_from_u64(4)),
           Token::Operator(OperatorType::Multiply),
           Token::Operator(OperatorType::Subtract),
         ],
-        |_, _| Some(1.0),
-        |_| Some(1.0)
+        |_, _| Some(crate::number_one()),
+        |_| Some(crate::number_one())
       ),
-      Some(-12.0)
+      Some(crate::number_from_i64(-12))
     );
   }
 
@@ -146,10 +147,10 @@ mod tests {
           tag: Tag::get_tag(&String::from("test")),
           var_type: VariableType::Value
         }],
-        |_, _| Some(64.0),
-        |_| Some(1.0)
+        |_, _| Some(crate::number_from_u64(64)),
+        |_| Some(crate::number_one())
       ),
-      Some(64.0)
+      Some(crate::number_from_u64(64))
     );
   }
 
@@ -158,31 +159,31 @@ mod tests {
     assert_eq!(
       reverse_polish_solver(
         &vec![
-          Token::Constant(64.0),
-          Token::Constant(64.0),
+          Token::Constant(crate::number_from_u64(64)),
+          Token::Constant(crate::number_from_u64(64)),
           Token::Operator(OperatorType::Add),
         ],
-        |_, _| Some(1.0),
-        |_| Some(1.0)
+        |_, _| Some(crate::number_one()),
+        |_| Some(crate::number_one())
       ),
-      Some(128.0)
+      Some(crate::number_from_u64(128))
     );
   }
 
   #[test]
   fn adding_two_variable_token() {
     let tokens = vec![
-      Token::Constant(1.0),
-      Token::Constant(26.0),
-      Token::Constant(0.0),
+      Token::Constant(crate::number_from_u64(1)),
+      Token::Constant(crate::number_from_u64(26)),
+      Token::Constant(crate::number_zero()),
       Token::Operator(OperatorType::Subtract),
-      Token::Constant(8.0),
+      Token::Constant(crate::number_from_u64(8)),
       Token::Function(FunctionType::Max),
       Token::Operator(OperatorType::Add),
-      Token::Constant(128.0),
+      Token::Constant(crate::number_from_u64(128)),
       Token::Function(FunctionType::Max),
     ];
-    let val = reverse_polish_solver(&tokens, |_, _| Some(1360.0), |_| Some(1.0));
-    assert_eq!(val, Some(128.0));
+    let val = reverse_polish_solver(&tokens, |_, _| Some(crate::number_from_u64(1360)), |_| Some(crate::number_one()));
+    assert_eq!(val, Some(crate::number_from_u64(128)));
   }
 }

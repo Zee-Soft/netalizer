@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-use binary_parser::{Endianess, Expression, Tag, Variable, VariableInstance};
+use binary_parser::{Endianess, Expression, Number, Tag, Variable, VariableInstance};
 
 pub struct Numeric {
   aliases: std::sync::Arc<Vec<std::sync::Arc<Tag>>>,
@@ -11,8 +11,8 @@ pub struct Numeric {
   start: std::sync::Arc<Expression>,
   length: std::sync::Arc<Expression>,
 
-  offset: f64,
-  multiplayer: f64,
+  offset: Number,
+  multiplayer: Number,
 }
 
 impl Numeric {
@@ -22,8 +22,8 @@ impl Numeric {
     endianess: Endianess,
     start: std::sync::Arc<Expression>,
     length: std::sync::Arc<Expression>,
-    offset: f64,
-    multiplayer: f64,
+    offset: Number,
+    multiplayer: Number,
   ) -> Numeric {
     Numeric {
       aliases,
@@ -58,10 +58,10 @@ impl Variable for Numeric {
     self.length.clone()
   }
 
-  fn get_value(&self, inst: &dyn VariableInstance) -> Option<f64> {
+  fn get_value(&self, inst: &dyn VariableInstance) -> Option<Number> {
     inst
       .get_raw_value()
-      .map(|f| f * self.multiplayer + self.offset)
+      .map(|f| f * self.multiplayer.clone() + self.offset.clone())
   }
 
   fn get_value_as_string(&self, inst: &dyn VariableInstance) -> Option<String> {

@@ -2,8 +2,8 @@ import { Activity, FileUp, Filter, Network, Rows3, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { ExpressionDialog } from "@/components/analysis/expression-dialog";
-import { FilterPanel } from "@/components/analysis/filter-panel";
 import { EMPTY_FILTERS, type Filters } from "@/lib/analysis-filters";
+import { getMessageSummary } from "@/lib/message-summary";
 import { MessageGrid } from "@/components/analysis/message-grid";
 import { SignalView } from "@/components/analysis/overview-charts";
 import { SignalTree } from "@/components/analysis/signal-tree";
@@ -89,6 +89,7 @@ export default function AnalysisPage() {
       fileName: session.capture.fileName,
       fileSize: session.capture.fileSize,
       ingestedAt: page.ingestedAt,
+      signalFormats: page.signalFormats ?? {},
       messages,
       protocols: page.protocols,
     };
@@ -150,7 +151,7 @@ export default function AnalysisPage() {
         const src = formatSignalValue(
           m.flattenedSignals[sourceKey] ?? "",
           getSignalFormat(
-            m.signalFormats,
+            page?.signalFormats,
             sourceKey,
             m.flattenedSignals[sourceKey] ?? "",
             m.flattenedSignals,
@@ -168,7 +169,7 @@ export default function AnalysisPage() {
         const dst = formatSignalValue(
           m.flattenedSignals[destinationKey] ?? "",
           getSignalFormat(
-            m.signalFormats,
+            page?.signalFormats,
             destinationKey,
             m.flattenedSignals[destinationKey] ?? "",
             m.flattenedSignals,
@@ -239,6 +240,8 @@ export default function AnalysisPage() {
       filteredMessages[0]
     );
   }, [filteredMessages, selectedMessageId]);
+
+  const selectedMessageSignalTree = selectedMessage?.signalTree ?? [];
 
   const selectedSignalColumnSet = useMemo(
     () => new Set(signalColumns),
@@ -317,141 +320,130 @@ export default function AnalysisPage() {
 
   return (
     <main className="flex h-full min-h-0 flex-col overflow-hidden bg-background">
-      {/* ─── Status bar ─── */}
-      <header className="flex h-9 shrink-0 items-center justify-between border-b border-border bg-card/60 px-3">
-        <div className="flex items-center gap-2 overflow-hidden">
-          <Network className="h-3.5 w-3.5 shrink-0 text-primary" />
-          <span className="text-[11px] font-semibold tracking-wide text-primary">
-            NETALIZER
-          </span>
-          <span className="text-border">|</span>
-          <span className="truncate text-[11px] text-muted-foreground">
-            {capture.fileName}
-          </span>
-          <span className="text-border">·</span>
-          <span className="text-[11px] tabular-nums text-muted-foreground">
-            {page?.totalMatchingMessages ?? session?.capture.totalMessageCount ?? capture.messages.length} msgs
-          </span>
-          <span className="text-border">·</span>
-          <span className="text-[11px] tabular-nums text-muted-foreground">
-            {(capture.fileSize / 1024).toFixed(1)} KB
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
-          <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
-            Jump
-            <input
-              value={jumpOffsetText}
-              onChange={(event) => setJumpOffsetText(event.target.value)}
-              className="h-6 w-20 rounded border border-border bg-background px-2 text-[11px] text-foreground outline-none focus:border-primary/40"
-            />
-          </label>
-          <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" onClick={jumpToOffset}>
-            Go
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
-            onClick={() => {
-              clearCaptureSession();
-              setSession(null);
-              navigate("/upload");
-            }}
-          >
-            <FileUp className="h-3 w-3" />
-            New
-          </Button>
-        </div>
-      </header>
-
-      {/* ─── Body: filters | content ─── */}
-      <div className="grid min-h-0 flex-1 grid-cols-[176px_minmax(0,1fr)] overflow-hidden">
-        {/* Filter panel */}
-        <FilterPanel
-          capture={capture}
-          filters={filters}
-          onFiltersChange={setFilters}
-          filteredCount={filteredMessages.length}
-          totalCount={page?.totalMatchingMessages ?? session?.capture.totalMessageCount}
-        />
-
-        {/* Content: tabs with message layout / signal view */}
-        <section className="flex min-h-0 flex-col overflow-hidden">
-          {/* ─── Inline expression bar ─── */}
-          <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border bg-card/40 px-2">
-            <button
-              type="button"
-              onClick={() => setExpressionDialogOpen(true)}
-              className="inline-flex h-6 items-center gap-1.5 rounded border border-border bg-background/60 px-2 text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
-            >
-              <Filter className="h-3 w-3" />
-              {expressionText.trim()
-                ? "Edit Expression"
-                : "Add Expression Filter"}
-            </button>
-            {expressionText.trim() && (
-              <>
-                <div className="min-w-0 flex-1 truncate rounded border border-primary/20 bg-primary/5 px-2 py-0.5 font-mono text-[10px] text-primary">
-                  {expressionText}
-                </div>
-                {expressionPending && (
-                  <span className="shrink-0 text-[10px] text-primary">
-                    Evaluating…
-                  </span>
-                )}
-                {!expressionPending && expressionMatchedCount != null && (
-                  <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
-                    {expressionMatchedCount} matched
-                  </span>
-                )}
-                {expressionError && (
-                  <span className="shrink-0 text-[10px] text-destructive">
-                    Error
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() =>
-                    setFilters((f) => ({
-                      ...f,
-                      expression: createExpressionModel(),
-                    }))
-                  }
-                  className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-border text-muted-foreground transition-colors hover:border-destructive/30 hover:text-destructive"
-                  aria-label="Clear expression filter"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </>
-            )}
-          </div>
-
-          <Tabs
-            value={activeTab}
-            onValueChange={setActiveTab}
-            className="flex min-h-0 flex-1 flex-col overflow-hidden"
-          >
-            <div className="flex h-8 shrink-0 items-center justify-between border-b border-border px-2">
-              <TabsList className="h-6 bg-transparent">
+      <Tabs
+        value={activeTab}
+        onValueChange={setActiveTab}
+        className="flex min-h-0 flex-1 flex-col overflow-hidden"
+      >
+        <header className="flex h-12 shrink-0 items-center justify-between border-b border-border bg-card/60 px-3">
+          <div className="flex min-w-0 items-center gap-4 overflow-hidden">
+            <div className="flex shrink-0 items-center gap-2">
+              <Network className="h-3.5 w-3.5 shrink-0 text-primary" />
+              <span className="text-[11px] font-semibold tracking-[0.18em] text-primary">
+                NETALIZER
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center rounded-lg border border-border/80 bg-background/65 px-1 py-1 shadow-sm">
+              <TabsList className="h-8 rounded-md bg-transparent p-0">
                 <TabsTrigger
                   value="messages"
-                  className="h-5 gap-1 px-2 text-[11px]"
+                  className="h-7 gap-1.5 rounded-md border border-transparent px-3 text-[11px] font-medium text-muted-foreground data-[state=active]:border-primary/20 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none"
                 >
                   <Rows3 className="h-3 w-3" />
                   Messages
                 </TabsTrigger>
                 <TabsTrigger
                   value="signals"
-                  className="h-5 gap-1 px-2 text-[11px]"
+                  className="h-7 gap-1.5 rounded-md border border-transparent px-3 text-[11px] font-medium text-muted-foreground data-[state=active]:border-primary/20 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none"
                 >
                   <Activity className="h-3 w-3" />
                   Signals
                 </TabsTrigger>
               </TabsList>
-              <span className="max-w-65 truncate text-[10px] text-muted-foreground">
-                {selectedMessage?.summary ?? "\u00a0"}
+            </div>
+          </div>
+          <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2 rounded-lg border border-border/80 bg-background/55 px-2.5 py-1 text-[11px] text-muted-foreground">
+              <span className="truncate">{capture.fileName}</span>
+              <span className="text-border">·</span>
+              <span className="shrink-0 tabular-nums">
+                {page?.totalMatchingMessages ?? session?.capture.totalMessageCount ?? capture.messages.length} msgs
               </span>
+              <span className="text-border">·</span>
+              <span className="shrink-0 tabular-nums">
+                {(capture.fileSize / 1024).toFixed(1)} KB
+              </span>
+            </div>
+            <div className="flex min-w-0 items-center gap-2 rounded-lg border border-border/70 bg-card/70 px-2.5 py-1 text-[10px] text-muted-foreground">
+              <span className="max-w-65 truncate">
+                {selectedMessage ? getMessageSummary(selectedMessage) : "No selection"}
+              </span>
+            </div>
+            <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
+              Jump
+              <input
+                value={jumpOffsetText}
+                onChange={(event) => setJumpOffsetText(event.target.value)}
+                className="h-6 w-20 rounded border border-border bg-background px-2 text-[11px] text-foreground outline-none focus:border-primary/40"
+              />
+            </label>
+            <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" onClick={jumpToOffset}>
+              Go
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+              onClick={() => {
+                clearCaptureSession();
+                setSession(null);
+                navigate("/upload");
+              }}
+            >
+              <FileUp className="h-3 w-3" />
+              New
+            </Button>
+          </div>
+        </header>
+
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <section className="flex min-h-0 h-full flex-col overflow-hidden">
+            <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border bg-card/40 px-2">
+              <button
+                type="button"
+                onClick={() => setExpressionDialogOpen(true)}
+                className="inline-flex h-6 items-center gap-1.5 rounded border border-border bg-background/60 px-2 text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+              >
+                <Filter className="h-3 w-3" />
+                {expressionText.trim()
+                  ? "Edit Expression"
+                  : "Add Expression Filter"}
+              </button>
+              {expressionText.trim() && (
+                <>
+                  <div className="min-w-0 flex-1 truncate rounded border border-primary/20 bg-primary/5 px-2 py-0.5 font-mono text-[10px] text-primary">
+                    {expressionText}
+                  </div>
+                  {expressionPending && (
+                    <span className="shrink-0 text-[10px] text-primary">
+                      Evaluating…
+                    </span>
+                  )}
+                  {!expressionPending && expressionMatchedCount != null && (
+                    <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+                      {expressionMatchedCount} matched
+                    </span>
+                  )}
+                  {expressionError && (
+                    <span className="shrink-0 text-[10px] text-destructive">
+                      Error
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFilters((f) => ({
+                        ...f,
+                        expression: createExpressionModel(),
+                      }))
+                    }
+                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-border text-muted-foreground transition-colors hover:border-destructive/30 hover:text-destructive"
+                    aria-label="Clear expression filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </>
+              )}
             </div>
 
             <TabsContent
@@ -485,6 +477,7 @@ export default function AnalysisPage() {
                     <div className="min-h-0 flex-1 overflow-hidden">
                       <MessageGrid
                         messages={filteredMessages}
+                        signalFormats={page?.signalFormats ?? {}}
                         selectedMessageId={selectedMessage?.id ?? null}
                         onSelectMessage={(m) => setSelectedMessageId(m.id)}
                         quickFilter={filters.quickFilter}
@@ -512,7 +505,8 @@ export default function AnalysisPage() {
                     </div>
                     {selectedMessage ? (
                       <SignalTree
-                        nodes={selectedMessage.signalTree}
+                        nodes={selectedMessageSignalTree}
+                        signalFormats={page?.signalFormats ?? {}}
                         activeColumnPaths={selectedSignalColumnSet}
                         onToggleColumn={toggleSignalColumn}
                       />
@@ -530,22 +524,14 @@ export default function AnalysisPage() {
                     {selectedMessage ? (
                       <div className="flex-1 space-y-2 overflow-y-auto px-2 py-2 text-[11px]">
                         <div className="grid grid-cols-[72px_1fr] gap-x-2 gap-y-0.5">
-                          <span className="text-muted-foreground">
-                            Protocol
-                          </span>
+                          <span className="text-muted-foreground">Protocol</span>
                           <span>{selectedMessage.protocol}</span>
                           <span className="text-muted-foreground">Time</span>
-                          <span className="font-mono text-[10px]">
-                            {selectedMessage.timestamp}
-                          </span>
+                          <span className="font-mono text-[10px]">{selectedMessage.timestamp}</span>
                           <span className="text-muted-foreground">Summary</span>
-                          <span className="truncate">
-                            {selectedMessage.summary}
-                          </span>
+                          <span className="truncate">{getMessageSummary(selectedMessage)}</span>
                           <span className="text-muted-foreground">Size</span>
-                          <span className="tabular-nums">
-                            {selectedMessage.sizeBytes} B
-                          </span>
+                          <span className="tabular-nums">{selectedMessage.sizeBytes} B</span>
                         </div>
 
                         <div>
@@ -562,16 +548,9 @@ export default function AnalysisPage() {
                             Signals
                           </div>
                           <div className="grid grid-cols-[1fr_auto] gap-x-2 gap-y-px rounded border border-border bg-background/40 p-1.5">
-                            {Object.entries(
-                              selectedMessage.flattenedSignals,
-                            ).map(([key, value]) => (
-                              <div
-                                key={key}
-                                className="group contents text-[10px]"
-                              >
-                                <span className="truncate text-muted-foreground">
-                                  {key}
-                                </span>
+                            {Object.entries(selectedMessage.flattenedSignals).map(([key, value]) => (
+                              <div key={key} className="group contents text-[10px]">
+                                <span className="truncate text-muted-foreground">{key}</span>
                                 <div className="flex items-center justify-end gap-1">
                                   <button
                                     type="button"
@@ -590,16 +569,14 @@ export default function AnalysisPage() {
                                     {selectedSignalColumnSet.has(key) ? (
                                       <X className="h-2.5 w-2.5" />
                                     ) : (
-                                      <span className="text-[10px] leading-none">
-                                        +
-                                      </span>
+                                      <span className="text-[10px] leading-none">+</span>
                                     )}
                                   </button>
                                   <span className="text-right font-mono">
                                     {formatSignalValue(
                                       value,
                                       getSignalFormat(
-                                        selectedMessage?.signalFormats,
+                                        page?.signalFormats,
                                         key,
                                         value,
                                         selectedMessage?.flattenedSignals,
@@ -633,9 +610,9 @@ export default function AnalysisPage() {
                 selectedMessageId={selectedMessage?.id ?? null}
               />
             </TabsContent>
-          </Tabs>
-        </section>
-      </div>
+          </section>
+        </div>
+      </Tabs>
 
       {/* Expression filter dialog */}
       <ExpressionDialog

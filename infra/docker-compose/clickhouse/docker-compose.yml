@@ -57,9 +57,9 @@ services:
       zookeeper-1:
         condition: service_healthy
     ports:
-      - "8123:8123"
-      - "9000:9000"
-      - "9363:9363"
+      - "8123"
+      - "9000"
+      - "9363"
     healthcheck:
       test:
         - CMD
