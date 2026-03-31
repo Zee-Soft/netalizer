@@ -331,6 +331,15 @@ pub struct MessagePageFiltersDto {
     /// Protocol filter applied server-side when building the current page, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub protocol: Option<String>,
+    /// Source endpoint values applied server-side when building the current page.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub source: Vec<String>,
+    /// Destination endpoint values applied server-side when building the current page.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub destination: Vec<String>,
+    /// Expression filter applied server-side when building the current page, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expression: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]

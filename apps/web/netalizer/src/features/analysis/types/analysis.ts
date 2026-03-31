@@ -54,6 +54,9 @@ export interface UploadProtocolDatabaseResponse {
 export interface MessagePageFilters {
 	query?: string
 	protocol?: string
+	source?: string[]
+	destination?: string[]
+	expression?: string
 }
 
 export interface ParsedCaptureMessagesPage {

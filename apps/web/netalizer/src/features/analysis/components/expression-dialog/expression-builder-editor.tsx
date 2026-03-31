@@ -79,6 +79,34 @@ export function ExpressionBuilderEditor({
     });
   }
 
+  function getClauseSignalPatch(
+    signalFormat: string | undefined,
+    clause:
+      | {
+          operator: ExpressionBuilderOperator;
+          signalFormat?: string;
+          value: string;
+        }
+      | undefined,
+  ) {
+    if (!clause) {
+      return {
+        signalFormat,
+      };
+    }
+
+    const shouldResetValue =
+      signalFormat !== undefined && signalFormat !== clause.signalFormat;
+
+    return {
+      signalFormat,
+      ...(isRestrictedComparisonFormat(signalFormat) && !isMaskedAddressOperator(clause.operator)
+        ? { operator: "==" as const }
+        : {}),
+      ...(shouldResetValue ? { value: "" } : {}),
+    };
+  }
+
   function pickBuilderSignal(groupId: string, clauseId: string, signalPath: string) {
     const signalFormat = signalFormatByPath.get(signalPath) ?? signalFormats[signalPath];
     const group = builder.groups.find((candidate) => candidate.id === groupId);
@@ -88,10 +116,7 @@ export function ExpressionBuilderEditor({
       setExpressionBuilderActiveTarget(
         updateExpressionBuilderClause(builder, groupId, clauseId, {
           signalPath,
-          signalFormat,
-          ...(isRestrictedComparisonFormat(signalFormat) && clause && !isMaskedAddressOperator(clause.operator)
-            ? { operator: "==" as const }
-            : {}),
+          ...getClauseSignalPatch(signalFormat, clause),
         }),
         null,
       ),
@@ -110,10 +135,7 @@ export function ExpressionBuilderEditor({
     onChange(
       updateExpressionBuilderClause(builder, groupId, clauseId, {
         signalPath,
-        signalFormat,
-        ...(isRestrictedComparisonFormat(signalFormat) && clause && !isMaskedAddressOperator(clause.operator)
-          ? { operator: "==" as const }
-          : {}),
+        ...getClauseSignalPatch(signalFormat, clause),
       }),
     );
   }

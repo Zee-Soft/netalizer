@@ -145,6 +145,9 @@ struct CaptureMessagesQuery {
     limit: Option<usize>,
     query: Option<String>,
     protocol: Option<String>,
+    source: Option<String>,
+    destination: Option<String>,
+    expression: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -153,6 +156,9 @@ struct NormalizedCaptureMessagesQuery {
     limit: usize,
     query: Option<String>,
     protocol: Option<String>,
+    source: Vec<String>,
+    destination: Vec<String>,
+    expression: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -585,6 +591,9 @@ async fn upload_capture(
         limit: DEFAULT_MESSAGE_PAGE_SIZE.min(decoded.messages.len()),
         query: None,
         protocol: None,
+        source: Vec::new(),
+        destination: Vec::new(),
+        expression: None,
     };
     let first_page = build_messages_page_from_messages(
         &capture,
@@ -882,7 +891,10 @@ async fn parse_saved_capture(
         ("offset" = Option<usize>, Query, description = "Zero-based offset into the filtered message set."),
         ("limit" = Option<usize>, Query, description = "Maximum number of messages to return. Values are capped server-side."),
         ("query" = Option<String>, Query, description = "Optional free-text query matched against indexed sector search text."),
-        ("protocol" = Option<String>, Query, description = "Optional top-level protocol filter such as TCP, UDP, or IPV4.")
+        ("protocol" = Option<String>, Query, description = "Optional top-level protocol filter such as TCP, UDP, or IPV4."),
+        ("source" = Option<String>, Query, description = "Optional comma-separated source endpoint values such as 192.168.0.1 or aa:bb:cc:dd:ee:ff."),
+        ("destination" = Option<String>, Query, description = "Optional comma-separated destination endpoint values such as 192.168.0.10 or ff:ff:ff:ff:ff:ff."),
+        ("expression" = Option<String>, Query, description = "Optional boolean-like expression evaluated server-side against each message's flattened signals.")
     ),
     responses(
         (status = 200, description = "The requested page was loaded successfully. The response includes the current page of messages, total matching counts, protocol histogram data, the applied filters, and the next offset when more results remain.", body = ParsedCaptureMessagesPageDto),
@@ -1561,6 +1573,32 @@ fn normalize_capture_messages_query(query: CaptureMessagesQuery) -> NormalizedCa
             .protocol
             .map(|value| value.trim().to_ascii_uppercase())
             .filter(|value| !value.is_empty()),
+        source: query
+            .source
+            .map(|value| {
+                value
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(ToOwned::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default(),
+        destination: query
+            .destination
+            .map(|value| {
+                value
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(ToOwned::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default(),
+        expression: query
+            .expression
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty()),
     }
 }
 
@@ -1650,7 +1688,10 @@ async fn load_capture_messages_page(
     protocols: &[ProtocolSummaryDto],
     query: &NormalizedCaptureMessagesQuery,
 ) -> ApiResult<ParsedCaptureMessagesPageDto> {
-    if query.query.is_none() && query.protocol.is_none() {
+    let has_advanced_filters =
+        !query.source.is_empty() || !query.destination.is_empty() || query.expression.is_some();
+
+    if query.query.is_none() && query.protocol.is_none() && !has_advanced_filters {
         let end = query.offset.saturating_add(query.limit);
         let mut messages = Vec::new();
         let mut signal_formats = BTreeMap::new();
@@ -1692,6 +1733,23 @@ async fn load_capture_messages_page(
     let mut total_matching_messages = 0usize;
     let mut page_messages = Vec::new();
     let mut signal_formats = BTreeMap::new();
+    let compiled_expression = if let Some(expression) = &query.expression {
+        validate_expression(
+            &ExpressionValue::String(expression.clone()),
+            &HashMap::new(),
+            "",
+        )
+        .map_err(|error| bad_request_error(error.to_string()))?;
+
+        Some(gen_expression(
+            &ExpressionValue::String(expression.clone()),
+            &HashMap::new(),
+            "",
+        ))
+    } else {
+        None
+    };
+    let mut filtered_protocol_counts = BTreeMap::<String, usize>::new();
 
     for sector in sectors {
         let stored: StoredDecodedSector = state
@@ -1702,9 +1760,18 @@ async fn load_capture_messages_page(
         merge_signal_formats(&mut signal_formats, &stored.signal_formats);
 
         for message in stored.messages {
-            if !message_matches_filters(&message, query) {
+            if !message_matches_filters(
+                &message,
+                &stored.signal_formats,
+                query,
+                compiled_expression.as_ref(),
+            ) {
                 continue;
             }
+
+            *filtered_protocol_counts
+                .entry(message.protocol.clone())
+                .or_insert(0) += 1;
 
             if total_matching_messages >= query.offset && page_messages.len() < query.limit {
                 page_messages.push(message.clone());
@@ -1714,9 +1781,14 @@ async fn load_capture_messages_page(
         }
     }
 
+    let filtered_protocols = filtered_protocol_counts
+        .into_iter()
+        .map(|(name, count)| ProtocolSummaryDto { name, count })
+        .collect::<Vec<_>>();
+
     Ok(build_messages_page_from_messages(
         capture,
-        protocols,
+        &filtered_protocols,
         &signal_formats,
         &page_messages,
         query,
@@ -1751,6 +1823,9 @@ fn build_messages_page_from_messages(
         filters: MessagePageFiltersDto {
             query: query.query.clone(),
             protocol: query.protocol.clone(),
+            source: query.source.clone(),
+            destination: query.destination.clone(),
+            expression: query.expression.clone(),
         },
         protocols: protocols.to_vec(),
         signal_formats: signal_formats.clone(),
@@ -1832,9 +1907,98 @@ fn build_sector_search_text(messages: &[ParsedMessageDto]) -> String {
     tokens.join(" ")
 }
 
+fn signal_value_matches(value: &SignalValueDto, query: &str) -> bool {
+    match value {
+        SignalValueDto::Number(number) => number.to_string().contains(query),
+        SignalValueDto::Text(text) => text.to_ascii_lowercase().contains(query),
+        SignalValueDto::Bool(flag) => flag.to_string().contains(query),
+    }
+}
+
+fn format_ipv4(value: f64) -> String {
+    let normalized = value.trunc();
+    if !normalized.is_finite() || !(0.0..=4_294_967_295.0).contains(&normalized) {
+        return value.to_string();
+    }
+
+    let uint32 = normalized as u32;
+    [
+        (uint32 >> 24) & 0xff,
+        (uint32 >> 16) & 0xff,
+        (uint32 >> 8) & 0xff,
+        uint32 & 0xff,
+    ]
+    .into_iter()
+    .map(|part| part.to_string())
+    .collect::<Vec<_>>()
+    .join(".")
+}
+
+fn format_mac(value: f64) -> String {
+    let normalized = value.trunc();
+    if !normalized.is_finite() || !(0.0..=281_474_976_710_655.0).contains(&normalized) {
+        return value.to_string();
+    }
+
+    let mac = normalized as u64;
+    (0..6)
+        .rev()
+        .map(|index| format!("{:02x}", (mac >> (index * 8)) & 0xff))
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
+fn format_signal_value_for_filter(
+    path: &str,
+    value: &SignalValueDto,
+    signal_formats: &BTreeMap<String, String>,
+) -> String {
+    match value {
+        SignalValueDto::Bool(flag) => flag.to_string(),
+        SignalValueDto::Text(text) => text.clone(),
+        SignalValueDto::Number(number) => match signal_formats.get(path).map(String::as_str) {
+            Some("ipv4_address") => format_ipv4(*number),
+            Some("mac_address") => format_mac(*number),
+            Some("boolean") | Some("tf") => {
+                if *number == 0.0 {
+                    "false".to_string()
+                } else {
+                    "true".to_string()
+                }
+            }
+            _ => number.to_string(),
+        },
+    }
+}
+
+fn matches_endpoint_filter(
+    flattened_signals: &BTreeMap<String, SignalValueDto>,
+    signal_formats: &BTreeMap<String, String>,
+    preferred_path: &str,
+    fallback_path: &str,
+    accepted_values: &[String],
+) -> bool {
+    if accepted_values.is_empty() {
+        return true;
+    }
+
+    let path = if flattened_signals.contains_key(preferred_path) {
+        preferred_path
+    } else {
+        fallback_path
+    };
+
+    flattened_signals
+        .get(path)
+        .map(|value| format_signal_value_for_filter(path, value, signal_formats))
+        .is_some_and(|value| accepted_values.iter().any(|candidate| candidate == &value))
+}
+
 fn message_matches_filters(
     message: &ParsedMessageDto,
+    signal_formats: &BTreeMap<String, String>,
     query: &NormalizedCaptureMessagesQuery,
+    expression: Option<&binary_parser::Expression>,
 ) -> bool {
     if let Some(protocol) = &query.protocol
         && &message.protocol != protocol
@@ -1842,8 +2006,41 @@ fn message_matches_filters(
         return false;
     }
 
+    let flattened_signals = flatten_signal_tree(&message.signal_tree);
+
+    if !matches_endpoint_filter(
+        &flattened_signals,
+        signal_formats,
+        "ipv4.src",
+        "eth.source",
+        &query.source,
+    ) {
+        return false;
+    }
+
+    if !matches_endpoint_filter(
+        &flattened_signals,
+        signal_formats,
+        "ipv4.dst",
+        "eth.destination",
+        &query.destination,
+    ) {
+        return false;
+    }
+
+    if expression.is_some_and(|expression| {
+        !evaluate_message_expression(
+            expression,
+            &ExpressionFilterMessageDto {
+                id: message.id.clone(),
+                flattened_signals: flattened_signals.clone(),
+            },
+        )
+    }) {
+        return false;
+    }
+
     if let Some(text_query) = &query.query {
-        let flattened_signals = flatten_signal_tree(&message.signal_tree);
         let lower = text_query.to_ascii_lowercase();
         if message.id.to_ascii_lowercase().contains(&lower)
             || message.protocol.to_ascii_lowercase().contains(&lower)
@@ -1861,19 +2058,11 @@ fn message_matches_filters(
     true
 }
 
-fn signal_value_matches(value: &SignalValueDto, query: &str) -> bool {
-    match value {
-        SignalValueDto::Number(number) => number.to_string().contains(query),
-        SignalValueDto::Text(text) => text.to_ascii_lowercase().contains(query),
-        SignalValueDto::Bool(flag) => flag.to_string().contains(query),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use binary_parser::{Buffer, Tag};
-    use std::{env, fs, path::PathBuf};
+    use std::{collections::BTreeMap, env, fs, path::PathBuf};
 
     fn repo_root() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -1963,6 +2152,146 @@ mod tests {
             decoded.messages[0].protocol, "DHCP",
             "missing DHCP classification with udp.srcport={udp_srcport:?} udp.dstport={udp_dstport:?}"
         );
+    }
+
+    fn sample_message() -> ParsedMessageDto {
+        ParsedMessageDto {
+            id: "msg-1".to_string(),
+            index: 0,
+            timestamp: "2026-03-23T09:14:52.123456789+00:00".to_string(),
+            protocol: "UDP".to_string(),
+            size_bytes: 98,
+            raw_hex: "01 02 03 04".to_string(),
+            signal_tree: vec![
+                SignalNodeDto {
+                    name: "eth".to_string(),
+                    path: "eth".to_string(),
+                    value: None,
+                    children: vec![
+                        SignalNodeDto {
+                            name: "source".to_string(),
+                            path: "eth.source".to_string(),
+                            value: Some(SignalValueDto::Number(2_199_023_255_056.0)),
+                            children: vec![],
+                        },
+                        SignalNodeDto {
+                            name: "destination".to_string(),
+                            path: "eth.destination".to_string(),
+                            value: Some(SignalValueDto::Number(281_474_976_710_655.0)),
+                            children: vec![],
+                        },
+                    ],
+                },
+                SignalNodeDto {
+                    name: "ipv4".to_string(),
+                    path: "ipv4".to_string(),
+                    value: None,
+                    children: vec![
+                        SignalNodeDto {
+                            name: "src".to_string(),
+                            path: "ipv4.src".to_string(),
+                            value: Some(SignalValueDto::Number(3_232_235_777.0)),
+                            children: vec![],
+                        },
+                        SignalNodeDto {
+                            name: "dst".to_string(),
+                            path: "ipv4.dst".to_string(),
+                            value: Some(SignalValueDto::Number(168_429_066.0)),
+                            children: vec![],
+                        },
+                    ],
+                },
+                SignalNodeDto {
+                    name: "udp".to_string(),
+                    path: "udp".to_string(),
+                    value: None,
+                    children: vec![SignalNodeDto {
+                        name: "dstport".to_string(),
+                        path: "udp.dstport".to_string(),
+                        value: Some(SignalValueDto::Number(67.0)),
+                        children: vec![],
+                    }],
+                },
+            ],
+        }
+    }
+
+    fn sample_signal_formats() -> BTreeMap<String, String> {
+        BTreeMap::from([
+            ("eth.source".to_string(), "mac_address".to_string()),
+            ("eth.destination".to_string(), "mac_address".to_string()),
+            ("ipv4.src".to_string(), "ipv4_address".to_string()),
+            ("ipv4.dst".to_string(), "ipv4_address".to_string()),
+        ])
+    }
+
+    fn sample_query() -> NormalizedCaptureMessagesQuery {
+        NormalizedCaptureMessagesQuery {
+            offset: 0,
+            limit: 100,
+            query: None,
+            protocol: None,
+            source: Vec::new(),
+            destination: Vec::new(),
+            expression: None,
+        }
+    }
+
+    #[test]
+    fn message_filters_match_formatted_source_ip() {
+        let message = sample_message();
+        let signal_formats = sample_signal_formats();
+        let query = NormalizedCaptureMessagesQuery {
+            source: vec!["192.168.1.1".to_string()],
+            ..sample_query()
+        };
+
+        assert!(message_matches_filters(
+            &message,
+            &signal_formats,
+            &query,
+            None
+        ));
+    }
+
+    #[test]
+    fn message_filters_match_formatted_destination_mac_fallback() {
+        let mut message = sample_message();
+        message.signal_tree[1].children.clear();
+        let signal_formats = sample_signal_formats();
+        let query = NormalizedCaptureMessagesQuery {
+            destination: vec!["ff:ff:ff:ff:ff:ff".to_string()],
+            ..sample_query()
+        };
+
+        assert!(message_matches_filters(
+            &message,
+            &signal_formats,
+            &query,
+            None
+        ));
+    }
+
+    #[test]
+    fn message_filters_match_expression_server_side() {
+        let message = sample_message();
+        let signal_formats = sample_signal_formats();
+        let query = NormalizedCaptureMessagesQuery {
+            expression: Some("udp.dstport == 67 && ipv4.src == 3232235777".to_string()),
+            ..sample_query()
+        };
+        let expression = gen_expression(
+            &ExpressionValue::String(query.expression.clone().expect("expression")),
+            &HashMap::new(),
+            "",
+        );
+
+        assert!(message_matches_filters(
+            &message,
+            &signal_formats,
+            &query,
+            Some(&expression),
+        ));
     }
 }
 

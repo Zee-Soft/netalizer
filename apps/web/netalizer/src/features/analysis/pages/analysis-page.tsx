@@ -32,19 +32,17 @@ import type {
 function formatHexDump(hex: string): string {
   const bytes = hex.split(/\s+/).filter(Boolean);
   const lines: string[] = [];
-  for (let i = 0; i < bytes.length; i += 16) {
+  for (let i = 0; i < bytes.length; i += 8) {
     const offset = i.toString(16).padStart(4, "0");
-    const chunk = bytes.slice(i, i + 16);
-    const left = chunk.slice(0, 8).join(" ");
-    const right = chunk.slice(8).join(" ");
-    const hexPart = right ? `${left}  ${right}` : left;
+    const chunk = bytes.slice(i, i + 8);
+    const hexPart = chunk.join(" ");
     const ascii = chunk
       .map((b) => {
         const code = Number.parseInt(b, 16);
         return code >= 0x20 && code <= 0x7e ? String.fromCodePoint(code) : ".";
       })
       .join("");
-    lines.push(`${offset}   ${hexPart.padEnd(49)}  ${ascii}`);
+    lines.push(`${offset}   ${hexPart.padEnd(23)}  ${ascii}`);
   }
   return lines.join("\n");
 }
@@ -69,11 +67,6 @@ export default function AnalysisPage() {
   const [pagingError, setPagingError] = useState<string | null>(null);
   const [pagingPending, setPagingPending] = useState(false);
   const [jumpOffsetText, setJumpOffsetText] = useState("0");
-  const [expressionMatchingIds, setExpressionMatchingIds] =
-    useState<Set<string> | null>(null);
-  const [expressionMatchedCount, setExpressionMatchedCount] = useState<
-    number | null
-  >(null);
   const [expressionError, setExpressionError] = useState<string | null>(null);
   const [expressionPending, setExpressionPending] = useState(false);
   const [expressionDialogOpen, setExpressionDialogOpen] = useState(false);
@@ -81,6 +74,9 @@ export default function AnalysisPage() {
     () => getExpressionModelExpression(filters.expression),
     [filters.expression],
   );
+  const activeExpression = expressionText.trim();
+  const sourceFilters = useMemo(() => [...filters.sources].sort(), [filters.sources]);
+  const destinationFilters = useMemo(() => [...filters.destinations].sort(), [filters.destinations]);
 
   const capture = useMemo<ParsedCapture | null>(() => {
     if (!session || !page) return null;
@@ -96,11 +92,6 @@ export default function AnalysisPage() {
   }, [messages, page, session]);
 
   useEffect(() => {
-    setExpressionMatchingIds(null);
-    setExpressionMatchedCount(null);
-  }, [messages]);
-
-  useEffect(() => {
     if (!session || session.mockCapture) {
       return;
     }
@@ -108,12 +99,17 @@ export default function AnalysisPage() {
     let cancelled = false;
     setPagingPending(true);
     setPagingError(null);
+    setExpressionPending(Boolean(activeExpression));
+    setExpressionError(null);
 
     void fetchCaptureMessages(session.capture.id, {
       offset: 0,
       limit: 100,
       query: filters.quickFilter || undefined,
       protocol: filters.protocol ?? undefined,
+      source: sourceFilters.length > 0 ? sourceFilters : undefined,
+      destination: destinationFilters.length > 0 ? destinationFilters : undefined,
+      expression: activeExpression || undefined,
     })
       .then((nextPage) => {
         if (cancelled) return;
@@ -134,87 +130,6 @@ export default function AnalysisPage() {
       .finally(() => {
         if (!cancelled) {
           setPagingPending(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [filters.protocol, filters.quickFilter, session?.capture.id, session?.mockCapture]);
-
-  const candidateMessages = useMemo(() => {
-    if (!capture) return [];
-    return capture.messages.filter((m) => {
-      if (filters.sources.size > 0) {
-        const sourceKey =
-          m.flattenedSignals["ipv4.src"] == null ? "eth.source" : "ipv4.src";
-        const src = formatSignalValue(
-          m.flattenedSignals[sourceKey] ?? "",
-          getSignalFormat(
-            page?.signalFormats,
-            sourceKey,
-            m.flattenedSignals[sourceKey] ?? "",
-            m.flattenedSignals,
-          ),
-          sourceKey,
-          m.flattenedSignals,
-        );
-        if (!filters.sources.has(src)) return false;
-      }
-      if (filters.destinations.size > 0) {
-        const destinationKey =
-          m.flattenedSignals["ipv4.dst"] == null
-            ? "eth.destination"
-            : "ipv4.dst";
-        const dst = formatSignalValue(
-          m.flattenedSignals[destinationKey] ?? "",
-          getSignalFormat(
-            page?.signalFormats,
-            destinationKey,
-            m.flattenedSignals[destinationKey] ?? "",
-            m.flattenedSignals,
-          ),
-          destinationKey,
-          m.flattenedSignals,
-        );
-        if (!filters.destinations.has(dst)) return false;
-      }
-      return true;
-    });
-  }, [capture, filters.protocol, filters.sources, filters.destinations]);
-
-  useEffect(() => {
-    const expression = expressionText.trim();
-    if (!expression) {
-      return;
-    }
-
-    let cancelled = false;
-    queueMicrotask(() => {
-      if (!cancelled) {
-        setExpressionPending(true);
-        setExpressionError(null);
-      }
-    });
-
-    void evaluateCaptureExpression(expression, candidateMessages)
-      .then((result) => {
-        if (cancelled) return;
-        setExpressionMatchingIds(new Set(result.matchingIds));
-        setExpressionMatchedCount(result.matchedCount);
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return;
-        setExpressionMatchingIds(new Set());
-        setExpressionMatchedCount(0);
-        setExpressionError(
-          error instanceof Error
-            ? error.message
-            : "Failed to evaluate expression",
-        );
-      })
-      .finally(() => {
-        if (!cancelled) {
           setExpressionPending(false);
         }
       });
@@ -222,24 +137,16 @@ export default function AnalysisPage() {
     return () => {
       cancelled = true;
     };
-  }, [candidateMessages, expressionText]);
-
-  const filteredMessages = useMemo(() => {
-    if (!expressionText.trim()) return candidateMessages;
-    if (expressionMatchingIds == null) return candidateMessages;
-    return candidateMessages.filter((message) =>
-      expressionMatchingIds.has(message.id),
-    );
-  }, [candidateMessages, expressionMatchingIds, expressionText]);
+  }, [activeExpression, destinationFilters, filters.protocol, filters.quickFilter, session?.capture.id, session?.mockCapture, sourceFilters]);
 
   const selectedMessage: ParsedMessage | null = useMemo(() => {
-    if (!filteredMessages.length) return null;
-    if (!selectedMessageId) return filteredMessages[0];
+    if (!messages.length) return null;
+    if (!selectedMessageId) return messages[0];
     return (
-      filteredMessages.find((m) => m.id === selectedMessageId) ??
-      filteredMessages[0]
+      messages.find((m) => m.id === selectedMessageId) ??
+      messages[0]
     );
-  }, [filteredMessages, selectedMessageId]);
+  }, [messages, selectedMessageId]);
 
   const selectedMessageSignalTree = selectedMessage?.signalTree ?? [];
 
@@ -274,6 +181,9 @@ export default function AnalysisPage() {
       limit: page.limit,
       query: filters.quickFilter || undefined,
       protocol: filters.protocol ?? undefined,
+      source: sourceFilters.length > 0 ? sourceFilters : undefined,
+      destination: destinationFilters.length > 0 ? destinationFilters : undefined,
+      expression: activeExpression || undefined,
     })
       .then((nextPage) => {
         setPage(nextPage);
@@ -302,6 +212,9 @@ export default function AnalysisPage() {
       limit: page?.limit ?? 100,
       query: filters.quickFilter || undefined,
       protocol: filters.protocol ?? undefined,
+      source: sourceFilters.length > 0 ? sourceFilters : undefined,
+      destination: destinationFilters.length > 0 ? destinationFilters : undefined,
+      expression: activeExpression || undefined,
     })
       .then((nextPage) => {
         setPage(nextPage);
@@ -420,9 +333,9 @@ export default function AnalysisPage() {
                         Evaluating…
                       </span>
                     )}
-                    {!expressionPending && expressionMatchedCount != null && (
+                    {!expressionPending && activeExpression && page && (
                       <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
-                        {expressionMatchedCount} matched
+                        {page.totalMatchingMessages} matched
                       </span>
                     )}
                     {expressionError && (
@@ -478,7 +391,7 @@ export default function AnalysisPage() {
 
                     <div className="min-h-0 flex-1 overflow-hidden">
                       <MessageGrid
-                        messages={filteredMessages}
+                        messages={messages}
                         signalFormats={page?.signalFormats ?? {}}
                         selectedMessageId={selectedMessage?.id ?? null}
                         onSelectMessage={(m) => setSelectedMessageId(m.id)}
@@ -609,7 +522,7 @@ export default function AnalysisPage() {
             >
               <SignalView
                 captureId={session?.mockCapture ? null : session?.capture.id ?? null}
-                messages={filteredMessages}
+                messages={messages}
                 selectedMessageId={selectedMessage?.id ?? null}
                 signalFormats={page?.signalFormats ?? {}}
               />

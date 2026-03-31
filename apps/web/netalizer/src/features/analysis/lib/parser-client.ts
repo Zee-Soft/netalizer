@@ -163,7 +163,15 @@ function normalizeSession(session: CaptureSession): CaptureSession {
 
 async function fetchMessagesViaApi(
 	captureId: string,
-	params: { offset?: number; limit?: number; query?: string; protocol?: string },
+	params: {
+		offset?: number
+		limit?: number
+		query?: string
+		protocol?: string
+		source?: string[]
+		destination?: string[]
+		expression?: string
+	},
 	apiBaseUrl: string,
 ): Promise<ParsedCaptureMessagesPage> {
 	const search = new URLSearchParams()
@@ -171,6 +179,9 @@ async function fetchMessagesViaApi(
 	if (params.limit != null) search.set('limit', String(params.limit))
 	if (params.query) search.set('query', params.query)
 	if (params.protocol) search.set('protocol', params.protocol)
+	if (params.source && params.source.length > 0) search.set('source', params.source.join(','))
+	if (params.destination && params.destination.length > 0) search.set('destination', params.destination.join(','))
+	if (params.expression) search.set('expression', params.expression)
 
 	const response = await fetch(
 		`${apiBaseUrl.replace(/\/$/, '')}/captures/${captureId}/messages?${search.toString()}`,
@@ -266,31 +277,18 @@ async function evaluatePersistedSignalViaApi(
 	return response.json() as Promise<{ matchedCount: number; points: PersistedSignalPoint[] }>
 }
 
-function buildMockPage(capture: ParsedCapture, params?: { offset?: number; limit?: number; query?: string; protocol?: string }) {
+function buildMockPage(capture: ParsedCapture, params?: {
+	offset?: number
+	limit?: number
+	query?: string
+	protocol?: string
+	source?: string[]
+	destination?: string[]
+	expression?: string
+}) {
 	const offset = params?.offset ?? 0
 	const limit = params?.limit ?? 100
-	const query = params?.query?.trim().toLowerCase() ?? ''
-	const protocol = params?.protocol?.trim().toUpperCase() ?? ''
-	const matching = capture.messages.filter((message) => {
-		if (protocol && message.protocol !== protocol) {
-			return false
-		}
-		if (!query) {
-			return true
-		}
-		if (
-			message.id.toLowerCase().includes(query)
-			|| message.protocol.toLowerCase().includes(query)
-			|| getMessageSummary(message).toLowerCase().includes(query)
-			|| message.rawHex.toLowerCase().includes(query)
-		) {
-			return true
-		}
-		return Object.entries(message.flattenedSignals).some(([key, value]) => {
-			if (key.toLowerCase().includes(query)) return true
-			return String(value ?? '').toLowerCase().includes(query)
-		})
-	})
+	const matching = capture.messages
 	const messages = matching.slice(offset, offset + limit)
 
 	return {
@@ -305,8 +303,11 @@ function buildMockPage(capture: ParsedCapture, params?: { offset?: number; limit
 		limit,
 		nextOffset: offset + messages.length < matching.length ? offset + messages.length : undefined,
 		filters: {
-			query: params?.query,
-			protocol: params?.protocol,
+			query: undefined,
+			protocol: undefined,
+			source: [],
+			destination: [],
+			expression: undefined,
 		},
 		protocols: capture.protocols,
 		signalFormats: capture.signalFormats,
@@ -376,7 +377,15 @@ export async function uploadProtocolDatabase(file: File): Promise<ProtocolDataba
 
 export async function fetchCaptureMessages(
 	captureId: string,
-	params: { offset?: number; limit?: number; query?: string; protocol?: string },
+	params: {
+		offset?: number
+		limit?: number
+		query?: string
+		protocol?: string
+		source?: string[]
+		destination?: string[]
+		expression?: string
+	},
 ): Promise<ParsedCaptureMessagesPage> {
 	const apiBaseUrl = getApiBaseUrl()
 	const session = loadCaptureSession()

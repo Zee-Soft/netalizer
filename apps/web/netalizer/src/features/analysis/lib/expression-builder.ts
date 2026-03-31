@@ -229,6 +229,10 @@ function buildMaskedClauseExpression(
 		return clause.operator === "==" ? "1" : "0";
 	}
 
+	if (specifiedSegments === segments.length) {
+		return `${clause.signalPath.trim()} ${clause.operator} ${formatMaskedLiteral(expected)}`;
+	}
+
 	return `((${clause.signalPath.trim()} & ${formatMaskedLiteral(mask)}) ${clause.operator} ${formatMaskedLiteral(expected)})`;
 }
 

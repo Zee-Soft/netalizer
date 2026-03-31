@@ -1,5 +1,5 @@
-import { Filter, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ChevronRight, Filter, X } from "lucide-react";
+import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { AnalysisShell } from "@/features/analysis/components/analysis-shell";
 import { DataSelectModal } from "@/features/analysis/components/data-select-modal";
@@ -8,6 +8,8 @@ import { MessageGrid } from "@/features/analysis/components/message-grid";
 import { SignalView } from "@/features/analysis/components/overview-charts";
 import { SignalTree } from "@/features/analysis/components/signal-tree";
 import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { Separator } from "@/components/ui/separator";
 import { EMPTY_FILTERS, type Filters } from "@/features/analysis/lib/analysis-filters";
 import {
   clearCaptureSession,
@@ -17,6 +19,8 @@ import {
   saveCaptureSession,
 } from "@/features/analysis/lib/parser-client";
 import {
+  createExpressionBuilderClause,
+  createExpressionBuilderGroup,
   createExpressionModel,
   getExpressionModelExpression,
   type ExpressionModel,
@@ -30,24 +34,318 @@ import type {
   ParsedMessage,
 } from "@/features/analysis/types/analysis";
 
+const MESSAGE_PANEL_STORAGE_KEY = "netalizer.message-panel-width";
+const MESSAGE_PANEL_MIN_WIDTH = 300;
+const MESSAGE_PANEL_MAX_WIDTH = 520;
+const MESSAGE_PANEL_DEFAULT_WIDTH = 360;
+const MESSAGE_PANEL_COLLAPSE_THRESHOLD = 180;
+
+function canUseLocalStorage() {
+  return typeof window !== "undefined" && typeof window.localStorage !== "undefined";
+}
+
+function normalizeMessagePanelWidth(width: number) {
+  if (width <= MESSAGE_PANEL_COLLAPSE_THRESHOLD) {
+    return 0;
+  }
+
+  return Math.min(MESSAGE_PANEL_MAX_WIDTH, Math.max(MESSAGE_PANEL_MIN_WIDTH, width));
+}
+
+function readMessagePanelWidth() {
+  if (!canUseLocalStorage()) {
+    return MESSAGE_PANEL_DEFAULT_WIDTH;
+  }
+
+  const raw = window.localStorage.getItem(MESSAGE_PANEL_STORAGE_KEY);
+  const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
+
+  return Number.isFinite(parsed)
+    ? normalizeMessagePanelWidth(parsed)
+    : MESSAGE_PANEL_DEFAULT_WIDTH;
+}
+
 function formatHexDump(hex: string): string {
   const bytes = hex.split(/\s+/).filter(Boolean);
   const lines: string[] = [];
-  for (let i = 0; i < bytes.length; i += 16) {
+  for (let i = 0; i < bytes.length; i += 8) {
     const offset = i.toString(16).padStart(4, "0");
-    const chunk = bytes.slice(i, i + 16);
-    const left = chunk.slice(0, 8).join(" ");
-    const right = chunk.slice(8).join(" ");
-    const hexPart = right ? `${left}  ${right}` : left;
+    const chunk = bytes.slice(i, i + 8);
+    const hexPart = chunk.join(" ");
     const ascii = chunk
       .map((b) => {
         const code = Number.parseInt(b, 16);
         return code >= 0x20 && code <= 0x7e ? String.fromCodePoint(code) : ".";
       })
       .join("");
-    lines.push(`${offset}   ${hexPart.padEnd(49)}  ${ascii}`);
+    lines.push(`${offset}   ${hexPart.padEnd(23)}  ${ascii}`);
   }
   return lines.join("\n");
+}
+
+function buildSignalFilterValue(
+  value: ParsedMessage["flattenedSignals"][string],
+  format: string | undefined,
+  path: string,
+  signals: ParsedMessage["flattenedSignals"],
+): string {
+  if (value == null) {
+    return "";
+  }
+
+  if (typeof value === "boolean") {
+    return value ? "true" : "false";
+  }
+
+  if (typeof value === "string") {
+    return formatSignalValue(value, format, path, signals);
+  }
+
+  if (typeof value === "number") {
+    switch (format) {
+      case "boolean":
+      case "tf":
+        return value === 0 ? "false" : "true";
+      case "ipv4_address":
+      case "mac_address":
+        return formatSignalValue(value, format, path, signals);
+      case "hex":
+        return `0x${Math.trunc(value).toString(16)}`;
+      case "hex_decimal":
+        return `${Math.trunc(value)}`;
+      case "unix_timestamp":
+      case "unix_timestamp_ms":
+      case "unix_timestamp_us":
+      case "unix_timestamp_ns":
+      case "ntp_timestamp":
+      case "unix_timespec": {
+        const formatted = formatSignalValue(value, format, path, signals);
+        return formatted.endsWith("Z") ? formatted.slice(0, -1) : formatted;
+      }
+      default:
+        return `${value}`;
+    }
+  }
+
+  return String(value);
+}
+
+function createSignalFilterExpression(
+  signalPath: string,
+  signalValue: ParsedMessage["flattenedSignals"][string],
+  signalFormat: string | undefined,
+  signals: ParsedMessage["flattenedSignals"],
+): ExpressionModel {
+  const model = createExpressionModel();
+  const clause = {
+    ...createExpressionBuilderClause(),
+    signalPath,
+    signalFormat,
+    operator: "==" as const,
+    value: buildSignalFilterValue(signalValue, signalFormat, signalPath, signals),
+  };
+  const group = {
+    ...createExpressionBuilderGroup(),
+    clauses: [clause],
+  };
+
+  return {
+    ...model,
+    builder: {
+      groups: [group],
+      activeTarget: {
+        groupId: group.id,
+        clauseId: clause.id,
+      },
+    },
+  };
+}
+
+type MessageInspectorPanelProps = {
+  selectedMessage: ParsedMessage | null;
+  signalFormats: Record<string, string>;
+  selectedMessageSignalTree: ParsedMessage["signalTree"];
+  selectedSignalColumnSet: Set<string>;
+  onApplySignalFilter: (signalPath: string, signalValue: ParsedMessage["flattenedSignals"][string]) => void;
+  toggleSignalColumn: (signalPath: string) => void;
+  onClose?: () => void;
+};
+
+type MessageInspectorSectionProps = {
+  title: string;
+  meta?: string;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+};
+
+function MessageInspectorSection({
+  title,
+  meta,
+  defaultOpen = true,
+  children,
+}: Readonly<MessageInspectorSectionProps>) {
+  const [open, setOpen] = useState(defaultOpen);
+
+  return (
+    <section className="border-b border-border last:border-b-0">
+      <button
+        type="button"
+        onClick={() => setOpen((current) => !current)}
+        className="flex h-10 w-full items-center justify-between gap-3 px-4 text-left transition-colors hover:bg-accent/30"
+        aria-expanded={open}
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <ChevronRight
+            className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`}
+          />
+          <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+            {title}
+          </span>
+        </div>
+        {meta ? <span className="truncate text-[10px] text-muted-foreground">{meta}</span> : null}
+      </button>
+      {open ? children : null}
+    </section>
+  );
+}
+
+function MessageInspectorPanel({
+  selectedMessage,
+  signalFormats,
+  selectedMessageSignalTree,
+  selectedSignalColumnSet,
+  onApplySignalFilter,
+  toggleSignalColumn,
+  onClose,
+}: Readonly<MessageInspectorPanelProps>) {
+  const selectedSignals = Object.entries(selectedMessage?.flattenedSignals ?? {});
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-card/20">
+      <div className="flex h-14 shrink-0 items-center justify-between border-b border-border px-4">
+        <div className="min-w-0">
+          <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+            Message detail
+          </div>
+          <div className="truncate text-[12px] font-medium text-foreground">
+            {selectedMessage ? getMessageSummary(selectedMessage) : "Select a message"}
+          </div>
+        </div>
+        {onClose ? (
+          <Button variant="ghost" size="sm" className="h-8 rounded-none px-3 text-[11px]" onClick={onClose}>
+            Close
+          </Button>
+        ) : null}
+      </div>
+
+      {selectedMessage ? (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <MessageInspectorSection
+            title="Signal tree"
+            meta={`${selectedSignals.length} fields`}
+          >
+            <div className="border-t border-border">
+              <SignalTree
+                nodes={selectedMessageSignalTree}
+                signalFormats={signalFormats}
+                activeColumnPaths={selectedSignalColumnSet}
+                onToggleColumn={toggleSignalColumn}
+              />
+            </div>
+          </MessageInspectorSection>
+
+          <MessageInspectorSection title="Metadata" meta="Frame">
+            <div className="space-y-4 border-t border-border px-4 py-4 text-[11px]">
+              <div className="grid grid-cols-[72px_1fr] gap-x-3 gap-y-1">
+                <span className="text-muted-foreground">Protocol</span>
+                <span>{selectedMessage.protocol}</span>
+                <span className="text-muted-foreground">Time</span>
+                <span className="font-mono text-[10px]">{selectedMessage.timestamp}</span>
+                <span className="text-muted-foreground">Summary</span>
+                <span>{getMessageSummary(selectedMessage)}</span>
+                <span className="text-muted-foreground">Size</span>
+                <span className="tabular-nums">{selectedMessage.sizeBytes} B</span>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                  Raw
+                </div>
+                <pre className="overflow-x-auto border border-border bg-background/50 px-3 py-2 font-mono text-[10px] leading-[1.6] text-muted-foreground">
+                  {formatHexDump(selectedMessage.rawHex)}
+                </pre>
+              </div>
+            </div>
+          </MessageInspectorSection>
+
+          <MessageInspectorSection
+            title="Signal list"
+            meta={selectedSignals.length ? `${selectedSignals.length} decoded` : "Empty"}
+          >
+            <div className="border-t border-border bg-background/40">
+              {selectedSignals.length > 0 ? (
+                selectedSignals.map(([key, value]) => (
+                  <div key={key} className="group border-b border-border/80 px-4 py-2 text-[10px] last:border-b-0">
+                    <div className="flex items-center gap-3">
+                      <div className="min-w-0 flex-1 truncate text-muted-foreground">{key}</div>
+                      <div className="ml-auto flex shrink-0 items-center gap-2">
+                        <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                          <button
+                            type="button"
+                            onClick={() => onApplySignalFilter(key, value)}
+                            className="inline-flex h-5 w-5 items-center justify-center border border-border text-muted-foreground transition-colors hover:border-primary/30 hover:text-primary"
+                            aria-label={`Filter by ${key}`}
+                          >
+                            <Filter className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleSignalColumn(key)}
+                            className={`inline-flex h-5 w-5 items-center justify-center border transition-colors ${
+                              selectedSignalColumnSet.has(key)
+                                ? "border-primary/30 bg-primary/12 text-primary"
+                                : "border-border text-muted-foreground hover:border-primary/30 hover:text-primary"
+                            }`}
+                            aria-label={
+                              selectedSignalColumnSet.has(key)
+                                ? `Remove ${key} column`
+                                : `Add ${key} column`
+                            }
+                          >
+                            {selectedSignalColumnSet.has(key) ? (
+                              <X className="h-3 w-3" />
+                            ) : (
+                              <span className="text-[10px] leading-none">+</span>
+                            )}
+                          </button>
+                        </div>
+                        <div className="min-w-0 text-right font-mono text-[11px] text-foreground">
+                          {formatSignalValue(
+                            value,
+                            getSignalFormat(signalFormats, key, value, selectedMessage.flattenedSignals),
+                            key,
+                            selectedMessage.flattenedSignals,
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <div className="px-4 py-4 text-[11px] text-muted-foreground">
+                  No decoded signals for this message.
+                </div>
+              )}
+            </div>
+          </MessageInspectorSection>
+        </div>
+      ) : (
+        <div className="flex flex-1 items-center justify-center px-6 text-center text-[11px] text-muted-foreground">
+          Select a message to inspect its signal tree, raw bytes, and decoded fields.
+        </div>
+      )}
+    </div>
+  );
 }
 
 type AnalysisWorkspaceProps = {
@@ -74,16 +372,21 @@ export function AnalysisWorkspace({
   const [pagingError, setPagingError] = useState<string | null>(null);
   const [pagingPending, setPagingPending] = useState(false);
   const [jumpOffsetText, setJumpOffsetText] = useState("0");
-  const [expressionMatchingIds, setExpressionMatchingIds] = useState<Set<string> | null>(null);
-  const [expressionMatchedCount, setExpressionMatchedCount] = useState<number | null>(null);
   const [expressionError, setExpressionError] = useState<string | null>(null);
   const [expressionPending, setExpressionPending] = useState(false);
   const [expressionDialogOpen, setExpressionDialogOpen] = useState(false);
+  const [isMessageSheetOpen, setIsMessageSheetOpen] = useState(false);
+  const [messagePanelWidth, setMessagePanelWidth] = useState<number>(() => readMessagePanelWidth());
+  const [isResizingMessagePanel, setIsResizingMessagePanel] = useState(false);
+  const messagePanelResizeState = useRef<{ startX: number; startWidth: number } | null>(null);
 
   const expressionText = useMemo(
     () => getExpressionModelExpression(filters.expression),
     [filters.expression],
   );
+  const activeExpression = expressionText.trim();
+  const sourceFilters = useMemo(() => [...filters.sources].sort(), [filters.sources]);
+  const destinationFilters = useMemo(() => [...filters.destinations].sort(), [filters.destinations]);
 
   const capture = useMemo<ParsedCapture | null>(() => {
     if (!session || !page) return null;
@@ -109,11 +412,6 @@ export function AnalysisWorkspace({
   };
 
   useEffect(() => {
-    setExpressionMatchingIds(null);
-    setExpressionMatchedCount(null);
-  }, [messages]);
-
-  useEffect(() => {
     if (!session || session.mockCapture) {
       return;
     }
@@ -121,12 +419,17 @@ export function AnalysisWorkspace({
     let cancelled = false;
     setPagingPending(true);
     setPagingError(null);
+    setExpressionPending(Boolean(activeExpression));
+    setExpressionError(null);
 
     void fetchCaptureMessages(session.capture.id, {
       offset: 0,
       limit: 100,
       query: filters.quickFilter || undefined,
       protocol: filters.protocol ?? undefined,
+      source: sourceFilters.length > 0 ? sourceFilters : undefined,
+      destination: destinationFilters.length > 0 ? destinationFilters : undefined,
+      expression: activeExpression || undefined,
     })
       .then((nextPage) => {
         if (cancelled) return;
@@ -147,81 +450,6 @@ export function AnalysisWorkspace({
       .finally(() => {
         if (!cancelled) {
           setPagingPending(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [filters.protocol, filters.quickFilter, session?.capture.id, session?.mockCapture]);
-
-  const candidateMessages = useMemo(() => {
-    if (!capture) return [];
-    return capture.messages.filter((m) => {
-      if (filters.sources.size > 0) {
-        const sourceKey = m.flattenedSignals["ipv4.src"] == null ? "eth.source" : "ipv4.src";
-        const src = formatSignalValue(
-          m.flattenedSignals[sourceKey] ?? "",
-          getSignalFormat(
-            page?.signalFormats,
-            sourceKey,
-            m.flattenedSignals[sourceKey] ?? "",
-            m.flattenedSignals,
-          ),
-          sourceKey,
-          m.flattenedSignals,
-        );
-        if (!filters.sources.has(src)) return false;
-      }
-      if (filters.destinations.size > 0) {
-        const destinationKey = m.flattenedSignals["ipv4.dst"] == null ? "eth.destination" : "ipv4.dst";
-        const dst = formatSignalValue(
-          m.flattenedSignals[destinationKey] ?? "",
-          getSignalFormat(
-            page?.signalFormats,
-            destinationKey,
-            m.flattenedSignals[destinationKey] ?? "",
-            m.flattenedSignals,
-          ),
-          destinationKey,
-          m.flattenedSignals,
-        );
-        if (!filters.destinations.has(dst)) return false;
-      }
-      return true;
-    });
-  }, [capture, filters.destinations, filters.sources, page?.signalFormats]);
-
-  useEffect(() => {
-    const expression = expressionText.trim();
-    if (!expression) {
-      return;
-    }
-
-    let cancelled = false;
-    queueMicrotask(() => {
-      if (!cancelled) {
-        setExpressionPending(true);
-        setExpressionError(null);
-      }
-    });
-
-    void evaluateCaptureExpression(expression, candidateMessages)
-      .then((result) => {
-        if (cancelled) return;
-        setExpressionMatchingIds(new Set(result.matchingIds));
-        setExpressionMatchedCount(result.matchedCount);
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return;
-        setExpressionMatchingIds(new Set());
-        setExpressionMatchedCount(0);
-        setExpressionError(
-          error instanceof Error ? error.message : "Failed to evaluate expression",
-        );
-      })
-      .finally(() => {
-        if (!cancelled) {
           setExpressionPending(false);
         }
       });
@@ -229,22 +457,74 @@ export function AnalysisWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [candidateMessages, expressionText]);
-
-  const filteredMessages = useMemo(() => {
-    if (!expressionText.trim()) return candidateMessages;
-    if (expressionMatchingIds == null) return candidateMessages;
-    return candidateMessages.filter((message) => expressionMatchingIds.has(message.id));
-  }, [candidateMessages, expressionMatchingIds, expressionText]);
+  }, [activeExpression, destinationFilters, filters.protocol, filters.quickFilter, session?.capture.id, session?.mockCapture, sourceFilters]);
 
   const selectedMessage: ParsedMessage | null = useMemo(() => {
-    if (!filteredMessages.length) return null;
-    if (!selectedMessageId) return filteredMessages[0];
-    return filteredMessages.find((m) => m.id === selectedMessageId) ?? filteredMessages[0];
-  }, [filteredMessages, selectedMessageId]);
+    if (!messages.length) return null;
+    if (!selectedMessageId) return messages[0];
+    return messages.find((m) => m.id === selectedMessageId) ?? messages[0];
+  }, [messages, selectedMessageId]);
 
   const selectedMessageSignalTree = selectedMessage?.signalTree ?? [];
   const selectedSignalColumnSet = useMemo(() => new Set(signalColumns), [signalColumns]);
+
+  useEffect(() => {
+    if (!selectedMessage && isMessageSheetOpen) {
+      setIsMessageSheetOpen(false);
+    }
+  }, [isMessageSheetOpen, selectedMessage]);
+
+  useEffect(() => {
+    if (!canUseLocalStorage()) {
+      return;
+    }
+
+    window.localStorage.setItem(MESSAGE_PANEL_STORAGE_KEY, String(messagePanelWidth));
+  }, [messagePanelWidth]);
+
+  useEffect(() => {
+    if (!isResizingMessagePanel) {
+      return;
+    }
+
+    function handlePointerMove(event: PointerEvent) {
+      const resizeState = messagePanelResizeState.current;
+      if (!resizeState) {
+        return;
+      }
+
+      const deltaX = resizeState.startX - event.clientX;
+      setMessagePanelWidth(normalizeMessagePanelWidth(resizeState.startWidth + deltaX));
+    }
+
+    function handlePointerUp() {
+      messagePanelResizeState.current = null;
+      setIsResizingMessagePanel(false);
+    }
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+    };
+  }, [isResizingMessagePanel]);
+
+  const desktopMessageGridColumns = `minmax(0,1fr) ${messagePanelWidth}px`;
+
+  const startMessagePanelResize = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0) {
+      return;
+    }
+
+    messagePanelResizeState.current = {
+      startX: event.clientX,
+      startWidth: messagePanelWidth,
+    };
+    setIsResizingMessagePanel(true);
+    event.preventDefault();
+  }, [messagePanelWidth]);
 
   function toggleSignalColumn(signalPath: string) {
     setSignalColumns((current) =>
@@ -256,6 +536,34 @@ export function AnalysisWorkspace({
 
   function removeSignalColumn(signalPath: string) {
     setSignalColumns((current) => current.filter((item) => item !== signalPath));
+  }
+  function applySignalFilter(
+    signalPath: string,
+    signalValue: ParsedMessage["flattenedSignals"][string],
+  ) {
+    if (!selectedMessage) {
+      return;
+    }
+
+    const signalFormat = getSignalFormat(
+      page?.signalFormats,
+      signalPath,
+      signalValue,
+      selectedMessage.flattenedSignals,
+    );
+
+    setExpressionPending(true);
+    setExpressionError(null);
+
+    setFilters((current) => ({
+      ...current,
+      expression: createSignalFilterExpression(
+        signalPath,
+        signalValue,
+        signalFormat,
+        selectedMessage.flattenedSignals,
+      ),
+    }));
   }
 
   function loadMoreMessages() {
@@ -270,6 +578,9 @@ export function AnalysisWorkspace({
       limit: page.limit,
       query: filters.quickFilter || undefined,
       protocol: filters.protocol ?? undefined,
+      source: sourceFilters.length > 0 ? sourceFilters : undefined,
+      destination: destinationFilters.length > 0 ? destinationFilters : undefined,
+      expression: activeExpression || undefined,
     })
       .then((nextPage) => {
         setPage(nextPage);
@@ -298,6 +609,9 @@ export function AnalysisWorkspace({
       limit: page?.limit ?? 100,
       query: filters.quickFilter || undefined,
       protocol: filters.protocol ?? undefined,
+      source: sourceFilters.length > 0 ? sourceFilters : undefined,
+      destination: destinationFilters.length > 0 ? destinationFilters : undefined,
+      expression: activeExpression || undefined,
     })
       .then((nextPage) => {
         setPage(nextPage);
@@ -334,75 +648,6 @@ export function AnalysisWorkspace({
         onOpenDataSelect={() => navigate(`${basePath}/data-select`)}
       >
         <section className="flex min-h-0 h-full flex-col overflow-hidden">
-          {view === "messages" ? (
-            <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border bg-card/40 px-2">
-              <button
-                type="button"
-                onClick={() => setExpressionDialogOpen(true)}
-                className="inline-flex h-6 items-center gap-1.5 rounded border border-border bg-background/60 px-2 text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
-              >
-                <Filter className="h-3 w-3" />
-                {expressionText.trim() ? "Edit Expression" : "Add Expression Filter"}
-              </button>
-              {expressionText.trim() && (
-                <>
-                  <div className="min-w-0 flex-1 truncate rounded border border-primary/20 bg-primary/5 px-2 py-0.5 font-mono text-[10px] text-primary">
-                    {expressionText}
-                  </div>
-                  {expressionPending && (
-                    <span className="shrink-0 text-[10px] text-primary">Evaluating…</span>
-                  )}
-                  {!expressionPending && expressionMatchedCount != null && (
-                    <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
-                      {expressionMatchedCount} matched
-                    </span>
-                  )}
-                  {expressionError && (
-                    <span className="shrink-0 text-[10px] text-destructive">Error</span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setFilters((f) => ({ ...f, expression: createExpressionModel() }))}
-                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-border text-muted-foreground transition-colors hover:border-destructive/30 hover:text-destructive"
-                    aria-label="Clear expression filter"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </>
-              )}
-
-              {session ? (
-                <>
-                  <label className="ml-auto flex items-center gap-1 text-[10px] text-muted-foreground">
-                    Jump
-                    <input
-                      value={jumpOffsetText}
-                      onChange={(event) => setJumpOffsetText(event.target.value)}
-                      className="h-6 w-20 rounded border border-border bg-background px-2 text-[11px] text-foreground outline-none focus:border-primary/40"
-                    />
-                  </label>
-                  <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" onClick={jumpToOffset}>
-                    Go
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
-                    onClick={() => {
-                      clearCaptureSession();
-                      setSession(null);
-                      setPage(null);
-                      setMessages([]);
-                      navigate(`${basePath}/data-select`);
-                    }}
-                  >
-                    Clear
-                  </Button>
-                </>
-              ) : null}
-            </div>
-          ) : null}
-
           {!capture ? (
             <div className="flex flex-1 items-center justify-center bg-card/10 px-6">
               <div className="max-w-md rounded-[24px] border border-dashed border-border bg-card/30 px-6 py-10 text-center">
@@ -416,11 +661,85 @@ export function AnalysisWorkspace({
               </div>
             </div>
           ) : view === "messages" ? (
-            <div className="grid min-h-0 h-full grid-cols-[minmax(0,1fr)_320px] overflow-hidden">
-              <div className="min-h-0 overflow-hidden border-r border-border">
-                <div className="flex min-h-0 h-full flex-col">
+            <>
+              <div
+                className="grid h-full min-h-0 grid-cols-1 overflow-hidden xl:[grid-template-columns:var(--message-layout-columns)]"
+                style={{
+                  ["--message-layout-columns" as string]: desktopMessageGridColumns,
+                }}
+              >
+                <div className="flex min-h-0 flex-col overflow-hidden bg-card/20">
+                  <div className="flex min-h-0 shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-3 xl:h-14 xl:flex-nowrap xl:py-0">
+                    <button
+                      type="button"
+                      onClick={() => setExpressionDialogOpen(true)}
+                      className="inline-flex h-8 items-center gap-1.5 border border-border bg-background/60 px-3 text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                    >
+                      <Filter className="h-3 w-3" />
+                      {expressionText.trim() ? "Edit Expression" : "Add Expression Filter"}
+                    </button>
+
+                    {expressionText.trim() ? (
+                      <>
+                        <div className="min-w-0 flex-1 truncate border border-primary/20 bg-primary/8 px-3 py-1.5 font-mono text-[10px] text-primary">
+                          {expressionText}
+                        </div>
+                        {expressionPending ? (
+                          <span className="shrink-0 text-[10px] text-primary">Evaluating…</span>
+                        ) : null}
+                        {!expressionPending && activeExpression && page ? (
+                          <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+                            {page.totalMatchingMessages} matched
+                          </span>
+                        ) : null}
+                        {expressionError ? (
+                          <span className="shrink-0 text-[10px] text-destructive">Error</span>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => setFilters((f) => ({ ...f, expression: createExpressionModel() }))}
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center border border-border text-muted-foreground transition-colors hover:border-destructive/30 hover:text-destructive"
+                          aria-label="Clear expression filter"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </>
+                    ) : (
+                      <div className="hidden min-w-0 flex-1 xl:block" />
+                    )}
+
+                    <div className="ml-auto flex items-center gap-2">
+                      {selectedMessage ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 rounded-none px-3 text-[11px] xl:hidden"
+                          onClick={() => setIsMessageSheetOpen(true)}
+                        >
+                          Details
+                        </Button>
+                      ) : null}
+
+                      {session ? (
+                        <>
+                          <label className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                            Jump
+                            <input
+                              value={jumpOffsetText}
+                              onChange={(event) => setJumpOffsetText(event.target.value)}
+                              className="h-8 w-24 border border-border bg-background/60 px-2 text-[11px] text-foreground outline-none focus:border-primary/40"
+                            />
+                          </label>
+                          <Button size="sm" variant="ghost" className="h-8 rounded-none px-3 text-[11px]" onClick={jumpToOffset}>
+                            Go
+                          </Button>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+
                   {signalColumns.length > 0 ? (
-                    <div className="flex min-h-0 shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-card/30 px-2 py-1">
+                    <div className="flex min-h-0 shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-background/30 px-3 py-2">
                       <span className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
                         Columns
                       </span>
@@ -429,10 +748,10 @@ export function AnalysisWorkspace({
                           key={signalPath}
                           type="button"
                           onClick={() => removeSignalColumn(signalPath)}
-                          className="inline-flex shrink-0 items-center gap-1 rounded border border-border bg-background/70 px-1.5 py-0.5 text-[10px] text-foreground transition-colors hover:border-primary/30 hover:text-primary"
+                          className="inline-flex shrink-0 items-center gap-1 border border-border bg-background/60 px-2 py-1 text-[10px] text-foreground transition-colors hover:border-primary/30 hover:text-primary"
                         >
                           <span className="max-w-40 truncate">{signalPath}</span>
-                          <X className="h-2.5 w-2.5" />
+                          <X className="h-3 w-3" />
                         </button>
                       ))}
                     </div>
@@ -440,10 +759,10 @@ export function AnalysisWorkspace({
 
                   <div className="min-h-0 flex-1 overflow-hidden">
                     <MessageGrid
-                      messages={filteredMessages}
+                      messages={messages}
                       signalFormats={page?.signalFormats ?? {}}
                       selectedMessageId={selectedMessage?.id ?? null}
-                      onSelectMessage={(m) => setSelectedMessageId(m.id)}
+                      onSelectMessage={(message) => setSelectedMessageId(message.id)}
                       quickFilter={filters.quickFilter}
                       signalColumns={signalColumns}
                       hasMore={Boolean(page?.nextOffset)}
@@ -451,7 +770,8 @@ export function AnalysisWorkspace({
                       onReachEnd={loadMoreMessages}
                     />
                   </div>
-                  <div className="flex h-7 shrink-0 items-center justify-between border-t border-border bg-card/20 px-2 text-[10px] text-muted-foreground">
+
+                  <div className="flex h-14 shrink-0 items-center justify-between border-t border-border bg-card/20 px-3 text-[10px] text-muted-foreground">
                     <span>
                       Loaded {messages.length} / {page?.totalMatchingMessages ?? messages.length}
                     </span>
@@ -460,114 +780,61 @@ export function AnalysisWorkspace({
                     </span>
                   </div>
                 </div>
+
+                <div
+                  className="relative hidden min-h-0 overflow-visible xl:block"
+                  aria-hidden={messagePanelWidth === 0}
+                >
+                  <button
+                    type="button"
+                    onPointerDown={startMessagePanelResize}
+                    aria-label="Resize message detail panel"
+                    className="absolute inset-y-0 left-0 z-10 hidden w-3 -translate-x-1/2 cursor-col-resize items-center justify-center xl:flex"
+                  >
+                    <span className="flex h-full w-full items-center justify-center">
+                      <Separator
+                        orientation="vertical"
+                        className={isResizingMessagePanel ? "bg-primary" : "bg-border/80"}
+                      />
+                      <span
+                        className={isResizingMessagePanel
+                          ? "absolute h-12 w-1.5 bg-primary/70"
+                          : "absolute h-10 w-1 bg-border/90 transition-colors hover:bg-foreground/30"
+                        }
+                      />
+                    </span>
+                  </button>
+
+                  <MessageInspectorPanel
+                    selectedMessage={selectedMessage}
+                    signalFormats={page?.signalFormats ?? {}}
+                    selectedMessageSignalTree={selectedMessageSignalTree}
+                    selectedSignalColumnSet={selectedSignalColumnSet}
+                    onApplySignalFilter={applySignalFilter}
+                    toggleSignalColumn={toggleSignalColumn}
+                  />
+                </div>
               </div>
 
-              <aside className="flex min-h-0 flex-col overflow-hidden bg-card/20">
-                <div className="flex min-h-0 basis-[55%] flex-col border-b border-border">
-                  <div className="flex h-7 shrink-0 items-center gap-1.5 border-b border-border px-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                    Signal tree
-                  </div>
-                  {selectedMessage ? (
-                    <SignalTree
-                      nodes={selectedMessageSignalTree}
-                      signalFormats={page?.signalFormats ?? {}}
-                      activeColumnPaths={selectedSignalColumnSet}
-                      onToggleColumn={toggleSignalColumn}
-                    />
-                  ) : (
-                    <div className="flex flex-1 items-center justify-center text-[11px] text-muted-foreground">
-                      Select a message
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex min-h-0 basis-[45%] flex-col">
-                  <div className="flex h-7 shrink-0 items-center border-b border-border px-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                    Detail
-                  </div>
-                  {selectedMessage ? (
-                    <div className="flex-1 space-y-2 overflow-y-auto px-2 py-2 text-[11px]">
-                      <div className="grid grid-cols-[72px_1fr] gap-x-2 gap-y-0.5">
-                        <span className="text-muted-foreground">Protocol</span>
-                        <span>{selectedMessage.protocol}</span>
-                        <span className="text-muted-foreground">Time</span>
-                        <span className="font-mono text-[10px]">{selectedMessage.timestamp}</span>
-                        <span className="text-muted-foreground">Summary</span>
-                        <span className="truncate">{getMessageSummary(selectedMessage)}</span>
-                        <span className="text-muted-foreground">Size</span>
-                        <span className="tabular-nums">{selectedMessage.sizeBytes} B</span>
-                      </div>
-
-                      <div>
-                        <div className="mb-0.5 text-[9px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                          Raw
-                        </div>
-                        <pre className="overflow-x-auto rounded border border-border bg-background/60 p-1.5 font-mono text-[10px] leading-[1.6] text-muted-foreground">
-                          {formatHexDump(selectedMessage.rawHex)}
-                        </pre>
-                      </div>
-
-                      <div>
-                        <div className="mb-0.5 text-[9px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                          Signals
-                        </div>
-                        <div className="grid grid-cols-[1fr_auto] gap-x-2 gap-y-px rounded border border-border bg-background/40 p-1.5">
-                          {Object.entries(selectedMessage.flattenedSignals).map(([key, value]) => (
-                            <div key={key} className="group contents text-[10px]">
-                              <span className="truncate text-muted-foreground">{key}</span>
-                              <div className="flex items-center justify-end gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => toggleSignalColumn(key)}
-                                  className={`inline-flex h-4 w-4 items-center justify-center rounded border transition-colors ${
-                                    selectedSignalColumnSet.has(key)
-                                      ? "border-primary/30 bg-primary/12 text-primary opacity-100"
-                                      : "border-border text-muted-foreground opacity-0 hover:border-primary/30 hover:text-primary group-hover:opacity-100 focus-visible:opacity-100"
-                                  }`}
-                                  aria-label={
-                                    selectedSignalColumnSet.has(key)
-                                      ? `Remove ${key} column`
-                                      : `Add ${key} column`
-                                  }
-                                >
-                                  {selectedSignalColumnSet.has(key) ? (
-                                    <X className="h-2.5 w-2.5" />
-                                  ) : (
-                                    <span className="text-[10px] leading-none">+</span>
-                                  )}
-                                </button>
-                                <span className="text-right font-mono">
-                                  {formatSignalValue(
-                                    value,
-                                    getSignalFormat(
-                                      page?.signalFormats,
-                                      key,
-                                      value,
-                                      selectedMessage?.flattenedSignals,
-                                    ),
-                                    key,
-                                    selectedMessage?.flattenedSignals,
-                                  )}
-                                </span>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex flex-1 items-center justify-center text-[11px] text-muted-foreground">
-                      No message selected
-                    </div>
-                  )}
-                </div>
-              </aside>
-            </div>
+              <Sheet open={isMessageSheetOpen} onOpenChange={setIsMessageSheetOpen}>
+                <SheetContent side="right" className="w-[min(calc(100vw-1rem),28rem)] p-0">
+                  <MessageInspectorPanel
+                    selectedMessage={selectedMessage}
+                    signalFormats={page?.signalFormats ?? {}}
+                    selectedMessageSignalTree={selectedMessageSignalTree}
+                    selectedSignalColumnSet={selectedSignalColumnSet}
+                    onApplySignalFilter={applySignalFilter}
+                    toggleSignalColumn={toggleSignalColumn}
+                    onClose={() => setIsMessageSheetOpen(false)}
+                  />
+                </SheetContent>
+              </Sheet>
+            </>
           ) : (
             <div className="min-h-0 flex-1 overflow-hidden p-2">
               <SignalView
                 captureId={session?.mockCapture ? null : session?.capture.id ?? null}
-                messages={filteredMessages}
+                messages={messages}
                 selectedMessageId={selectedMessage?.id ?? null}
                 signalFormats={page?.signalFormats ?? {}}
               />
