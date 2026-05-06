@@ -35,6 +35,8 @@ pub trait ProcessedState: Send + Sync {
   fn get_buffer(&self) -> Arc<Buffer>;
   fn get_value_range(&self, bit_start: u64, bit_end: u64, big_endian: bool) -> Option<Number>;
 
+  fn get_schema_instances(&self) -> Vec<Arc<RwLock<dyn SchemaInstance>>>;
+
   fn get_variable_instance(&self, tag: &Arc<Tag>) -> Option<Arc<dyn VariableInstance>>;
   fn get_variable_instance_within_range(
     &self,
@@ -54,6 +56,10 @@ use core::fmt::Debug;
 
 impl Debug for dyn State {
   fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    write!(f, "State{{{:#?}}} ", self.get_schema_instances(),)
+    write!(
+      f,
+      "State{{{:#?}}} ",
+      PreprocessedState::get_schema_instances(self),
+    )
   }
 }

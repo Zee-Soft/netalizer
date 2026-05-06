@@ -39,6 +39,7 @@ pub use traits::Endianess;
 pub use traits::PreprocessedState;
 pub use traits::ProcessedState;
 pub use traits::SchemaInitializer;
+pub use traits::SchemaInstance;
 pub use traits::SignalFormat;
 pub use traits::State;
 pub use traits::Variable;

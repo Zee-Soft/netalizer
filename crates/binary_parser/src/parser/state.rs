@@ -130,6 +130,10 @@ impl ProcessedState for ParseState {
     self.buffer.clone()
   }
 
+  fn get_schema_instances(&self) -> Vec<Arc<RwLock<dyn SchemaInstance>>> {
+    self.instances.clone()
+  }
+
   fn get_variable_instance(&self, tag: &std::sync::Arc<Tag>) -> Option<Arc<dyn VariableInstance>> {
     self
       .instances

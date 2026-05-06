@@ -1,209 +1,130 @@
 # Streaming Protocol Support
 
-This note describes how Netalizer could support protocols whose logical payload is spread across multiple lower-layer messages, or protocols that behave like a continuous byte stream.
+This note outlines the design I would use for stream-oriented protocol support in Netalizer based on the current parser model and the tradeoffs we discussed.
+
+Short version:
+
+- Rust should own stream lifecycle and buffering.
+- Lua should remain an optional protocol-local extension point.
+- `binary_parser` should become incremental and resumable.
+- Resume should reuse existing parser state rather than introducing a separate checkpoint model.
+
+## Problem
+
+Netalizer currently works best when one input message already contains one complete decodable payload. That assumption breaks for stream-oriented protocols.
+
 Examples:
 
 - TCP application protocols where one logical message spans multiple TCP segments
 - ISO 15765-2 / ISO-TP over CAN where one payload is split across multiple CAN frames
-- proprietary streams where framing is only known after inspecting accumulated bytes
-The core problem is not the protocol name. It is that decoding can no longer assume one input message equals one decodable unit.
+- proprietary byte streams where message boundaries are only known after inspecting buffered data
 
-## Problem Shape
+The core problem is not only byte parsing. It also includes:
 
-Netalizer is strongest when one input message contains one complete payload boundary. Streaming protocols break that assumption in two ways:
-
-1. one logical payload is fragmented across many lower-layer messages
-2. the end of a logical payload is only known after enough bytes have been accumulated
-
-That means the system needs a stateful layer between lower-layer ingestion and normal payload decoding.
+- accumulating fragmented data
+- deciding when a logical unit is complete
+- resuming parsing when more data arrives
+- trimming consumed bytes without losing parser progress
 
 ```mermaid
 flowchart LR
-  A[Raw lower-layer message] --> B{Single-message payload?}
+  A[Lower-layer message] --> B{Complete payload present?}
   B -->|yes| C[binary_parser]
-  B -->|no| D[Stream assembly layer]
-  D --> E{Enough bytes for one unit?}
-  E -->|no| D
-  E -->|yes| F[Candidate decode unit]
-  F --> C
+  B -->|no| D[Stream layer]
+  D --> E[Accumulate bytes or segments]
+  E --> F[Parse or resume]
+  F --> G{Final / NeedMore / Error}
+  G -->|Final| H[Emit decoded unit]
+  G -->|NeedMore| D
+  G -->|Error| I[Resync or drop]
 ```
 
-## Design Goals
+## Recommended Architecture
 
-- keep transport reassembly separate from payload decoding
-- preserve compatibility with ANDF, `protocol_to_hook`, and `binary_parser`
-- make per-stream state explicit and inspectable
-- support both bounded reassembly and rolling streams
-- avoid repeated full reparses when buffers grow
-- keep room for protocol-specific framing logic without turning the whole runtime into scripts
+The right split for this repo is:
 
-## High-Level Options
+- Rust owns stream keys, stream maps, buffer growth, retry policy, timeouts, eviction, and resync behavior.
+- Lua remains optional and only handles protocol-local shaping or framing logic.
+- Lua may inject predefined parser state values before a parse attempt.
+- `binary_parser` remains the byte decoder, but it gains incremental and resumable behavior.
 
-### Lua-Centered Reassembly
+This is a hybrid architecture, but it should remain Rust-led.
 
-Idea: Lua owns protocol-specific stream assembly, maintains buffer-building logic, and decides when enough bytes exist to try decoding.
+Lua is a useful extension point. It should not become the global reassembly engine.
 
-Pros:
+## Why Lua Should Not Own Stream Lifecycle
 
-- fast to prototype
-- flexible for proprietary framing rules
-- keeps protocol-local heuristics close to protocol logic
-Cons:
+Lua is flexible enough to assemble buffers, but making it the main stream runtime would create the wrong tradeoffs for this codebase:
 
-- transport state becomes harder to inspect and test
-- memory and retry behavior become harder to control
-- easy to blur transport assembly with payload decoding
-- repeated parse attempts can become expensive
+- stream state becomes harder to inspect
+- memory growth becomes harder to control
+- retry behavior becomes less predictable
+- debugging partial parses becomes harder
+- transport behavior becomes hidden inside scripts
 
-Best use:
+## Where Lua Fits Well
 
-- experiments
-- unusual proprietary framing where hard-coding a Rust implementation would be premature
+Lua remains useful for protocol-local behavior that would be awkward to hard-code in Rust or force into declarative YAML.
 
-### Rust Stream Assembler
+Good Lua responsibilities:
 
-Idea: Rust owns stream identity, buffering, ordering, timeouts, and emission of decodable units before handing bytes to the normal parser path.
+- normalize or reshape a candidate payload buffer
+- derive framing hints from buffered data
+- inject predefined parser state values
+- decide protocol-local framing boundaries when needed
 
-Pros:
+Bad Lua responsibilities:
 
-- clean separation of responsibilities
-- predictable memory and lifecycle management
-- easier testing and observability
-- good fit for TCP, ISO-TP, and other standard stream-like transports
+- owning global stream maps
+- owning timeout, eviction, or memory policy
+- being the only place where transport progress exists
 
-Cons:
+Examples of injected parser state:
 
-- more infrastructure work up front
-- some protocols still need custom framing rules above generic reassembly
+- stream direction
+- expected payload length, if already known
+- parser mode flags
+- transport metadata such as ports, addressing mode, session id, or channel id
 
-Best use:
-
-- standard transport reassembly
-- productized implementations
-
-### Hybrid Model
-
-Idea: Rust owns stream lifecycle and buffer management. Lua is allowed to shape candidate buffers and inject predefined parser state values before each parse attempt.
-
-Pros:
-
-- strongest control over lifecycle and performance
-- still flexible for weird framing rules
-- keeps transport state visible in Rust
-Cons:
-
-- slightly more integration work
-- requires a clean parser contract for incremental decode
-
-Best use:
-
-- most real product cases in this repo
-
-## Recommended Direction
-
-The best fit for this repo is the hybrid model.
-
-Recommendation:
-
-- Rust owns stream keys, stream lifecycle, buffering, memory limits, timeout policy, and retry scheduling
-- Lua may assemble protocol-local candidate buffers
-- Lua may inject predefined parser state before a parse attempt
-- `binary_parser` must support incremental parsing and resume on a larger buffer
-
-This keeps transport state debuggable while still giving protocol authors an escape hatch for ugly framing logic.
-
-```mermaid
-flowchart TB
-  subgraph Input
-    A[Captured lower-layer message]
-  end
-
-  subgraph LowerDecode[Existing lower-layer decode]
-    B[Ethernet / CAN / IP / TCP / etc]
-  end
-
-  subgraph StreamLayer[New stream layer]
-    C[Build stream key]
-    D[Load or create stream state]
-    E[Append bytes or segment data]
-    F[Optional Lua shaping and state injection]
-    G[binary_parser incremental attempt]
-    H{Final / NeedMore / Error}
-  end
-
-  subgraph Output
-    I[Emit decoded unit]
-    J[Persist partial state]
-    K[Resync or drop]
-  end
-
-  A --> B --> C --> D --> E --> F --> G --> H
-  H -->|Final| I
-  H -->|NeedMore| J
-  H -->|Error| K
-```
-
-## Two Streaming Cases
+## Two Stream Families
 
 ### Segmented Message Protocols
 
 Examples:
 
 - ISO-TP over CAN
-- transport layers where a known message is split across several frames
+- any transport where one logical message is explicitly split across multiple frames
 
-This case has a natural end condition. You know when the full message has been assembled.
+These are simpler because they have a natural end condition.
 
-Needed behavior:
+Required behavior:
 
-- detect start and continuation frames
-- validate ordering or sequence numbers
-- reset on timeout or corruption
-- emit a complete payload once finished
+- start detection
+- continuation handling
+- sequence validation
+- timeout or reset policy
+- emission of one complete payload once assembly finishes
 
-This should be the first case implemented.
+This should be implemented first.
 
 ### Rolling Byte Streams
 
 Examples:
 
-- TCP byte streams where the payload length is only known after reading a header
-- streams that use delimiters or sentinels
-- parser-driven streams where the next unit size is only known after partially decoding the buffer
+- TCP application protocols
+- delimiter-based streams
+- header-then-length streams
+- parser-driven streams where partial decode determines whether more bytes are needed
 
-This case needs framing logic on top of accumulation.
+These require both accumulation and framing.
 
 Useful built-in framing modes:
 
-- fixed-size units
-- length-prefixed units
-- delimiter-terminated units
-- header-then-length units
-- parser-driven units, where decode progress determines whether more bytes are needed
-
-## Where Lua Fits
-
-Lua should not own the global stream lifecycle. It is better used for protocol-local decisions.
-
-Good Lua responsibilities:
-
-- reshape or normalize a protocol-local candidate buffer
-- inject predefined parser state values
-- decide protocol-specific framing when declarative rules would be awkward
-
-Bad Lua responsibilities:
-
-- owning transport-level buffering for every TCP or ISO-TP stream
-- tracking global retry policy, timeout policy, or memory limits
-- hiding stream lifecycle inside script-local state
-
-Examples of predefined values Lua might inject:
-
-- stream direction
-- expected payload length, if already known
-- parser mode or framing mode
-- transport metadata like ports, session id, or channel id
-- flags such as `tcp.reassembled = 1`
+- fixed-size
+- length-prefixed
+- delimiter-terminated
+- header-then-length
+- parser-driven framing based on incremental decode
 
 ## Parser Contract
 
@@ -211,16 +132,16 @@ The current parser API is effectively terminal:
 
 - `parse_buffer(buffer) -> Option<ProcessedState>`
 
-That is not enough for streaming decode because it cannot distinguish:
+That is not enough for streaming support because it cannot distinguish:
 
-- successful final parse
-- partial buffer that needs more bytes
-- malformed buffer
-- no matching protocol hook
+- final success
+- partial parse that needs more bytes
+- malformed data
+- no matching protocol
 
-For stream protocols, `binary_parser` needs an incremental result.
+`binary_parser` should move to an incremental result model.
 
-Recommended result shape:
+Recommended shape:
 
 ```text
 ParseAttemptResult
@@ -230,39 +151,34 @@ ParseAttemptResult
 - Error { recoverable: bool, reason }
 ```
 
-Important details:
+Meaning:
 
-- `Final` means one logical decode unit was fully recognized
-- `consumed_bits` tells the caller how much buffered data can be retired
-- `NeedMore` must return resumable parser state
-- `NoMatch` is distinct from malformed data
+- `Final` means one logical decode unit was fully recognized.
+- `consumed_bits` tells the caller how much buffered data can be retired.
+- `NeedMore` means the current parse is still valid and can continue once the buffer grows.
+- `NoMatch` means there was no valid protocol entry point.
+- `Error` means the buffer is invalid for the current parse path.
 
-## Resume On A Larger Buffer
+## Resume Should Reuse Existing Parser State
 
-This is the key requirement for TCP-like streams.
+After reviewing the current parser code, the key conclusion is that we do not need a separate checkpoint abstraction as the primary model.
 
-When the parser returns `NeedMore`, it must be able to continue from the same parser state after more bytes are appended. Restarting from byte zero on every retry will work functionally, but it will scale badly.
-
-In this codebase, most continuation data already exists inside parser state:
+Most continuation data already exists inside parser state:
 
 - `buffer_position`
 - parser-owned state values
 - accumulated schema instances
-- already decoded variable instances
+- decoded variable instances
 
-So the goal is not to invent a separate checkpoint model from scratch. The goal is to make the existing state resumable against a larger buffer.
+So the missing feature is not “invent checkpoint objects.” The missing feature is “make existing parse state resumable against a larger buffer.”
 
-Practical shape:
+That is the core architectural change.
 
-```text
-Resumable ParseState
-- existing parser state
-- rebound or extendable buffer
-- last_stable_frontier_bits
-- consumed_prefix_bits
-```
+## Resume On A Larger Buffer
 
-Possible API shapes:
+For TCP-like streams, restarting from byte zero every time more data arrives is not a good long-term design. It may work functionally, but it will scale poorly.
+
+The parser should support one of these shapes:
 
 ```text
 start_parse(buffer, injected_state) -> ParseAttemptResult
@@ -280,43 +196,69 @@ The second shape is closer to the current architecture.
 
 ```mermaid
 sequenceDiagram
-  participant L as Lua or stream layer
+  participant S as Stream layer
+  participant L as Lua
   participant P as binary_parser
 
-  L->>P: start_parse(buffer[0..N], state)
-  P-->>L: NeedMore { state }
-  L->>L: append more bytes
-  L->>P: resume_parse(state, buffer[0..N+M], state_delta)
-  P-->>L: Final or NeedMore or Error
+  S->>L: optional shaping and injected state
+  L-->>S: buffer hints plus state values
+  S->>P: start_parse(buffer[0..N], state)
+  P-->>S: NeedMore { state }
+  S->>S: append more bytes
+  S->>L: optional shaping and state delta
+  L-->>S: updated hints
+  S->>P: resume_parse(state, buffer[0..N+M], state_delta)
+  P-->>S: Final or NeedMore or Error
 ```
 
-## What Counts As Resumable State
+## Stable Frontier
 
-State should only be reusable when the parser has reached a stable frontier.
+Resumable state should only be returned when the parser has reached a stable frontier.
 
-Good resume boundary:
+That means:
 
-- a schema prefix has already been validated
-- previous bytes are immutable
-- the parser knows what field, branch, or length dependency it is waiting on
+- earlier bytes have already been committed to one parse path
+- the parser knows what it is waiting for next
+- extending the buffer cannot invalidate the accepted prefix
 
-Bad resume boundary:
+Good frontier:
 
-- speculative logic that still needs backtracking
-- unresolved variable-length decisions that could invalidate earlier assumptions
-- branches where earlier bytes could still change the parse path
+- a validated prefix plus a known missing field or length dependency
 
-So the parser needs a stable frontier, not just a raw cursor.
+Bad frontier:
+
+- speculative parsing that may still require backtracking
+- unresolved branches where earlier bytes could still change the parse path
+
+So the parser needs more than a raw cursor. It needs a stable frontier.
 
 ## Buffer Implications
 
-The current `Buffer` type is immutable and `ParseState` stores an `Arc<Buffer>`. That means resumable parsing requires one of these changes:
+Right now `Buffer` is immutable and `ParseState` holds an `Arc<Buffer>`. That means resumable parsing requires one of these changes:
 
-- let `ParseState` swap to a replacement buffer that preserves the old prefix and adds new bytes
+- let `ParseState` rebind to a larger replacement buffer that preserves the old prefix and adds new bytes
 - make `Buffer` appendable or layered
-- introduce a stream-backed buffer view that can grow while preserving the old prefix
+- introduce a growable stream-backed buffer view
 
-## Suggested Stream State
+I would start with the simplest workable option: keep `Buffer` logically immutable and allow `ParseState` to swap to a larger replacement buffer.
+
+## Stream Layer Responsibilities
+
+The stream layer should be a first-class Rust module or crate.
+
+It should own:
+
+- stream key generation
+- stream state storage
+- byte or segment accumulation
+- timeout and eviction policy
+- invocation of optional Lua shaping or state injection
+- calls into `binary_parser`
+- trimming of consumed bytes after final decode
+- persistence of partial state when more bytes are needed
+- resync or drop behavior on invalid data
+
+Suggested state shape:
 
 ```text
 StreamState
@@ -326,84 +268,560 @@ StreamState
 - updated_at
 - last_message_index
 - buffer
+- parser_state
 - assembly_metadata
 - pending_expected_length
 - status
 ```
 
-`assembly_metadata` can hold transport-specific fields such as:
+`assembly_metadata` can contain protocol-specific transport fields such as:
 
-- ISO-TP sequence number and total expected length
-- TCP contiguous byte offset or direction
-- custom session markers
+- ISO-TP sequence number
+- total expected length
+- TCP contiguous byte offset
+- direction
+- session markers
 
 ## Decode Flow
 
 ```mermaid
 sequenceDiagram
   participant M as Lower-layer message
-  participant A as Stream layer
-  participant S as Stream state store
+  participant T as Stream layer
+  participant R as Stream state store
   participant L as Lua
   participant P as binary_parser
 
-  M->>A: ingest(message)
-  A->>S: load state by stream key
-  S-->>A: state
-  A->>A: append and normalize bytes
-  A->>L: optional buffer shaping and state injection
-  L-->>A: candidate buffer plus injected state
-  A->>P: parse or resume
+  M->>T: ingest(message)
+  T->>R: load state by stream key
+  R-->>T: state
+  T->>T: append bytes or segment data
+  T->>L: optional shaping and injected state
+  L-->>T: candidate buffer plus state values
+  T->>P: parse or resume
   alt final
-    P-->>A: Final { consumed_bits }
-    A->>A: trim consumed prefix
+    P-->>T: Final { consumed_bits }
+    T->>T: trim consumed prefix
+    T->>R: persist updated state
   else need more
-    P-->>A: NeedMore { state }
-    A->>S: persist partial state
-  else error
-    P-->>A: Error
-    A->>A: resync or drop
+    P-->>T: NeedMore { state }
+    T->>R: persist partial state
+  else no match or error
+    P-->>T: NoMatch or Error
+    T->>T: drop, resync, or mark failed
   end
 ```
 
+## ISO-TP Worked Example
+
+If we implement this architecture for ISO-TP first, the whole system becomes much easier to reason about because ISO-TP has explicit transport structure.
+
+Assume the lower-layer capture contains these CAN frames on one conversation:
+
+```text
+Frame 101
+CAN ID 0x7E8
+Data: 10 0D 62 F1 90 57 30 30  
+
+Frame 102
+CAN ID 0x7E8
+Data: 21 30 30 30 30 30 30 31
+```
+
+Interpretation:
+
+- `0x10 0x0D` is an ISO-TP first frame announcing a 13-byte payload
+- the first frame carries the first 6 payload bytes
+- `0x21` is a consecutive frame with sequence number 1
+- the second frame carries the remaining 7 payload bytes
+- once all 13 bytes are assembled, the stream layer emits one logical ISO-TP payload to the parser
+
+Assembled payload:
+
+```text
+62 F1 90 57 30 30 30 30 30 30 30 30 31
+```
+
+That is the payload `binary_parser` should ultimately see. The parser should not need to understand ISO-TP fragmentation details.
+
+### Stream Key
+
+The Rust stream layer first computes a stable stream key.
+
+For ISO-TP over CAN, a reasonable first key is:
+
+```text
+StreamKey {
+  protocol_family: "isotp",
+  bus: 0,
+  can_id: 0x7E8,
+  direction: "rx"
+}
+```
+
+This can become richer later if addressing mode or session context matters, but it is enough for a first implementation.
+
+### State After First Frame
+
+When the first frame arrives, the stream layer creates or updates stream state:
+
+```text
+StreamState {
+  key: isotp:bus0:0x7E8:rx,
+  buffer: [62 F1 90 57 30 30],
+  parser_state: None,
+  assembly_metadata: {
+    frame_type: first_frame,
+    expected_payload_length: 13,
+    collected_payload_length: 6,
+    next_sequence_number: 1
+  },
+  status: waiting_for_continuation
+}
+```
+
+At this point there is nothing useful to give `binary_parser` yet. The stream layer knows the transport unit is incomplete.
+
+So the result is effectively:
+
+```text
+NeedMoreTransportData
+```
+
+This is intentionally a stream-layer concern, not a parser-layer concern.
+
+### State After Consecutive Frame
+
+When the consecutive frame arrives:
+
+- the stream key matches the existing ISO-TP state
+- the sequence number is validated
+- the new payload bytes are appended
+- collected length now reaches expected length
+
+Updated state:
+
+```text
+StreamState {
+  key: isotp:bus0:0x7E8:rx,
+  buffer: [62 F1 90 57 30 30 30 30 30 30 30 30 31],
+  parser_state: None,
+  assembly_metadata: {
+    frame_type: complete,
+    expected_payload_length: 13,
+    collected_payload_length: 13,
+    next_sequence_number: 2
+  },
+  status: ready_to_decode
+}
+```
+
+Now the stream layer can invoke the protocol parser.
+
+### Parser Handoff
+
+At the handoff boundary, Rust has already finished transport assembly.
+
+The parser sees a single logical payload and optional injected state:
+
+```text
+Injected parser state
+- transport.protocol = "isotp"
+- transport.source_can_id = 0x7E8
+- transport.direction = "rx"
+- transport.payload_length = 13
+```
+
+Call shape:
+
+```text
+start_parse(assembled_payload, injected_state) -> ParseAttemptResult
+```
+
+If the payload matches a UDS response schema, the parser returns:
+
+```text
+Final {
+  state,
+  consumed_bits: 13 * 8
+}
+```
+
+The stream layer then:
+
+- emits one decoded logical unit
+- marks the ISO-TP assembly complete
+- clears or retires the stream state
+
+### Provenance Back To Source Messages
+
+We also need a way to trace any value shown on the parent protocol back to the underlying source messages.
+
+That means a decoded value should not only carry its semantic meaning. It should also carry provenance.
+
+For streaming protocols, provenance should answer:
+
+- which lower-layer messages contributed bytes to this decoded unit
+- which byte ranges from those messages were consumed
+- which byte range in the assembled logical payload produced this field
+- whether the value is final or only provisional
+
+Suggested shape:
+
+```text
+ValueProvenance
+- logical_range
+  - start_byte
+  - end_byte_exclusive
+- source_segments[]
+  - message_index
+  - protocol
+  - source_offset
+  - length
+- status
+  - provisional | final
+```
+
+And at the decoded field level:
+
+```text
+DecodedField
+- path
+- value
+- display_value
+- provenance
+```
+
+For the ISO-TP example above, the assembled logical payload is:
+
+```text
+offset  value
+0       62
+1       F1
+2       90
+3       57
+4       30
+5       30
+6       30
+7       30
+8       30
+9       30
+10      30
+11      30
+12      31
+```
+
+Source contribution map:
+
+```text
+Frame 101 payload contribution
+- assembled bytes 0..6
+- came from CAN data bytes 2..8
+
+Frame 102 payload contribution
+- assembled bytes 6..13
+- came from CAN data bytes 1..8
+```
+
+So if the parent decoded protocol exposes:
+
+```text
+uds.service = 0x62
+uds.did = 0xF190
+uds.vin_chunk = "W00000001"
+```
+
+the provenance can be represented as:
+
+```text
+uds.service
+- logical_range: 0..1
+- source_segments:
+  - { message_index: 101, protocol: "can", source_offset: 2, length: 1 }
+
+uds.did
+- logical_range: 1..3
+- source_segments:
+  - { message_index: 101, protocol: "can", source_offset: 3, length: 2 }
+
+uds.vin_chunk
+- logical_range: 3..13
+- source_segments:
+  - { message_index: 101, protocol: "can", source_offset: 5, length: 3 }
+  - { message_index: 102, protocol: "can", source_offset: 1, length: 7 }
+```
+
+This is the critical capability if we want the UI to let a user click a value on the parent protocol and answer:
+
+- which lower-layer frame did this come from
+- which bytes in that frame produced it
+- did this field span multiple source messages
+
+That traceability should be first-class. It should not be reconstructed heuristically in the UI.
+
+### Compressed Provenance Storage
+
+If we store full `source_segments` on every decoded field, the metadata will grow too quickly.
+
+We need a compressed representation.
+
+The simpler and better approach is to store `static_schema` instances for every decoded message and derive field provenance from the schema itself when needed.
+
+This should be the universal storage model, not something reserved only for multi-message assembly.
+
+That means:
+
+- a normal single-source decoded message stores the `static_schema` instance that produced it
+- a multi-message decoded message stores multiple contributing `static_schema` instances
+- field provenance is always derived from schema layout plus stored schema instances
+
+So we do not need to reference every decoded field directly.
+
+Instead, for each decoded message we store one or more schema instances:
+
+```text
+StaticSchemaInstance
+- schema_instance_id
+- message_index
+- protocol
+- start_offset
+- end_offset_exclusive
+- schema_id
+```
+
+Then, when we need to explain where a parent value came from, we do not look up a stored field reference table.
+
+We instead:
+
+- find the schema instances that contributed to the decoded message
+- inspect the variables inside the schema
+- map the decoded field's logical range back through those schema-instance ranges
+
+So the storage model becomes:
+
+```text
+DecodedMessage
+- message_id
+- decoded_protocol
+- schema_instances[]
+- decoded_state
+```
+
+This gives us two useful properties:
+
+- per-message provenance is stored once
+- field provenance can be reconstructed from the schema definition instead of duplicated as metadata
+
+For a normal non-stream decoded message, this is just the trivial case:
+
+```text
+DecodedMessage {
+  message_id: 101,
+  decoded_protocol: "ipv4",
+  schema_instances: [
+    {
+      schema_instance_id: 1,
+      message_index: 101,
+      protocol: "ethernet",
+      start_offset: 14,
+      end_offset_exclusive: 34,
+      schema_id: "ipv4"
+    }
+  ],
+  decoded_state: ...
+}
+```
+
+For a multi-message decode such as ISO-TP, the only difference is that `schema_instances[]` has more than one entry.
+
+For the ISO-TP example, the stored schema-instance list could be:
+
+```text
+I1 = {
+  schema_instance_id: 1,
+  message_index: 101,
+  protocol: "can",
+  start_offset: 2,
+  end_offset_exclusive: 8,
+  schema_id: "isotp.payload_fragment"
+}
+
+I2 = {
+  schema_instance_id: 2,
+  message_index: 102,
+  protocol: "can",
+  start_offset: 1,
+  end_offset_exclusive: 8,
+  schema_id: "isotp.payload_fragment"
+}
+```
+
+Now suppose the parent decoded protocol exposes:
+
+```text
+uds.service
+uds.did
+uds.vin_chunk
+uds.service = 0x62
+uds.did = 0xF190
+uds.vin_chunk = "W00000001"
+```
+
+To trace `uds.did`, we do not need a stored field-level provenance entry.
+
+We can derive it by:
+
+- reading the UDS schema
+- finding that `did` occupies logical bytes `1..3`
+- projecting logical bytes `1..3` back through the contributing schema-instance ranges
+
+That tells us `uds.did` came entirely from message `101`.
+
+Likewise, `uds.vin_chunk` spans logical bytes `3..13`, so its value maps partly into schema instance `I1` and partly into schema instance `I2`.
+
+This is much more compact than repeating field-level source metadata on every decoded value.
+
+It also gives the UI a simple lookup model:
+
+- resolve the contributing schema instances for the decoded message
+- use the schema definition to compute the field's logical byte range
+- highlight the corresponding source messages and byte ranges
+- show whether a parent value came from one message or many
+
+This compression matters even more for TCP-like streams, where many decoded fields may point into the same assembled buffer and the same underlying source spans.
+
+So the recommended storage model is:
+
+- one `schema_instances` list per decoded message
+- field provenance derived from schema layout plus schema-instance ranges
+- optional expansion to explicit field-level provenance only when the UI or export layer needs it
+
+### Root Message Annotations
+
+This same provenance model also makes partial root-message decoding safe.
+
+For example, after only Frame 101 arrives, the root CAN message could already show:
+
+```text
+transport.protocol = "isotp"
+transport.frame_type = "first_frame"
+transport.expected_length = 13
+preview.uds.service = 0x62
+preview.uds.did = 0xF190
+```
+
+But those preview values should be marked as:
+
+```text
+status = provisional
+source_segments = [Frame 101 only]
+```
+
+Once Frame 102 arrives and the assembled decode finishes, the final parent protocol fields can be emitted with:
+
+```text
+status = final
+source_segments = [Frame 101, Frame 102]
+```
+
+That gives us a clean model where:
+
+- root messages can show early meaning
+- parent protocols can show final meaning
+- every displayed value can be traced back to the underlying messages
+- provisional and final values are clearly distinguished
+
+### Optional Lua Role
+
+Lua is optional here.
+
+For ISO-TP, Lua is not needed for core transport reassembly. Rust should do that directly.
+
+If Lua is used at all, it should only do protocol-local shaping such as:
+
+- mapping transport metadata into parser state fields
+- normalizing addressing mode details
+- applying a protocol-specific payload transform before decode
+
+Lua should not own:
+
+- first-frame detection
+- sequence number tracking
+- timeout behavior
+- stream eviction
+
+### Error Cases
+
+This example also shows how errors should be split.
+
+Transport-layer errors handled by the stream layer:
+
+- consecutive frame arrives with wrong sequence number
+- timeout expires before remaining frames arrive
+- announced payload length exceeds configured limits
+- another first frame arrives before the previous assembly finishes
+
+Parser-layer errors handled by `binary_parser`:
+
+- assembled payload does not match any entry point
+- payload is structurally invalid for the selected schema
+- parser reaches a recoverable or unrecoverable decode error
+
+That boundary is important. ISO-TP assembly failure is not the same thing as application payload decode failure.
+
+### Why ISO-TP Is A Good First Target
+
+ISO-TP is the right first implementation because it exercises the whole architecture without the ambiguity of TCP-style rolling streams.
+
+It forces us to define:
+
+- stream keys
+- stream state lifecycle
+- accumulation rules
+- completion rules
+- error and timeout handling
+- parser handoff
+
+But it does not yet require:
+
+- delimiter scanning
+- parser-driven framing
+- arbitrary buffer trimming and resync on rolling byte streams
+
+So ISO-TP is the cleanest first proof that the system split is correct.
+
 ## Integration Points
 
-The clean insertion point is between lower-layer message extraction and final payload decoding.
-
-Likely responsibilities by crate:
+The clean split in this repo is:
 
 - `message_parser` remains the orchestration layer
-- `protocol_to_hook` continues compiling protocol definitions, not managing stream state
-- `binary_parser` continues decoding bytes plus parser state, but gains incremental and resumable behavior
-- a new crate or module owns stream lifecycle, something like `stream_assembler` or `transport_streams`
+- `protocol_to_hook` continues compiling protocol definitions into runtime hooks
+- `binary_parser` gains incremental and resumable behavior
+- a new crate or module owns stream lifecycle and buffering
 
-That stream layer should be reusable by the server and offline parsing tools.
+Reasonable names:
 
-## Pros And Cons Summary
+- `stream_assembler`
+- `derived_messages`
 
-| Approach | Pros | Cons | Best Use |
-| --- | --- | --- | --- |
-| Lua-centered reassembly | flexible, fast to prototype, protocol-local logic | weak lifecycle control, weaker observability, risk of expensive retries | experiments and unusual proprietary framing |
-| Rust stream assembler | clean architecture, strong testing, explicit lifecycle | more up-front engineering | standard transport reassembly |
-| hybrid Rust plus Lua | best balance of control and flexibility | more interface design work | most product cases in this repo |
-| fully stateful ANDF | long-term declarative story | highest complexity and easiest to overbuild | later evolution only |
+I would keep stream lifecycle outside `binary_parser`. The parser should decode. The stream layer should decide when and how to call it.
 
 ## Rollout
 
 ### Phase 1
 
-Build the stream lifecycle layer.
+Build the Rust stream lifecycle layer.
 
 Deliverables:
 
 - stream key model
-- in-memory stream state map
+- stream state map
 - timeout and eviction policy
-- first segmented-message implementation, ideally ISO-TP-like
+- first segmented-message implementation
 
 ### Phase 2
 
-Extend `binary_parser` for incremental decode.
+Extend `binary_parser`.
 
 Deliverables:
 
@@ -414,733 +832,37 @@ Deliverables:
 
 ### Phase 3
 
-Add rolling-stream helpers.
+Add rolling-stream framing helpers.
 
 Deliverables:
 
-- built-in framing modes
-- buffer growth strategy
-- resync behavior for malformed streams
+- fixed-size mode
+- length-prefixed mode
+- delimiter mode
+- parser-driven framing mode
 
 ### Phase 4
 
-Add optional Lua integration.
+Add Lua integration.
 
 Deliverables:
 
 - predefined-state injection contract
-- Lua callback surface for shaping or framing
-- tests for malformed, partial, and resumed buffers
+- protocol-local shaping hooks
+- tests for partial, resumed, and malformed streams
 
 ### Phase 5
 
-Expose diagnostics in the product.
+Expose diagnostics.
 
 Deliverables:
 
-- stream inspection in backend logs
-- dropped or timed-out stream stats
-- source-message to assembled-unit traceability
+- stream inspection in logs
+- timeout and drop stats
+- traceability from source messages to emitted decode units
 
-## Practical Recommendation
+## Final Recommendation
 
-If the short answer is all you need:
+If reduced to one paragraph:
 
-- do not make Lua the global reassembly engine
-- do let Lua participate in protocol-local shaping and parser state injection
-- make `binary_parser` incremental and resumable using its existing parser state
-
-That gives Netalizer a path for TCP, ISO-TP, and future streaming protocols without hiding transport state inside scripts.
-
-# Streaming Protocol Support
-
-This note covers how Netalizer could support protocols whose payload is assembled across multiple lower-layer messages, or protocols that are really just a rolling byte stream with no natural packet boundary.
-
-Examples:
-
-- TCP application protocols where one logical message spans multiple TCP segments
-- ISO 15765-2 / ISO-TP over CAN where payload is split across multiple CAN frames
-- Custom byte streams where there is no fixed end and the decoder has to keep consuming bytes over time
-
-If you meant a standard other than ISO 15765, the same design still applies. The core problem is stream reassembly and framing, not the exact transport name.
-
-## Problem Shape
-
-Netalizer today is strongest when one input message contains one decodable payload boundary. Streaming protocols break that assumption in two different ways:
-
-1. A logical payload is fragmented across many lower-layer messages.
-2. There may be no payload boundary until enough bytes have been accumulated and interpreted.
-
-That means the system needs a stateful layer between raw message ingestion and normal binary parsing.
-
-```mermaid
-flowchart LR
-  A[Raw lower-layer message] --> B{Single-message payload?}
-  B -->|yes| C[binary_parser]
-  B -->|no| D[Stream assembler]
-  D --> E{Enough bytes for unit?}
-  E -->|no| D
-  E -->|yes| F[Reassembled decode unit]
-  F --> C[binary_parser]
-```
-
-## Design Goals
-
-- Keep transport reassembly separate from protocol field decoding
-- Preserve compatibility with existing ANDF plus `protocol_to_hook` plus `binary_parser`
-- Make per-stream state explicit and inspectable
-- Support both bounded messages and endless rolling streams
-- Avoid pushing hard-to-debug transport state into ad hoc decoder logic
-
-## Main Options
-
-### Option A: Do It Mostly In Lua Variables
-
-Idea: use a Lua-backed variable or hook to hold stream state, append bytes, and decide when enough data exists to decode something.
-
-Pros:
-
-- Fastest path to experimentation
-- Good for protocol-specific heuristics
-- Flexible when framing rules are weird or proprietary
-- Avoids a large Rust refactor up front
-
-Cons:
-
-- Transport reassembly logic becomes hidden inside decoder scripts
-- Harder to test deterministically
-- Harder to introspect in UI or backend logs
-- More difficult to share state safely across threads or paging boundaries
-- Easy to blur responsibilities between transport assembly and payload decoding
-- Performance can degrade if Lua is asked to manage every byte append and buffer copy
-
-Verdict:
-
-Good for prototyping or highly custom framing rules. Not a strong primary architecture for TCP-style or ISO-TP-style reassembly across the platform.
-
-### Option B: Add A Dedicated Rust Stream Assembler Layer
-
-Idea: introduce a stateful Rust layer that consumes decoded lower-layer messages, tracks stream state, emits fully assembled decode units, and only then hands those units to the existing parser stack.
-
-Pros:
-
-- Clear separation of responsibilities
-- Easy to test with fixture streams and edge cases
-- Better performance and memory control
-- Easier timeouts, eviction, sequence tracking, retransmit handling, and partial state inspection
-- Works well for both transport fragmentation and rolling byte streams
-- Keeps ANDF focused on decoding complete units rather than rebuilding them
-
-Cons:
-
-- More infrastructure work up front
-- Requires defining stream keys, lifecycle rules, timeout policy, and state storage
-- Some protocols still need custom framing logic above the assembler
-
-Verdict:
-
-This should be the default foundation.
-
-### Option C: Hybrid Rust Assembler Plus Lua Framing
-
-Idea: let Rust own stream identity, buffering, ordering, and lifecycle. Let Lua optionally decide how many bytes form the next logical unit when the protocol is too irregular for pure declarative YAML.
-
-Pros:
-
-- Strong base architecture without losing flexibility
-- Lua is used where it adds value, not where it creates hidden transport state
-- Easier debugging because the byte buffer and stream metadata stay in Rust
-- Good fit for proprietary or poorly documented application protocols over TCP
-
-Cons:
-
-- Slightly more moving parts than pure Rust or pure Lua
-- Requires a clean interface between assembler and Lua framing callback
-
-Verdict:
-
-Best overall direction for this repo.
-
-### Option D: Make ANDF Fully Stateful For Streams
-
-Idea: extend ANDF so protocols can declare stream buffers, reassembly rules, and rolling consumption semantics directly in YAML.
-
-Pros:
-
-- Most declarative long-term model
-- Potentially very powerful once mature
-
-Cons:
-
-- High design complexity
-- Very easy to overbuild
-- Stateful grammars in YAML become hard to reason about and debug
-- Likely duplicates logic that belongs in runtime infrastructure
-
-Verdict:
-
-Not the first move. This is a later evolution after the runtime model is proven.
-
-## Recommended Architecture
-
-Recommendation: build a Rust stream assembler layer first, and reserve Lua for optional framing logic at the application-protocol level.
-
-In short:
-
-- Rust owns stream state
-- Rust owns ordering, timeouts, sequence checks, and byte accumulation
-- Rust emits candidate byte buffers for decoding
-- ANDF and `binary_parser` decode complete logical units
-- Lua is optional for deciding message boundaries when the stream protocol is too irregular for a simple built-in framing mode
-
-```mermaid
-flowchart TB
-  subgraph Input
-    A[Captured message]
-  end
-
-  subgraph LowerDecode[Existing lower-layer decode]
-    B[Ethernet / CAN / IP / TCP / etc]
-  end
-
-  subgraph StreamLayer[New stream assembler layer]
-    C[Build stream key]
-    D[Load stream state]
-    E[Append segment or bytes]
-    F{Emit decode unit now?}
-    G[Persist updated state]
-  end
-
-  subgraph Decode[Existing parser path]
-    H[binary_parser]
-    I[Signals / fields / child hooks]
-  end
-
-  subgraph OptionalLua[Optional Lua framing]
-    J[Lua next-unit callback]
-  end
-
-  A --> B --> C --> D --> E --> F
-  F -->|no| G
-  F -->|yes, built-in framing| H
-  F -->|yes, custom framing| J --> H
-  H --> I
-```
-
-## What The New Layer Should Do
-
-The new layer should operate on transport-specific stream state before the normal protocol decoder runs.
-
-Core responsibilities:
-
-- identify which incoming messages belong to the same stream
-- buffer and reorder payload fragments when needed
-- handle partial units and incomplete tails
-- emit one or more decodable byte slices when enough data exists
-- keep enough metadata for diagnostics and UI inspection
-
-Suggested core interface:
-
-```text
-trait StreamAssembler {
-  ingest(event, state) -> StreamIngestResult
-}
-
-StreamIngestResult:
-- NoOutput
-- Emit(Vec<DecodeUnit>)
-- Drop(reason)
-- Error(reason)
-```
-
-Where a `DecodeUnit` would contain:
-
-- stream key
-- timestamp range
-- source message ids or frame indices
-- contiguous payload bytes
-- decoder hint for the next protocol
-
-## Stream Keys
-
-The stream key is critical. If this is wrong, the whole design falls apart.
-
-Examples:
-
-- TCP: source IP, destination IP, source port, destination port, direction, maybe connection epoch
-- ISO-TP: CAN ids, addressing mode, bus/channel, direction
-- Some proprietary stream: session id, channel id, endpoint pair, or transport conversation id
-
-```mermaid
-flowchart LR
-  A[Lower-layer message] --> B[Extract transport identity]
-  B --> C{Which family?}
-  C -->|TCP| D[5-tuple plus direction]
-  C -->|ISO-TP| E[CAN id pair plus bus info]
-  C -->|Custom| F[Protocol-specific session key]
-  D --> G[Stream state map]
-  E --> G
-  F --> G
-```
-
-## Two Distinct Streaming Cases
-
-### Case 1: Segmented Message Protocols
-
-Examples:
-
-- ISO-TP over CAN
-- application PDUs fragmented across multiple transport frames
-
-This case has a logical end condition. You know when a full message has been assembled.
-
-What the assembler needs:
-
-- start-of-message detection
-- continuation handling
-- sequence validation
-- timeout or reset policy
-- optional duplicate or overlap handling
-
-This is the easier case and should be implemented first.
-
-### Case 2: Rolling Byte Streams With No Natural End
-
-Examples:
-
-- TCP byte streams where message size is only known after reading a header
-- proprietary streams that use sentinels, escapes, or parser-driven consumption
-- truly continuous streams where you just keep decoding structures as bytes arrive
-
-This case requires a framing strategy.
-
-Built-in framing modes worth supporting:
-
-- fixed-length units
-- length-prefixed units
-- delimiter-terminated units
-- header-then-length units
-- parser-consumed units, where a callback says how many bytes were consumed
-
-## Where Lua Fits Best
-
-Lua can be useful, but it should not be the first place that raw stream state lives.
-
-There is one stronger Lua-centered variant that is worth describing separately because it is closer to what you proposed:
-
-- Lua owns protocol-specific stream assembly rules
-- Lua writes predefined parser state variables before each parse attempt
-- Lua builds the candidate byte buffer passed to `binary_parser`
-- `binary_parser` must report whether decoding reached a final state or needs more bytes
-
-That model is workable, but it changes the parser contract significantly.
-
-Best Lua role:
-
-- inspect an already buffered stream window
-- decide whether enough bytes exist for one unit
-- return consumed length and decoder hint
-- apply proprietary framing logic that would be awkward in YAML
-
-Bad Lua role:
-
-- owning transport-level buffering for every TCP or ISO-TP stream
-- tracking retransmit or timeout state
-- doing low-level reassembly bookkeeping across all captures
-
-Recommended Lua callback shape:
-
-```text
-next_unit(buffer, metadata) ->
-- need_more
-- emit { consumed_bytes, decode_slice_start, decode_slice_len, next_protocol }
-- drop { consumed_bytes, reason }
-```
-
-That keeps Lua stateless or nearly stateless from the transport perspective.
-
-## Variant: Lua-Assembled Buffer Plus Parser Final-State Feedback
-
-This is the version you described more closely.
-
-The flow would be:
-
-1. lower-layer messages arrive
-2. Lua appends or reshapes bytes into a protocol-specific candidate buffer
-3. Lua sets predefined variables into parser state before decode starts
-4. `binary_parser` attempts a decode on the current candidate buffer
-5. if the parser reports final success, emit a decoded unit
-6. if the parser reports `need_more`, keep extending the buffer and try again
-
-```mermaid
-flowchart TB
-  A[Lower-layer message] --> B[Lua stream logic]
-  B --> C[Append or reshape buffer]
-  B --> D[Set predefined state variables]
-  C --> E[binary_parser incremental parse]
-  D --> E
-  E --> F{Parse result}
-  F -->|final| G[Emit decoded unit]
-  F -->|need_more| H[Keep buffering]
-  F -->|error| I[Drop or resync]
-  H --> B
-```
-
-Examples of predefined variables Lua might set:
-
-- stream direction
-- expected payload length, if already known
-- parser mode or framing mode
-- transport metadata such as ports, sequence-derived offsets, channel id, session id
-- flags like `tcp.reassembled = 1`
-
-This is better than fully opaque Lua because the parser still sees explicit state inputs instead of hidden script-local assumptions.
-
-## What `binary_parser` Would Need
-
-Right now the parser entry point is effectively terminal:
-
-- `parse_buffer(buffer) -> Option<ProcessedState>`
-
-That is not enough for streaming decode because it cannot distinguish these cases cleanly:
-
-- no hook matched
-- malformed buffer
-- partial buffer that might succeed with more bytes
-- valid parse that completed a logical unit
-
-For TCP-style streaming, the parser needs an incremental result model.
-
-Recommended result shape:
-
-```text
-ParseAttemptResult
-- Final { state, consumed_bits }
-- NeedMore { state, minimum_additional_bits: Option<u64> }
-- NoMatch
-- Error { recoverable: bool, reason }
-```
-
-The most important part is that `NeedMore` is first-class.
-
-Optional but strongly recommended additions:
-
-- `consumed_bits` or `consumed_bytes`
-- last successful parser position
-- last matched hook or schema tag
-- expected next boundary hint when known
-- resumable parser state
-
-Without consumed length, rolling streams are awkward because even a successful parse will not tell the caller how much of the buffer should be dropped before parsing the next unit.
-
-Without resumable state, `NeedMore` still forces the caller to restart parsing from the beginning of the enlarged buffer on every retry.
-
-## Continuing With A Larger Buffer
-
-For rolling streams, `NeedMore` is not enough by itself. The parser also needs to continue where it left off once the candidate buffer grows.
-
-In this repo, most of that continuation data already lives inside parser state:
-
-- `buffer_position`
-- parser-owned state values
-- accumulated schema instances and decoded variables
-
-So the goal is not to invent a completely separate checkpoint object. The real requirement is to make the existing state resumable against a larger buffer.
-
-That means parse progress has to be kept in the existing state object while the input buffer becomes replaceable or extendable so the same state can continue on a larger prefix.
-
-In practice, resume needs:
-
-```text
-Resumable ParseState
-- existing parser state
-- rebound or extendable buffer
-- last_stable_frontier_bits
-- consumed_prefix_bits
-```
-
-Recommended API shape:
-
-```text
-start_parse(buffer, injected_state) -> ParseAttemptResult
-resume_parse(state, larger_buffer, injected_state_delta) -> ParseAttemptResult
-```
-
-Where `larger_buffer` is the previous bytes plus appended bytes, not a different view of the stream.
-
-Another valid API shape would be:
-
-```text
-append_to_state_buffer(state, appended_bytes)
-resume_parse(state, injected_state_delta) -> ParseAttemptResult
-```
-
-That is probably even closer to the current architecture.
-
-```mermaid
-sequenceDiagram
-  participant L as Lua or stream layer
-  participant P as binary_parser
-
-  L->>P: start_parse(buffer[0..N], state)
-  P-->>L: NeedMore { state }
-  L->>L: append more bytes
-  L->>P: resume_parse(state, buffer[0..N+M], state_delta)
-  P-->>L: Final or NeedMore or Error
-```
-
-## What Counts As Resumable State
-
-State should only be exposed as resumable when the parser can safely continue on a larger buffer without replaying earlier work.
-
-Good checkpoint boundary:
-
-- a schema prefix is fully validated
-- all previously consumed bytes remain immutable
-- the parser knows the next field or branch it is waiting on
-
-Bad checkpoint boundary:
-
-- in the middle of speculative logic that may need to backtrack
-- before a variable-length field whose length expression is still unresolved
-- when earlier bytes might still change the chosen parse branch
-
-So the parser likely needs a last stable frontier, not just a raw cursor.
-
-This matters because the current `Buffer` type is immutable and the current `ParseState` stores an `Arc<Buffer>`. So the concrete engineering work is probably one of these:
-
-- let `ParseState` swap to a replacement buffer that preserves the old prefix and adds new bytes
-- make `Buffer` itself appendable or layered
-- wrap the current buffer in a stream-backed buffer view that can grow over time
-
-## What Final State Should Mean
-
-`final` should not mean only that parsing did not crash. It should mean:
-
-- a target logical unit was fully recognized
-- the parser reached a protocol-defined terminal condition
-- the amount of consumed buffer is known
-- the caller can safely decide what bytes remain pending
-
-For a streaming protocol, this is the real contract:
-
-```text
-attempt_parse(buffer, injected_state) ->
-- final and consumed N
-- need more bytes plus resumable state
-- unrecoverable error
-```
-
-That makes the parser usable as a framing oracle.
-
-## Pros Of Your Lua-Driven Model
-
-- Very flexible for TCP and custom stream protocols
-- Lets you inject parser hints without inventing a giant declarative DSL immediately
-- Makes framing decisions protocol-local
-- Can reuse existing Lua/state concepts already present around `binary_parser`
-- Avoids hard-coding every stream protocol into Rust upfront
-
-## Cons Of Your Lua-Driven Model
-
-- The parser API has to become incremental, which is a real architecture change
-- The parser state has to become resumable across buffer growth, not just return a `NeedMore` flag
-- Lua now sits on the hot path for repeated parse attempts as buffers grow
-- Retry loops can become expensive if the same prefix is reparsed many times
-- Debugging can get messy if buffer assembly and parse-finality logic are split across many Lua scripts
-- You still need strong guardrails for buffer growth, retries, and resync behavior
-
-The real risk is not that the idea is wrong. The risk is accidental quadratic behavior:
-
-- append a few bytes
-- rerun the parser from the beginning
-- append a few more bytes
-- rerun again
-
-For TCP, that can get expensive fast unless you also reuse parser state or at least track consumption boundaries.
-
-## Better Version Of The Same Idea
-
-If you want to stay close to your idea, I would tighten it like this:
-
-- Lua may assemble protocol-local candidate buffers
-- Lua may inject predefined state variables
-- Rust owns the outer stream state map, memory limits, timeout policy, and retry scheduling
-- `binary_parser` returns `Final`, `NeedMore(state)`, or `Error`
-
-That keeps the useful part of your idea while avoiding a fully script-owned runtime.
-
-```mermaid
-flowchart LR
-  A[Stream state in Rust] --> B[Lua framing plus state injection]
-  B --> C[binary_parser attempt]
-  C -->|NeedMore| A
-  C -->|Final and consumed| D[Emit decoded unit and trim buffer]
-  C -->|Error| E[Resync or drop policy]
-```
-
-This is the version I would actually recommend if you want Lua deeply involved.
-
-## Recommendation Update
-
-Given your refinement, I would adjust the earlier recommendation slightly:
-
-- Do not let Lua own global stream lifecycle by itself
-- Do let Lua prepare candidate buffers and inject predefined parser variables for stream protocols
-- Extend `binary_parser` with an explicit incremental parse result, consumed-length reporting, and resumable parser state
-
-That gives you a practical TCP path without forcing every framing rule into Rust on day one.
-
-If you do not add parser final-state reporting, then the Lua-buffer idea is too weak because there is no reliable way to know whether to keep extending the buffer or emit a decoded unit.
-
-If you add final-state reporting but do not add resume support, the design still works functionally, but it will be much less efficient for large rolling streams.
-
-## Why Not Put Full Reassembly In Lua
-
-The main problem is not flexibility. Lua is flexible enough. The problem is operational quality.
-
-If full stream reassembly lives in Lua:
-
-- state becomes opaque
-- memory growth becomes harder to bound
-- replay and deterministic testing become weaker
-- error handling becomes inconsistent across protocols
-- backend storage and pagination become harder because the reconstructed units are no longer a first-class runtime concept
-
-In this repo, that is a bad trade because Netalizer already has strong Rust infrastructure and the parsing pipeline is clearly layered.
-
-## Suggested Data Model
-
-Keep the model simple.
-
-```text
-StreamState
-- key
-- protocol_family
-- created_at
-- updated_at
-- last_message_index
-- buffer
-- assembly_metadata
-- pending_expected_length
-- status
-```
-
-`assembly_metadata` can hold protocol-specific fields such as:
-
-- ISO-TP sequence number and total expected length
-- TCP contiguous byte offset or stream direction
-- custom session markers
-
-## Decode Flow
-
-```mermaid
-sequenceDiagram
-  participant M as Lower-layer message
-  participant A as Stream assembler
-  participant S as Stream state store
-  participant L as Optional Lua framing
-  participant P as binary_parser
-
-  M->>A: ingest(message)
-  A->>S: load state by stream key
-  S-->>A: state
-  A->>A: append and normalize bytes
-  A->>A: detect complete unit or buffered window
-  alt custom framing needed
-    A->>L: next_unit(buffer, metadata)
-    L-->>A: consumed_bytes plus decode slice
-  end
-  alt unit ready
-    A->>P: decode(decode unit bytes)
-    P-->>A: structured fields and hooks
-  else need more bytes
-    A->>S: persist updated partial state
-  end
-```
-
-## Integration Points In This Repo
-
-The clean insertion point is between lower-layer message extraction and final protocol decoding.
-
-Likely places to integrate:
-
-- `message_parser` should remain the orchestration layer
-- `protocol_to_hook` should continue compiling protocol definitions, not own stream state
-- `binary_parser` should continue decoding a provided byte slice, not reconstructing transport streams
-
-That means the streaming support likely wants its own crate or module, something like:
-
-- `stream_reassembly`
-- `stream_assembler`
-- `transport_streams`
-
-This crate would be reusable by the server and by offline parsing tools.
-
-## Pros And Cons Summary
-
-| Approach | Pros | Cons | Best Use |
-| --- | --- | --- | --- |
-| Lua-only reassembly | fast to prototype, very flexible, protocol-local customization | hidden state, weaker observability, weaker testing, worse lifecycle control | experiments and one-off proprietary logic |
-| Rust assembler only | clean architecture, strong testing, good performance, explicit state | more initial engineering | standard transport reassembly |
-| Rust assembler plus Lua framing | best balance of control and flexibility | slightly more integration work | most real product cases |
-| fully stateful ANDF | declarative long-term story | high complexity, easy to overdesign | later evolution only |
-
-## Recommended Rollout
-
-### Phase 1
-
-Build the generic Rust stream assembler abstraction.
-
-Deliverables:
-
-- stream key model
-- in-memory stream state map
-- timeout and eviction policy
-- `StreamAssembler` trait
-- one segmented-message implementation, ideally ISO-TP-like
-
-### Phase 2
-
-Add byte-stream framing modes.
-
-Deliverables:
-
-- length-prefixed mode
-- delimiter mode
-- fixed-size mode
-- parser-consume callback interface
-
-### Phase 3
-
-Add optional Lua framing callbacks.
-
-Deliverables:
-
-- callback contract
-- safe metadata surface
-- tests for malformed and partial buffers
-
-### Phase 4
-
-Expose stream diagnostics in the product.
-
-Deliverables:
-
-- stream inspection in backend logs
-- dropped or timed-out stream stats
-- source-message to assembled-unit traceability
-
-## Practical Recommendation
-
-If you want the shortest answer: do not make Lua variables the main reassembly engine.
-
-Use Rust for stream assembly and state management. Then, if a specific streaming protocol has ugly framing rules, let Lua decide how to carve complete units out of an already assembled byte buffer.
-
-That gives you:
-
-- a debuggable transport layer
-- a reusable architecture for TCP, ISO-TP, and future streaming protocols
-- a contained escape hatch for weird protocols
-
-It is the lowest-risk design that still gives you flexibility.
+Netalizer should add a Rust stream layer that owns stream lifecycle and buffering, let Lua participate only in protocol-local shaping and injected state, and extend `binary_parser` so it can return `Final`, `NeedMore`, `NoMatch`, or `Error` while resuming from its existing parser state on a larger buffer. That gives you a practical path for TCP, ISO-TP, and future stream-like protocols without hiding core transport behavior inside scripts.

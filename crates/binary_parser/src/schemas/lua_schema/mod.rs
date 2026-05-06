@@ -138,6 +138,10 @@ impl ProcessedState for LuaSchemaInstance {
     self.state.read().unwrap().get_buffer()
   }
 
+  fn get_schema_instances(&self) -> Vec<Arc<RwLock<dyn SchemaInstance>>> {
+    PreprocessedState::get_schema_instances(&*self.state.read().unwrap())
+  }
+
   fn get_value_range(&self, bit_start: u64, bit_end: u64, big_endian: bool) -> Option<Number> {
     self
       .state

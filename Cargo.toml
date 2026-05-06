@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/*", "services/rust/*", "tools/rust/*"]
-exclude = ["crates/md4_support"]
+exclude = ["crates/md4_support", "crates/derived_messages"]
 
 [workspace.dependencies]
 anyhow = "1.0.86"
