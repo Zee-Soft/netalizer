@@ -379,6 +379,9 @@ export function AnalysisWorkspace({
   const [messagePanelWidth, setMessagePanelWidth] = useState<number>(() => readMessagePanelWidth());
   const [isResizingMessagePanel, setIsResizingMessagePanel] = useState(false);
   const messagePanelResizeState = useRef<{ startX: number; startWidth: number } | null>(null);
+  const hasVehicleDataSelection = Boolean(
+    session?.capture.vehicleId || session?.capture.vehicleInstanceId,
+  );
 
   const expressionText = useMemo(
     () => getExpressionModelExpression(filters.expression),
@@ -626,14 +629,19 @@ export function AnalysisWorkspace({
       .finally(() => setPagingPending(false));
   }
 
-  if (!capture && !dataSelectOpen) {
-    return <Navigate to={`${basePath}/data-select`} replace />;
+  if ((!capture || !hasVehicleDataSelection) && !dataSelectOpen) {
+    return <Navigate to="/vehicles" replace />;
+  }
+
+  if (dataSelectOpen) {
+    return <Navigate to="/vehicles" replace />;
   }
 
   return (
     <>
       <AnalysisShell
         active={view}
+        hasVehicleDataSelection={hasVehicleDataSelection}
         capture={
           session
             ? {
@@ -645,7 +653,7 @@ export function AnalysisWorkspace({
             : null
         }
         selectionSummary={selectedMessage ? getMessageSummary(selectedMessage) : null}
-        onOpenDataSelect={() => navigate(`${basePath}/data-select`)}
+        onOpenDataSelect={() => navigate("/vehicles")}
       >
         <section className="flex min-h-0 h-full flex-col overflow-hidden">
           {!capture ? (

@@ -1,0 +1,3555 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "netalizer_server",
+    "description": "",
+    "license": {
+      "name": ""
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/captures": {
+      "get": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "List accessible captures",
+        "description": "Returns every persisted capture the authenticated caller can access, including captures they own directly and captures made visible through group grants.",
+        "operationId": "list_captures",
+        "responses": {
+          "200": {
+            "description": "Capture listing succeeded. Each item includes identity, file metadata, message totals, cached decode-sector counts, and the caller's effective permission for that capture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CaptureRecordDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated, so the service could not determine which persisted captures should be visible.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed to load the caller's accessible captures from the repository.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Upload and persist a capture",
+        "description": "Stores a packet capture in object storage, creates a persistent metadata record, decodes the capture into cached sectors, and returns the persisted capture record together with the first message page so the client can render immediately.",
+        "operationId": "upload_capture",
+        "requestBody": {
+          "description": "Multipart form-data payload containing the packet capture file to persist, decode, and seed with the first message page. The uploaded file must be provided in the `file` field.",
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ParseCaptureRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The capture was persisted successfully. The response includes the durable capture record, ownership metadata, decoded message counts, and the first paged window of parsed messages for immediate client use.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadCaptureResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The upload request was invalid, such as a missing `file` part, malformed multipart payload, or otherwise unsupported upload content.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated, so the server could not create a persisted capture owned by a user identity.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Persistence failed while writing the raw capture, decoding messages, caching decoded sectors, or committing metadata to the database.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/captures/{capture_id}": {
+      "delete": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Delete a persisted capture",
+        "description": "Deletes a persisted capture owned by the authenticated caller, including its raw object, cached decoded sectors, and metadata records.",
+        "operationId": "delete_capture",
+        "parameters": [
+          {
+            "name": "capture_id",
+            "in": "path",
+            "description": "Persistent capture id to delete.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The capture was deleted successfully. No response body is returned."
+          },
+          "401": {
+            "description": "The caller was not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only the capture owner may delete the capture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No persisted capture matching the supplied id was found for the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while deleting raw objects, decoded sectors, or metadata.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/captures/{capture_id}/messages": {
+      "get": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Page through decoded messages for a persisted capture",
+        "description": "Returns a filtered window of decoded messages for a persisted capture. The response includes totals, active filters, protocol summaries, and `nextOffset` so clients can implement incremental loading, jump-to, and server-side search.",
+        "operationId": "list_capture_messages",
+        "parameters": [
+          {
+            "name": "capture_id",
+            "in": "path",
+            "description": "Persistent capture id to page through decoded messages for.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Zero-based offset into the filtered message set.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of messages to return. Values are capped server-side.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "description": "Optional free-text query matched against indexed sector search text.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "protocol",
+            "in": "query",
+            "description": "Optional top-level protocol filter such as TCP, UDP, or IPV4.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "description": "Optional comma-separated source endpoint values such as 192.168.0.1 or aa:bb:cc:dd:ee:ff.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "destination",
+            "in": "query",
+            "description": "Optional comma-separated destination endpoint values such as 192.168.0.10 or ff:ff:ff:ff:ff:ff.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expression",
+            "in": "query",
+            "description": "Optional boolean-like expression evaluated server-side against each message's flattened signals.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The requested page was loaded successfully. The response includes the current page of messages, total matching counts, protocol histogram data, the applied filters, and the next offset when more results remain.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParsedCaptureMessagesPageDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated, so the service could not authorize paged access to the capture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No persisted capture matching the supplied id was found for the caller, or the caller lacks permission to access it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while reading filtered sector metadata, loading cached decoded sectors, or constructing the paged message response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/captures/{capture_id}/parsed": {
+      "get": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Return a fully materialized persisted capture",
+        "description": "Loads a persisted capture and returns every decoded message in a single response. This route is only suitable for smaller captures; larger captures must be consumed through the paged messages endpoint.",
+        "operationId": "parse_saved_capture",
+        "parameters": [
+          {
+            "name": "capture_id",
+            "in": "path",
+            "description": "Persistent capture id to fully materialize into a single response.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The persisted capture was loaded successfully and returned as a single fully decoded response, including every parsed message and protocol summary.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParsedCaptureDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The capture exists but is too large for a single-response materialization. Clients should switch to `/captures/{capture_id}/messages` with paging parameters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated, so the service could not authorize access to the persisted capture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No persisted capture matching the supplied id was found for the caller, or the caller lacks permission to access it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while loading decoded sectors from storage or constructing the full parsed capture response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/captures/{capture_id}/shares/groups": {
+      "post": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Share a capture with a group",
+        "description": "Creates or updates a group grant for a persisted capture. The caller must own the capture and also be able to manage the target group in order to assign a permission level.",
+        "operationId": "share_capture_with_group",
+        "parameters": [
+          {
+            "name": "capture_id",
+            "in": "path",
+            "description": "Persistent capture id to share with a group.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "JSON body naming the target group and the permission level that group should receive for the persisted capture.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareCaptureWithGroupRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The share grant was created successfully. The response includes the capture id, target group id and name, granted permission level, and the timestamp of the resulting grant record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureGroupGrantDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body was invalid, such as a malformed group id or unsupported permission payload.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated, so the service could not authorize capture sharing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller either does not own the capture or lacks permission to manage the target group.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while creating or updating the persisted capture-to-group grant in the repository.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/captures/{capture_id}/signals/evaluate": {
+      "post": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Evaluate a derived signal across a persisted capture",
+        "description": "Loads decoded sectors for a persisted capture, evaluates the supplied value and include expressions on the server, and returns timestamped signal points for the entire accessible capture.",
+        "operationId": "evaluate_capture_signal",
+        "parameters": [
+          {
+            "name": "capture_id",
+            "in": "path",
+            "description": "Persistent capture id to evaluate the derived signal against.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluateCaptureSignalRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signal evaluation completed successfully across the persisted capture.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluateCaptureSignalResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The signal request was invalid, for example because the value expression was blank or malformed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No persisted capture matching the supplied id was found for the caller, or the caller lacks permission to access it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while loading decoded sectors or evaluating the signal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/databases": {
+      "get": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "List protocol databases",
+        "description": "Returns the authenticated caller's uploaded protocol databases, currently focused on DBC files used during capture decode.",
+        "operationId": "list_databases",
+        "responses": {
+          "200": {
+            "description": "Protocol databases were listed successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProtocolDatabaseRecordDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while loading protocol databases.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Upload a protocol database",
+        "description": "Stores a protocol database file, currently DBC-focused, so future capture decodes for the authenticated caller can use it automatically.",
+        "operationId": "upload_database",
+        "requestBody": {
+          "description": "Multipart form-data payload containing the database file in the `file` field.",
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadProtocolDatabaseRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The protocol database was uploaded successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadProtocolDatabaseResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The upload request was invalid or the file type is unsupported.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while persisting the protocol database.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/evaluate-expression": {
+      "post": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Evaluate an expression against decoded messages",
+        "description": "Runs a boolean-like expression against the flattened signal map of each provided message and returns the ids of the messages that matched. The endpoint does not fetch captures from storage; it only evaluates the request payload supplied by the caller.",
+        "operationId": "evaluate_expression",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluateExpressionRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Expression evaluation completed successfully. The response contains the number of matching messages together with the ids of the messages whose flattened signals satisfied the expression.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluateExpressionResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The expression request was invalid, for example because the payload structure was malformed or the expression could not be interpreted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/evaluate-signal": {
+      "post": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Evaluate a signal against decoded messages",
+        "description": "Runs a value expression and an include-expression against the flattened signal map of each provided message and returns the resulting signal points.",
+        "operationId": "evaluate_signal",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluateSignalRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signal evaluation completed successfully. The response contains one point per included message for which the value expression produced a result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluateSignalResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The signal request was invalid, for example because the value expression was blank or the payload could not be interpreted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/fleets": {
+      "post": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Create a fleet",
+        "operationId": "create_fleet",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFleetRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The fleet was created successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetRecordDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while creating the fleet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/fleets/{fleet_id}/teams": {
+      "get": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "List fleet team access",
+        "operationId": "list_fleet_team_access",
+        "parameters": [
+          {
+            "name": "fleet_id",
+            "in": "path",
+            "description": "Persistent fleet id whose team grants should be listed.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Fleet team grants were loaded successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ScopedTeamAccessDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not have permission to manage this fleet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while loading fleet team grants.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Grant or update fleet team access",
+        "operationId": "grant_fleet_team_access",
+        "parameters": [
+          {
+            "name": "fleet_id",
+            "in": "path",
+            "description": "Persistent fleet id receiving the team grant.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantScopedTeamAccessRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Fleet team access was granted or updated successfully."
+          },
+          "400": {
+            "description": "The request body was invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not have permission to manage this fleet or team.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while writing the fleet team grant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/fleets/{fleet_id}/users": {
+      "get": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "List fleet user access",
+        "operationId": "list_fleet_user_access",
+        "parameters": [
+          {
+            "name": "fleet_id",
+            "in": "path",
+            "description": "Persistent fleet id whose user grants should be listed.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Fleet access grants were loaded successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ScopedUserAccessDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not have permission to manage this fleet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while loading fleet grants.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Grant or update fleet user access",
+        "operationId": "grant_fleet_user_access",
+        "parameters": [
+          {
+            "name": "fleet_id",
+            "in": "path",
+            "description": "Persistent fleet id receiving the user grant.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantScopedUserAccessRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Fleet access was granted or updated successfully."
+          },
+          "400": {
+            "description": "The request body was invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not have permission to manage this fleet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while writing the fleet grant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/groups": {
+      "get": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "List groups for the current user",
+        "description": "Returns every collaboration group the authenticated caller belongs to, including the caller's membership role and the current group member roster.",
+        "operationId": "list_groups",
+        "responses": {
+          "200": {
+            "description": "Group listing succeeded. Each group includes its persisted metadata, the caller's membership role, and the currently resolved set of group members.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GroupDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated, so the service could not determine which groups should be visible.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while loading group memberships or member rosters from the repository.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Create a collaboration group",
+        "description": "Creates a new group owned by the authenticated caller. The creator is added as the initial owner and the response returns the fully populated group record, including the starting membership roster.",
+        "operationId": "create_group",
+        "requestBody": {
+          "description": "JSON body describing the group to create, including a required human-readable name and optional slug and description fields.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateGroupRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The group was created successfully. The response includes the persisted group id, slug, membership role for the caller, and the initial member list containing the owner.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body was invalid, such as a missing or blank group name after trimming.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated, so the service could not create a group tied to a user identity.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while creating the group or loading its initial membership state from the repository.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/groups/{group_id}/members": {
+      "post": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Add a member to a group",
+        "description": "Adds or updates a user membership for the target group. The caller must be allowed to manage the group, and the request may include optional identity fields used to seed or refresh the known user profile.",
+        "operationId": "add_group_member",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "description": "Persistent group id to add a member to.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "JSON body describing the user to add to the group, including the required subject and the role that should be granted within the group.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddGroupMemberRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The membership mutation succeeded. No response body is returned when the member was added or updated successfully."
+          },
+          "400": {
+            "description": "The request body was invalid, such as a missing or blank member subject.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated, so the service could not authorize a group membership change.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not have sufficient permissions to manage the specified group.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while ensuring the target user exists or while writing the membership update to the repository.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Check service health",
+        "description": "Returns a lightweight health payload that confirms the API process is running and identifies the service instance answering the request.",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "description": "Health probe succeeded. The response body indicates the service is up and includes the stable service name used by local tooling and observability.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/teams": {
+      "get": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "List teams for the current user",
+        "description": "Returns every team the authenticated caller belongs to, including the caller's membership role and the current team member roster.",
+        "operationId": "list_teams",
+        "responses": {
+          "200": {
+            "description": "Team listing succeeded. Each team includes its persisted metadata, the caller's membership role, and the currently resolved set of team members.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TeamDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated, so the service could not determine which teams should be visible.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while loading team memberships or member rosters from the repository.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Create a team",
+        "description": "Creates a new team owned by the authenticated caller. The creator is added as the initial owner and the response returns the fully populated team record, including the starting membership roster.",
+        "operationId": "create_team",
+        "requestBody": {
+          "description": "JSON body describing the team to create, including a required human-readable name and optional slug and description fields.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTeamRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The team was created successfully. The response includes the persisted team id, slug, membership role for the caller, and the initial member list containing the owner.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request body was invalid, such as a missing or blank team name after trimming.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated, so the service could not create a team tied to a user identity.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while creating the team or loading its initial membership state from the repository.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/teams/{team_id}/members": {
+      "post": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Add a member to a team",
+        "description": "Adds or updates a user membership for the target team. The caller must be allowed to manage the team, and the request may include optional identity fields used to seed or refresh the known user profile.",
+        "operationId": "add_team_member",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "description": "Persistent team id to add a member to.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "JSON body describing the user to add to the team, including the required subject and the role that should be granted within the team.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddTeamMemberRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The membership mutation succeeded. No response body is returned when the member was added or updated successfully."
+          },
+          "400": {
+            "description": "The request body was invalid, such as a missing or blank member subject.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated, so the service could not authorize a team membership change.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not have sufficient permissions to manage the specified team.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while ensuring the target user exists or while writing the membership update to the repository.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vehicle-context": {
+      "get": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "List fleets, vehicles, and vehicle instances",
+        "description": "Returns the authenticated caller's persisted fleet hierarchy so protocol overlays and decode selection can target a whole fleet, a vehicle, or a specific instance.",
+        "operationId": "list_vehicle_context",
+        "responses": {
+          "200": {
+            "description": "The fleet hierarchy was loaded successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FleetRecordDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while loading the fleet hierarchy.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vehicle-instances": {
+      "post": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Create a vehicle instance",
+        "operationId": "create_vehicle_instance",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateVehicleInstanceRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The vehicle instance was created successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleInstanceRecordDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while creating the vehicle instance.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vehicles": {
+      "post": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Create a vehicle",
+        "operationId": "create_vehicle",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateVehicleRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The vehicle was created successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleRecordDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while creating the vehicle.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vehicles/{vehicle_id}/teams": {
+      "get": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "List vehicle team access",
+        "operationId": "list_vehicle_team_access",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "Persistent vehicle id whose team grants should be listed.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Vehicle team grants were loaded successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ScopedTeamAccessDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not have permission to manage this vehicle.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while loading vehicle team grants.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Grant or update vehicle team access",
+        "operationId": "grant_vehicle_team_access",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "Persistent vehicle id receiving the team grant.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantScopedTeamAccessRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Vehicle team access was granted or updated successfully."
+          },
+          "400": {
+            "description": "The request body was invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not have permission to manage this vehicle or team.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while writing the vehicle team grant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vehicles/{vehicle_id}/users": {
+      "get": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "List vehicle user access",
+        "operationId": "list_vehicle_user_access",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "Persistent vehicle id whose user grants should be listed.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Vehicle access grants were loaded successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ScopedUserAccessDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not have permission to manage this vehicle.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while loading vehicle grants.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Grant or update vehicle user access",
+        "operationId": "grant_vehicle_user_access",
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "description": "Persistent vehicle id receiving the user grant.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantScopedUserAccessRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Vehicle access was granted or updated successfully."
+          },
+          "400": {
+            "description": "The request body was invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not have permission to manage this vehicle.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while writing the vehicle grant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AccessPolicyDto": {
+        "type": "object",
+        "required": [
+          "canView",
+          "canCreate",
+          "canEdit",
+          "canDelete"
+        ],
+        "properties": {
+          "canCreate": {
+            "type": "boolean",
+            "description": "Whether the granted principal can create child records or related uploads under the target resource.",
+            "example": false
+          },
+          "canDelete": {
+            "type": "boolean",
+            "description": "Whether the granted principal can delete the target resource.",
+            "example": false
+          },
+          "canEdit": {
+            "type": "boolean",
+            "description": "Whether the granted principal can edit the target resource or related data.",
+            "example": false
+          },
+          "canView": {
+            "type": "boolean",
+            "description": "Whether the granted principal can view the target resource.",
+            "example": true
+          }
+        }
+      },
+      "AddGroupMemberRequestDto": {
+        "type": "object",
+        "required": [
+          "subject",
+          "role"
+        ],
+        "properties": {
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional display name shown in group membership views.",
+            "example": "Jane Doe"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional e-mail used to seed or refresh the stored user profile.",
+            "example": "user@example.com"
+          },
+          "preferredUsername": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional login or preferred username stored for later display.",
+            "example": "jdoe"
+          },
+          "role": {
+            "$ref": "#/components/schemas/GroupRoleDto",
+            "description": "Role to grant to the member within the target group."
+          },
+          "subject": {
+            "type": "string",
+            "description": "External auth subject for the user being added to the group.",
+            "example": "5ac0f3db-bad0-4e60-a2eb-5e899ce5296f"
+          }
+        }
+      },
+      "AddTeamMemberRequestDto": {
+        "type": "object",
+        "required": [
+          "subject",
+          "role"
+        ],
+        "properties": {
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional display name shown in team membership views.",
+            "example": "Jane Doe"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional e-mail used to seed or refresh the stored user profile.",
+            "example": "user@example.com"
+          },
+          "preferredUsername": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional login or preferred username stored for later display.",
+            "example": "jdoe"
+          },
+          "role": {
+            "$ref": "#/components/schemas/GroupRoleDto",
+            "description": "Role to grant to the member within the target team."
+          },
+          "subject": {
+            "type": "string",
+            "description": "External auth subject for the user being added to the team.",
+            "example": "5ac0f3db-bad0-4e60-a2eb-5e899ce5296f"
+          }
+        }
+      },
+      "CaptureGroupGrantDto": {
+        "type": "object",
+        "required": [
+          "captureId",
+          "groupId",
+          "groupName",
+          "permission",
+          "grantedAt"
+        ],
+        "properties": {
+          "captureId": {
+            "type": "string",
+            "description": "Capture id the grant applies to.",
+            "example": "20f6a030-c353-45ca-8dfa-f35fa8351dc5"
+          },
+          "grantedAt": {
+            "type": "string",
+            "description": "Timestamp when the grant was created or last updated.",
+            "example": "2026-03-23T11:47:02.000000000+00:00"
+          },
+          "groupId": {
+            "type": "string",
+            "description": "Group id receiving the grant.",
+            "example": "1123d6e3-981b-4e53-af19-b3ae95db52c7"
+          },
+          "groupName": {
+            "type": "string",
+            "description": "Resolved group name included for immediate UI display.",
+            "example": "Powertrain Team"
+          },
+          "permission": {
+            "$ref": "#/components/schemas/PermissionLevelDto",
+            "description": "Permission level granted to the group for this capture."
+          }
+        }
+      },
+      "CaptureRecordDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "ownerSubject",
+          "fileName",
+          "fileSize",
+          "checksumSha256",
+          "uploadedAt",
+          "totalMessageCount",
+          "decodedSectorCount",
+          "effectivePermission"
+        ],
+        "properties": {
+          "checksumSha256": {
+            "type": "string",
+            "description": "SHA-256 checksum of the uploaded raw capture used for integrity and de-duplication workflows.",
+            "example": "f84c62df6f8fc8dbbda6f2f6f8c6dd42c9a5d4af6eb8ee85f8d554ad71138b28"
+          },
+          "contentType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Detected or supplied content type for the uploaded capture object."
+          },
+          "decodedSectorCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of cached decoded sectors/pages currently materialized for this capture.",
+            "example": 74
+          },
+          "effectivePermission": {
+            "type": "string",
+            "description": "Effective permission of the current caller with respect to this capture.",
+            "example": "owner"
+          },
+          "fileName": {
+            "type": "string",
+            "description": "Original capture filename stored with the record.",
+            "example": "capture-session-01.pcapng"
+          },
+          "fileSize": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Raw capture file size in bytes.",
+            "example": 24576
+          },
+          "fleetId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional fleet resolved from the selected vehicle instance when the capture was ingested."
+          },
+          "fleetName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "Persistent capture id used for subsequent read, paging, and sharing operations.",
+            "example": "20f6a030-c353-45ca-8dfa-f35fa8351dc5"
+          },
+          "ownerDisplayName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional human-readable owner name derived from the authenticated identity provider profile."
+          },
+          "ownerSubject": {
+            "type": "string",
+            "description": "External auth subject that owns the uploaded capture.",
+            "example": "5ac0f3db-bad0-4e60-a2eb-5e899ce5296f"
+          },
+          "totalMessageCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total number of decoded messages available for this capture.",
+            "example": 18342
+          },
+          "uploadedAt": {
+            "type": "string",
+            "description": "Timestamp when the capture record was persisted.",
+            "example": "2026-03-23T11:44:18.000000000+00:00"
+          },
+          "vehicleId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional vehicle resolved from the selected vehicle instance when the capture was ingested."
+          },
+          "vehicleInstanceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional concrete vehicle instance that scoped protocol loading for this capture."
+          },
+          "vehicleInstanceName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vehicleName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CreateFleetRequestDto": {
+        "type": "object",
+        "required": [
+          "name",
+          "slug"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "example": "Validation Fleet"
+          },
+          "slug": {
+            "type": "string",
+            "example": "validation-fleet"
+          }
+        }
+      },
+      "CreateGroupRequestDto": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional free-form description explaining the purpose or membership of the group.",
+            "example": "Engine and drivetrain engineers reviewing shared captures."
+          },
+          "name": {
+            "type": "string",
+            "description": "Human-readable group name shown in collaboration UIs.",
+            "example": "Powertrain Team"
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional stable slug to use instead of deriving one from the group name.",
+            "example": "powertrain-team"
+          }
+        }
+      },
+      "CreateTeamRequestDto": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional free-form description explaining the purpose of the team.",
+            "example": "Engine and drivetrain engineers reviewing fleet data."
+          },
+          "name": {
+            "type": "string",
+            "description": "Human-readable team name shown in collaboration UIs.",
+            "example": "Powertrain Team"
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional stable slug to use instead of deriving one from the team name.",
+            "example": "powertrain-team"
+          }
+        }
+      },
+      "CreateVehicleInstanceRequestDto": {
+        "type": "object",
+        "required": [
+          "vehicleId",
+          "name",
+          "instanceKey"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "instanceKey": {
+            "type": "string",
+            "example": "mule-07"
+          },
+          "name": {
+            "type": "string",
+            "example": "Prototype Mule"
+          },
+          "vehicleId": {
+            "type": "string",
+            "example": "966b2aaf-61d6-49f0-bd89-c71cb1e0ab31"
+          }
+        }
+      },
+      "CreateVehicleRequestDto": {
+        "type": "object",
+        "required": [
+          "fleetId",
+          "name",
+          "slug"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fleetId": {
+            "type": "string",
+            "example": "1123d6e3-981b-4e53-af19-b3ae95db52c7"
+          },
+          "name": {
+            "type": "string",
+            "example": "Prototype Platform"
+          },
+          "slug": {
+            "type": "string",
+            "example": "prototype-platform"
+          }
+        }
+      },
+      "ErrorResponseDto": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Human-readable error message describing why the request failed.",
+            "example": "multipart field `file` is required"
+          }
+        }
+      },
+      "EvaluateCaptureSignalPointDto": {
+        "type": "object",
+        "required": [
+          "messageId",
+          "index",
+          "timestamp",
+          "value"
+        ],
+        "properties": {
+          "index": {
+            "type": "integer",
+            "description": "Zero-based message index within the decoded capture.",
+            "example": 42,
+            "minimum": 0
+          },
+          "messageId": {
+            "type": "string",
+            "description": "Message identifier used by the client to associate the returned point with an existing decoded message.",
+            "example": "msg-42"
+          },
+          "timestamp": {
+            "type": "string",
+            "description": "Timestamp associated with the message that produced the point.",
+            "example": "2026-03-23T09:14:52.123456789+00:00"
+          },
+          "value": {
+            "$ref": "#/components/schemas/SignalValueDto",
+            "description": "Signal value produced by evaluating `valueExpression` for this message."
+          }
+        }
+      },
+      "EvaluateCaptureSignalRequestDto": {
+        "type": "object",
+        "required": [
+          "valueExpression",
+          "includeExpression"
+        ],
+        "properties": {
+          "includeExpression": {
+            "type": "string",
+            "description": "Boolean-like expression used to decide whether a persisted message participates in the signal.",
+            "example": "dhcp || udp.dstport == 67"
+          },
+          "valueExpression": {
+            "type": "string",
+            "description": "Expression evaluated for each included persisted message to compute the signal value.",
+            "example": "udp.length * 8"
+          }
+        }
+      },
+      "EvaluateCaptureSignalResponseDto": {
+        "type": "object",
+        "required": [
+          "matchedCount",
+          "points"
+        ],
+        "properties": {
+          "matchedCount": {
+            "type": "integer",
+            "description": "Number of returned signal points.",
+            "example": 3,
+            "minimum": 0
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvaluateCaptureSignalPointDto"
+            },
+            "description": "Timestamped points returned for the persisted capture."
+          }
+        }
+      },
+      "EvaluateExpressionRequestDto": {
+        "type": "object",
+        "required": [
+          "expression",
+          "messages"
+        ],
+        "properties": {
+          "expression": {
+            "type": "string",
+            "description": "Boolean-like expression evaluated against each message's flattened signal map.",
+            "example": "tcp.dst_port == 443 && ipv4.ttl > 1"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExpressionFilterMessageDto"
+            },
+            "description": "Messages to evaluate. Only the supplied messages participate in matching."
+          }
+        }
+      },
+      "EvaluateExpressionResponseDto": {
+        "type": "object",
+        "required": [
+          "matchedCount",
+          "matchingIds"
+        ],
+        "properties": {
+          "matchedCount": {
+            "type": "integer",
+            "description": "Number of input messages whose flattened signals satisfied the expression.",
+            "example": 3,
+            "minimum": 0
+          },
+          "matchingIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ids of the messages that matched the expression, in the same logical message id space used by the client."
+          }
+        }
+      },
+      "EvaluateSignalPointDto": {
+        "type": "object",
+        "required": [
+          "messageId",
+          "value"
+        ],
+        "properties": {
+          "messageId": {
+            "type": "string",
+            "description": "Message identifier used by the client to associate the returned point with an existing decoded message.",
+            "example": "msg-42"
+          },
+          "value": {
+            "$ref": "#/components/schemas/SignalValueDto",
+            "description": "Signal value produced by evaluating `valueExpression` for this message."
+          }
+        }
+      },
+      "EvaluateSignalRequestDto": {
+        "type": "object",
+        "required": [
+          "valueExpression",
+          "includeExpression",
+          "messages"
+        ],
+        "properties": {
+          "includeExpression": {
+            "type": "string",
+            "description": "Boolean-like expression used to decide whether a message participates in the signal.",
+            "example": "dhcp || udp.dstport == 67"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExpressionFilterMessageDto"
+            },
+            "description": "Messages to evaluate. Only the supplied messages participate in matching."
+          },
+          "valueExpression": {
+            "type": "string",
+            "description": "Expression evaluated for each included message to compute the signal value.",
+            "example": "udp.length * 8"
+          }
+        }
+      },
+      "EvaluateSignalResponseDto": {
+        "type": "object",
+        "required": [
+          "matchedCount",
+          "points"
+        ],
+        "properties": {
+          "matchedCount": {
+            "type": "integer",
+            "description": "Number of returned signal points.",
+            "example": 3,
+            "minimum": 0
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvaluateSignalPointDto"
+            },
+            "description": "Points returned in the same logical message id space used by the client."
+          }
+        }
+      },
+      "ExpressionFilterMessageDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "flattenedSignals"
+        ],
+        "properties": {
+          "flattenedSignals": {
+            "type": "object",
+            "description": "Flat signal map made available to the expression evaluator for this message.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SignalValueDto"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "string",
+            "description": "Message identifier used when returning matching ids from expression evaluation.",
+            "example": "msg-42"
+          }
+        }
+      },
+      "FleetRecordDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "example": "2026-03-23T11:44:18.000000000+00:00"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "example": "1123d6e3-981b-4e53-af19-b3ae95db52c7"
+          },
+          "name": {
+            "type": "string",
+            "example": "Validation Fleet"
+          },
+          "slug": {
+            "type": "string",
+            "example": "validation-fleet"
+          },
+          "vehicles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VehicleRecordDto"
+            }
+          }
+        }
+      },
+      "GrantScopedTeamAccessRequestDto": {
+        "type": "object",
+        "required": [
+          "teamId",
+          "permissions"
+        ],
+        "properties": {
+          "permissions": {
+            "$ref": "#/components/schemas/AccessPolicyDto",
+            "description": "Explicit action permissions to grant on the selected fleet or vehicle."
+          },
+          "teamId": {
+            "type": "string",
+            "description": "Persistent team id receiving access.",
+            "example": "1123d6e3-981b-4e53-af19-b3ae95db52c7"
+          }
+        }
+      },
+      "GrantScopedUserAccessRequestDto": {
+        "type": "object",
+        "required": [
+          "subject",
+          "permissions"
+        ],
+        "properties": {
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional display name shown in access management views.",
+            "example": "Jane Doe"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional e-mail used to seed or refresh the stored user profile.",
+            "example": "user@example.com"
+          },
+          "permissions": {
+            "$ref": "#/components/schemas/AccessPolicyDto",
+            "description": "Explicit action permissions to grant on the selected fleet or vehicle."
+          },
+          "preferredUsername": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional login or preferred username stored for later display.",
+            "example": "jdoe"
+          },
+          "subject": {
+            "type": "string",
+            "description": "External auth subject for the user receiving access.",
+            "example": "5ac0f3db-bad0-4e60-a2eb-5e899ce5296f"
+          }
+        }
+      },
+      "GroupDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "membershipRole",
+          "members",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "description": "Timestamp when the group was created.",
+            "example": "2026-03-23T11:45:02.000000000+00:00"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional free-form description for the group."
+          },
+          "id": {
+            "type": "string",
+            "description": "Persistent group id.",
+            "example": "1123d6e3-981b-4e53-af19-b3ae95db52c7"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupMemberDto"
+            },
+            "description": "Current member list for the group."
+          },
+          "membershipRole": {
+            "$ref": "#/components/schemas/GroupRoleDto",
+            "description": "Current caller's membership role within this group."
+          },
+          "name": {
+            "type": "string",
+            "description": "Human-readable group name.",
+            "example": "Powertrain Team"
+          },
+          "slug": {
+            "type": "string",
+            "description": "Stable slug used for naming and future lookup use cases.",
+            "example": "powertrain-team"
+          }
+        }
+      },
+      "GroupMemberDto": {
+        "type": "object",
+        "required": [
+          "subject",
+          "role"
+        ],
+        "properties": {
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional display name shown in collaboration views."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional e-mail stored for the member when known."
+          },
+          "preferredUsername": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional username/preferred login name for the member."
+          },
+          "role": {
+            "$ref": "#/components/schemas/GroupRoleDto",
+            "description": "Role this user has inside the group."
+          },
+          "subject": {
+            "type": "string",
+            "description": "External auth subject for the group member.",
+            "example": "5ac0f3db-bad0-4e60-a2eb-5e899ce5296f"
+          }
+        }
+      },
+      "GroupRoleDto": {
+        "type": "string",
+        "enum": [
+          "owner",
+          "admin",
+          "member"
+        ]
+      },
+      "HealthResponseDto": {
+        "type": "object",
+        "required": [
+          "ok",
+          "service"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Whether the service considers itself healthy enough to respond.",
+            "example": true
+          },
+          "service": {
+            "type": "string",
+            "description": "Service identifier returned by the health endpoint.",
+            "example": "netalizer_server"
+          }
+        }
+      },
+      "MessagePageFiltersDto": {
+        "type": "object",
+        "properties": {
+          "destination": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Destination endpoint values applied server-side when building the current page."
+          },
+          "expression": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Expression filter applied server-side when building the current page, if any."
+          },
+          "protocol": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Protocol filter applied server-side when building the current page, if any."
+          },
+          "query": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Free-text query applied server-side when building the current page, if any."
+          },
+          "source": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Source endpoint values applied server-side when building the current page."
+          }
+        }
+      },
+      "ParseCaptureRequestDto": {
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "description": "Binary packet capture file included in a multipart form upload."
+          },
+          "vehicle_instance_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional concrete vehicle instance used to load fleet, vehicle, and instance-specific protocol overlays during decode."
+          }
+        }
+      },
+      "ParsedCaptureDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "fileName",
+          "fileSize",
+          "ingestedAt",
+          "messages",
+          "protocols"
+        ],
+        "properties": {
+          "fileName": {
+            "type": "string",
+            "description": "Original uploaded file name.",
+            "example": "sample.pcap"
+          },
+          "fileSize": {
+            "type": "integer",
+            "description": "Uploaded file size in bytes.",
+            "example": 24576,
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "description": "Transient capture identifier for stateless parse results.",
+            "example": "sample.pcap-24576"
+          },
+          "ingestedAt": {
+            "type": "string",
+            "description": "Server-side ingestion timestamp for this parse response.",
+            "example": "2026-03-23T09:15:02.000000000+00:00"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ParsedMessageDto"
+            },
+            "description": "All decoded messages in the capture. This response is intended for smaller or stateless parsing flows."
+          },
+          "protocols": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProtocolSummaryDto"
+            },
+            "description": "Protocol counts aggregated across the returned messages."
+          },
+          "signalFormats": {
+            "type": "object",
+            "description": "Shared formatting hints for flattened signals across this capture response.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ParsedCaptureMessagesPageDto": {
+        "type": "object",
+        "required": [
+          "captureId",
+          "fileName",
+          "fileSize",
+          "ingestedAt",
+          "totalMessages",
+          "totalMatchingMessages",
+          "totalSectors",
+          "offset",
+          "limit",
+          "filters",
+          "protocols",
+          "messages"
+        ],
+        "properties": {
+          "captureId": {
+            "type": "string",
+            "description": "Persistent capture id the page belongs to.",
+            "example": "20f6a030-c353-45ca-8dfa-f35fa8351dc5"
+          },
+          "fileName": {
+            "type": "string",
+            "description": "Original uploaded filename for the capture.",
+            "example": "capture-session-01.pcapng"
+          },
+          "fileSize": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Raw capture file size in bytes.",
+            "example": 24576
+          },
+          "filters": {
+            "$ref": "#/components/schemas/MessagePageFiltersDto",
+            "description": "Filter values the server actually applied when building this page."
+          },
+          "ingestedAt": {
+            "type": "string",
+            "description": "Timestamp when the persisted capture was ingested.",
+            "example": "2026-03-23T11:44:18.000000000+00:00"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of messages requested for this page.",
+            "example": 100,
+            "minimum": 0
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ParsedMessageDto"
+            },
+            "description": "Decoded messages contained in this page window."
+          },
+          "nextOffset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Offset to request for the next page, omitted when the current page reaches the end of the filtered result set.",
+            "minimum": 0
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Zero-based offset used to start this page within the filtered result set.",
+            "example": 0,
+            "minimum": 0
+          },
+          "protocols": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProtocolSummaryDto"
+            },
+            "description": "Protocol histogram for the capture scope returned alongside the page."
+          },
+          "signalFormats": {
+            "type": "object",
+            "description": "Shared formatting hints for flattened signals across this capture response.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "totalMatchingMessages": {
+            "type": "integer",
+            "description": "Number of messages matching the current server-side filter set.",
+            "example": 401,
+            "minimum": 0
+          },
+          "totalMessages": {
+            "type": "integer",
+            "description": "Total number of decoded messages in the capture, regardless of the current filters.",
+            "example": 18342,
+            "minimum": 0
+          },
+          "totalSectors": {
+            "type": "integer",
+            "description": "Number of cached decode sectors/pages tracked for this capture.",
+            "example": 74,
+            "minimum": 0
+          }
+        }
+      },
+      "ParsedMessageDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "index",
+          "timestamp",
+          "protocol",
+          "sizeBytes",
+          "rawHex",
+          "signalTree"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Stable message id inside the capture response.",
+            "example": "msg-0"
+          },
+          "index": {
+            "type": "integer",
+            "description": "Zero-based message index within the decoded capture.",
+            "example": 0,
+            "minimum": 0
+          },
+          "protocol": {
+            "type": "string",
+            "description": "Best-effort top-level protocol inferred from decoded tags.",
+            "example": "TCP"
+          },
+          "rawHex": {
+            "type": "string",
+            "description": "Hex dump of the raw frame bytes for detail inspection.",
+            "example": "01 00 00 00 00 67 e0 ef 2c 00 12 d6 87 03 00 ff ff ff ff"
+          },
+          "signalTree": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignalNodeDto"
+            },
+            "description": "Hierarchical signal tree preserved in parser order for UI rendering and local flattening."
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "description": "Raw frame size in bytes.",
+            "example": 98,
+            "minimum": 0
+          },
+          "timestamp": {
+            "type": "string",
+            "description": "Timestamp associated with the frame as parsed from the capture.",
+            "example": "2026-03-23T09:14:52.123456789+00:00"
+          }
+        }
+      },
+      "PermissionLevelDto": {
+        "type": "string",
+        "enum": [
+          "read",
+          "write",
+          "admin"
+        ]
+      },
+      "ProtocolDatabaseRecordDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "ownerSubject",
+          "name",
+          "fileSize",
+          "checksumSha256",
+          "fileKind",
+          "scopeKind",
+          "uploadedAt"
+        ],
+        "properties": {
+          "checksumSha256": {
+            "type": "string",
+            "example": "b0f52a8e7f3fb14a7ebd44b32f0f6c3d5097f68c22f91d3f6d8cb4db14b86f44"
+          },
+          "contentType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fileKind": {
+            "type": "string",
+            "example": "andf"
+          },
+          "fileSize": {
+            "type": "integer",
+            "format": "int64",
+            "example": 48192
+          },
+          "fleetId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fleetName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "example": "20f6a030-c353-45ca-8dfa-f35fa8351dc5"
+          },
+          "name": {
+            "type": "string",
+            "example": "vehicle-powertrain.dbc"
+          },
+          "ownerDisplayName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ownerSubject": {
+            "type": "string",
+            "example": "5ac0f3db-bad0-4e60-a2eb-5e899ce5296f"
+          },
+          "scopeKind": {
+            "type": "string",
+            "example": "vehicle_instance"
+          },
+          "uploadedAt": {
+            "type": "string",
+            "example": "2026-03-25T09:15:02.000000000+00:00"
+          },
+          "vehicleId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vehicleInstanceId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vehicleInstanceName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vehicleName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ProtocolSummaryDto": {
+        "type": "object",
+        "required": [
+          "name",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "Number of messages in the current response scope attributed to this protocol.",
+            "example": 24,
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "Protocol name as displayed in summary charts and filters.",
+            "example": "TCP"
+          }
+        }
+      },
+      "ScopedTeamAccessDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "permissions",
+          "grantedAt"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional team description."
+          },
+          "grantedAt": {
+            "type": "string",
+            "description": "Timestamp when the grant was created or last updated.",
+            "example": "2026-03-23T11:47:02.000000000+00:00"
+          },
+          "id": {
+            "type": "string",
+            "description": "Persistent team id receiving access.",
+            "example": "1123d6e3-981b-4e53-af19-b3ae95db52c7"
+          },
+          "name": {
+            "type": "string",
+            "description": "Human-readable team name.",
+            "example": "Powertrain Team"
+          },
+          "permissions": {
+            "$ref": "#/components/schemas/AccessPolicyDto",
+            "description": "Explicit action permissions the team currently has on the selected fleet or vehicle."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Stable team slug.",
+            "example": "powertrain-team"
+          }
+        }
+      },
+      "ScopedUserAccessDto": {
+        "type": "object",
+        "required": [
+          "subject",
+          "permissions",
+          "grantedAt"
+        ],
+        "properties": {
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional display name shown in access management views."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional e-mail stored for the granted user when known."
+          },
+          "grantedAt": {
+            "type": "string",
+            "description": "Timestamp when the grant was created or last updated.",
+            "example": "2026-03-23T11:47:02.000000000+00:00"
+          },
+          "permissions": {
+            "$ref": "#/components/schemas/AccessPolicyDto",
+            "description": "Explicit action permissions the user currently has on the selected fleet or vehicle."
+          },
+          "preferredUsername": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional username or login associated with the granted user."
+          },
+          "subject": {
+            "type": "string",
+            "description": "External auth subject for the granted user.",
+            "example": "5ac0f3db-bad0-4e60-a2eb-5e899ce5296f"
+          }
+        }
+      },
+      "ShareCaptureWithGroupRequestDto": {
+        "type": "object",
+        "required": [
+          "groupId",
+          "permission"
+        ],
+        "properties": {
+          "groupId": {
+            "type": "string",
+            "description": "Target group id that should receive the capture grant.",
+            "example": "1123d6e3-981b-4e53-af19-b3ae95db52c7"
+          },
+          "permission": {
+            "$ref": "#/components/schemas/PermissionLevelDto",
+            "description": "Permission level the target group should receive for the shared capture."
+          }
+        }
+      },
+      "SignalNodeDto": {
+        "type": "object",
+        "required": [
+          "name",
+          "path"
+        ],
+        "properties": {
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignalNodeDto"
+            },
+            "description": "Nested decoded child signals under this node."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name for this node segment.",
+            "example": "src"
+          },
+          "path": {
+            "type": "string",
+            "description": "Full dotted signal path from the decoded message root.",
+            "example": "ipv4.src"
+          },
+          "value": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SignalValueDto",
+                "description": "Decoded scalar value when this node is a leaf or carries a direct value."
+              }
+            ]
+          }
+        }
+      },
+      "SignalValueDto": {
+        "oneOf": [
+          {
+            "type": "number",
+            "format": "double"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "boolean"
+          }
+        ]
+      },
+      "TeamDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "membershipRole",
+          "members",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "description": "Timestamp when the team was created.",
+            "example": "2026-03-23T11:45:02.000000000+00:00"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional free-form description for the team."
+          },
+          "id": {
+            "type": "string",
+            "description": "Persistent team id.",
+            "example": "1123d6e3-981b-4e53-af19-b3ae95db52c7"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeamMemberDto"
+            },
+            "description": "Current team members."
+          },
+          "membershipRole": {
+            "$ref": "#/components/schemas/GroupRoleDto",
+            "description": "Current caller's membership role within this team."
+          },
+          "name": {
+            "type": "string",
+            "description": "Human-readable team name.",
+            "example": "Powertrain Team"
+          },
+          "slug": {
+            "type": "string",
+            "description": "Stable slug used for naming and lookup.",
+            "example": "powertrain-team"
+          }
+        }
+      },
+      "TeamMemberDto": {
+        "type": "object",
+        "required": [
+          "subject",
+          "role"
+        ],
+        "properties": {
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional display name shown in collaboration views."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional e-mail stored for the member when known."
+          },
+          "preferredUsername": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional username or preferred login associated with the member."
+          },
+          "role": {
+            "$ref": "#/components/schemas/GroupRoleDto",
+            "description": "Role this user has inside the team."
+          },
+          "subject": {
+            "type": "string",
+            "description": "External auth subject for the team member.",
+            "example": "5ac0f3db-bad0-4e60-a2eb-5e899ce5296f"
+          }
+        }
+      },
+      "UploadCaptureResponseDto": {
+        "type": "object",
+        "required": [
+          "capture",
+          "firstPage"
+        ],
+        "properties": {
+          "capture": {
+            "$ref": "#/components/schemas/CaptureRecordDto",
+            "description": "Persistent capture metadata created by the upload."
+          },
+          "firstPage": {
+            "$ref": "#/components/schemas/ParsedCaptureMessagesPageDto",
+            "description": "First page of decoded messages returned immediately so the client can render without an extra round trip."
+          }
+        }
+      },
+      "UploadProtocolDatabaseRequestDto": {
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary"
+          },
+          "fleet_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scope_kind": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vehicle_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vehicle_instance_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "UploadProtocolDatabaseResponseDto": {
+        "type": "object",
+        "required": [
+          "database"
+        ],
+        "properties": {
+          "database": {
+            "$ref": "#/components/schemas/ProtocolDatabaseRecordDto"
+          }
+        }
+      },
+      "VehicleInstanceRecordDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "vehicleId",
+          "name",
+          "instanceKey",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "example": "2026-03-23T11:44:18.000000000+00:00"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "example": "20f6a030-c353-45ca-8dfa-f35fa8351dc5"
+          },
+          "instanceKey": {
+            "type": "string",
+            "example": "mule-07"
+          },
+          "name": {
+            "type": "string",
+            "example": "Prototype Mule"
+          },
+          "vehicleId": {
+            "type": "string",
+            "example": "966b2aaf-61d6-49f0-bd89-c71cb1e0ab31"
+          }
+        }
+      },
+      "VehicleRecordDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "fleetId",
+          "name",
+          "slug",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "example": "2026-03-23T11:44:18.000000000+00:00"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fleetId": {
+            "type": "string",
+            "example": "1123d6e3-981b-4e53-af19-b3ae95db52c7"
+          },
+          "id": {
+            "type": "string",
+            "example": "966b2aaf-61d6-49f0-bd89-c71cb1e0ab31"
+          },
+          "instances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VehicleInstanceRecordDto"
+            }
+          },
+          "name": {
+            "type": "string",
+            "example": "Prototype Platform"
+          },
+          "slug": {
+            "type": "string",
+            "example": "prototype-platform"
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "netalizer_server",
+      "description": "Endpoints for ingesting packet captures, decoding packets into flattened and hierarchical signal views, evaluating expressions, and managing persisted capture ownership and group sharing."
+    }
+  ]
+}

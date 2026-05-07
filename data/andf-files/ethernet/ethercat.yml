@@ -5,13 +5,13 @@ defaults:
 hooks:
   - expression: eth.type == 0x88A4
     location: eth.payload
-    decoding: Decoding
+    decoding: EtherCAT
   - expression: udp.port == 0x88A4
     location: udp.payload
-    decoding: Decoding
+    decoding: EtherCAT
 
 decodings:
-  Decoding:
+  EtherCAT:
     name: EtherCAT
     fields:
       - name: Length
@@ -108,9 +108,9 @@ decodings:
         name: ADP
         length: 16
         enable: >-
-          ^.cmd == #Ethercat_CMD_APRD || ^.cmd == #Ethercat_CMD_FPRD ||
-          ^.cmd == #Ethercat_CMD_BRD || ^.cmd == #Ethercat_CMD_APWR || ^.cmd
-          == #Ethercat_CMD_FPWR || ^.cmd == #Ethercat_CMD_BWR || ^.cmd ==
+          ^.cmd == #Ethercat_CMD_APRD || ^.cmd == #Ethercat_CMD_FPRD || ^.cmd ==
+          #Ethercat_CMD_BRD || ^.cmd == #Ethercat_CMD_APWR || ^.cmd ==
+          #Ethercat_CMD_FPWR || ^.cmd == #Ethercat_CMD_BWR || ^.cmd ==
           #Ethercat_CMD_APRW || ^.cmd == #Ethercat_CMD_FPRW || ^.cmd ==
           #Ethercat_CMD_BRW || ^.cmd == #Ethercat_CMD_ARMW || ^.cmd ==
           #Ethercat_CMD_FRMW
@@ -118,9 +118,9 @@ decodings:
         name: ADO
         length: 16
         enable: >-
-          ^.cmd == #Ethercat_CMD_APRD || ^.cmd == #Ethercat_CMD_FPRD ||
-          ^.cmd == #Ethercat_CMD_BRD || ^.cmd == #Ethercat_CMD_APWR || ^.cmd
-          == #Ethercat_CMD_FPWR || ^.cmd == #Ethercat_CMD_BWR || ^.cmd ==
+          ^.cmd == #Ethercat_CMD_APRD || ^.cmd == #Ethercat_CMD_FPRD || ^.cmd ==
+          #Ethercat_CMD_BRD || ^.cmd == #Ethercat_CMD_APWR || ^.cmd ==
+          #Ethercat_CMD_FPWR || ^.cmd == #Ethercat_CMD_BWR || ^.cmd ==
           #Ethercat_CMD_APRW || ^.cmd == #Ethercat_CMD_FPRW || ^.cmd ==
           #Ethercat_CMD_BRW || ^.cmd == #Ethercat_CMD_ARMW || ^.cmd ==
           #Ethercat_CMD_FRMW
@@ -128,8 +128,8 @@ decodings:
         name: ADR
         length: 32
         enable: >-
-          ^.cmd == #Ethercat_CMD_LRD || ^.cmd == #Ethercat_CMD_LWR || ^.cmd
-          == #Ethercat_CMD_LRW
+          ^.cmd == #Ethercat_CMD_LRD || ^.cmd == #Ethercat_CMD_LWR || ^.cmd ==
+          #Ethercat_CMD_LRW
       - long_name: Length
         name: LEN
         length: 11

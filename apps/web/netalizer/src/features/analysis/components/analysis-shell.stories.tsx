@@ -9,6 +9,7 @@ const meta = {
   },
   args: {
     active: "messages",
+    hasVehicleDataSelection: true,
     capture: {
       fileName: "dhcp.pcap",
       fileSize: 1400,
@@ -38,15 +39,16 @@ export const Messages: Story = {
 
 export const NoCapture: Story = {
   args: {
-    active: "databases",
+    active: "vehicles",
+    hasVehicleDataSelection: false,
     capture: null,
     selectionSummary: null,
-    children: "Databases workspace content",
+    children: "Vehicles workspace content",
   },
   render: (args) => (
     <AnalysisShell {...args}>
       <div className="flex min-h-0 flex-1 items-center justify-center bg-card/20 text-sm text-muted-foreground">
-        Databases workspace content
+        Vehicles workspace content
       </div>
     </AnalysisShell>
   ),

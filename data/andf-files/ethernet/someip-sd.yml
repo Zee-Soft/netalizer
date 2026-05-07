@@ -5,40 +5,7 @@ defaults:
 hooks:
   - expression: someip.messageid.id == 0xffff8100
     location: someip.payload
-    decoding:
-      name: SOME/IP-SD
-      tag: someipsd
-      fields:
-        - name: Flags
-          fields:
-            - name: Reboot
-              short_name: Reboot
-              length: 1
-              summary: true
-              format: boolean
-            - name: Unicast
-              short_name: Unicast
-              length: 1
-              summary: true
-              format: boolean
-            - name: Reserved
-              length: 6
-              format: hex
-        - name: Reserved
-          length: 24
-          format: hex
-        - name: Length of Entries Array
-          tag: entries_len
-          length: 32
-        - extend: Entries
-          recursion:
-            type: for
-            expression: ^.entries_len / 16
-        - name: Length of Options Array
-          tag: options_len
-          length: 32
-        - extend: Options
-          length: ^.options_len * 8
+    decoding: SOME_IP_SD
 decodings:
   Entries:
     name: entries
@@ -228,3 +195,37 @@ decodings:
         short_name: Port
         length: 16
         summary: true
+  SOME_IP_SD:
+    name: SOME/IP-SD
+    tag: someipsd
+    fields:
+      - name: Flags
+        fields:
+          - name: Reboot
+            short_name: Reboot
+            length: 1
+            summary: true
+            format: boolean
+          - name: Unicast
+            short_name: Unicast
+            length: 1
+            summary: true
+            format: boolean
+          - name: Reserved
+            length: 6
+            format: hex
+      - name: Reserved
+        length: 24
+        format: hex
+      - name: Length of Entries Array
+        tag: entries_len
+        length: 32
+      - extend: Entries
+        recursion:
+          type: for
+          expression: ^.entries_len / 16
+      - name: Length of Options Array
+        tag: options_len
+        length: 32
+      - extend: Options
+        length: ^.options_len * 8

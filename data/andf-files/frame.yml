@@ -2,37 +2,39 @@ version: 1.0.0
 hooks:
   - expression: "1" # always true
     location: parser.main
-    decoding:
-      name: Frame
-      type: group
-      fields:
-        - name: version
-          length: 8
-        - name: timestamp
-          type: group
-          format: unix_timespec
-          fields:
-            - name: seconds
-              length: 64
-              format: unix_timestamp
-            - name: nanoseconds
-              length: 64
-        - name: type
-          length: 8
-          states:
-            - value: 0
-              name: Unknown
-            - value: 1
-              name: CAN
-            - value: 2
-              name: LIN
-            - value: 3
-              name: Ethernet
-        - name: network
-          length: 8
-        - name: Payload
-          tag: payload
-          length: "parser.main:length - (8 + 128 + 8 + 8)"
-          type: hook
-          perameters:
-            - ^.type
+    decoding: Frame
+decodings:
+  Frame:
+    name: Frame
+    type: group
+    fields:
+      - name: version
+        length: 8
+      - name: timestamp
+        type: group
+        format: unix_timespec
+        fields:
+          - name: seconds
+            length: 64
+            format: unix_timestamp
+          - name: nanoseconds
+            length: 64
+      - name: type
+        length: 8
+        states:
+          - value: 0
+            name: Unknown
+          - value: 1
+            name: CAN
+          - value: 2
+            name: LIN
+          - value: 3
+            name: Ethernet
+      - name: network
+        length: 8
+      - name: Payload
+        tag: payload
+        length: "parser.main:length - (8 + 128 + 8 + 8)"
+        type: hook
+        perameters:
+          - ^.type

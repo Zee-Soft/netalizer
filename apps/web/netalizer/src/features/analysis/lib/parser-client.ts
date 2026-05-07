@@ -2,9 +2,15 @@ import { createMockCapture } from '@/features/analysis/lib/mock-capture'
 import { hydrateParsedMessages } from '@/features/analysis/lib/message-signals'
 import type { operations } from '@/api/generated'
 import type {
+	AddTeamMemberInput,
+	GrantScopedUserAccessInput,
+	GrantScopedTeamAccessInput,
+	ScopedUserAccessRecord,
+	ScopedTeamAccessRecord,
 	CaptureUploadOptions,
 	CaptureSession,
 	CaptureRecord,
+	CreateTeamInput,
 	CreateFleetInput,
 	CreateVehicleInput,
 	CreateVehicleInstanceInput,
@@ -16,6 +22,7 @@ import type {
 	ProtocolDatabaseUploadOptions,
 	ProtocolDatabaseRecord,
 	SignalValue,
+	TeamRecord,
 	UploadCaptureResponse,
 	UploadProtocolDatabaseResponse,
 } from '@/features/analysis/types/analysis'
@@ -235,6 +242,188 @@ async function createVehicleInstanceViaApi(
 	}
 
 	return response.json() as Promise<CreateVehicleInstanceApiResponse>
+}
+
+async function listTeamsViaApi(apiBaseUrl: string): Promise<TeamRecord[]> {
+	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/teams`, {
+		method: 'GET',
+		headers: buildHeaders(),
+	})
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Team list request failed with status ${response.status}`)
+	}
+
+	return response.json() as Promise<TeamRecord[]>
+}
+
+async function createTeamViaApi(input: CreateTeamInput, apiBaseUrl: string): Promise<TeamRecord> {
+	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/teams`, {
+		method: 'POST',
+		headers: buildHeaders('application/json'),
+		body: JSON.stringify(input),
+	})
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Team create failed with status ${response.status}`)
+	}
+
+	return response.json() as Promise<TeamRecord>
+}
+
+async function addTeamMemberViaApi(
+	teamId: string,
+	input: AddTeamMemberInput,
+	apiBaseUrl: string,
+): Promise<void> {
+	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/teams/${teamId}/members`, {
+		method: 'POST',
+		headers: buildHeaders('application/json'),
+		body: JSON.stringify(input),
+	})
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Add team member failed with status ${response.status}`)
+	}
+}
+
+async function listFleetUserAccessViaApi(
+	fleetId: string,
+	apiBaseUrl: string,
+): Promise<ScopedUserAccessRecord[]> {
+	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/fleets/${fleetId}/users`, {
+		method: 'GET',
+		headers: buildHeaders(),
+	})
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Fleet access request failed with status ${response.status}`)
+	}
+
+	return response.json() as Promise<ScopedUserAccessRecord[]>
+}
+
+async function grantFleetUserAccessViaApi(
+	fleetId: string,
+	input: GrantScopedUserAccessInput,
+	apiBaseUrl: string,
+): Promise<void> {
+	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/fleets/${fleetId}/users`, {
+		method: 'POST',
+		headers: buildHeaders('application/json'),
+		body: JSON.stringify(input),
+	})
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Fleet access grant failed with status ${response.status}`)
+	}
+}
+
+async function listFleetTeamAccessViaApi(
+	fleetId: string,
+	apiBaseUrl: string,
+): Promise<ScopedTeamAccessRecord[]> {
+	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/fleets/${fleetId}/teams`, {
+		method: 'GET',
+		headers: buildHeaders(),
+	})
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Fleet team access request failed with status ${response.status}`)
+	}
+
+	return response.json() as Promise<ScopedTeamAccessRecord[]>
+}
+
+async function grantFleetTeamAccessViaApi(
+	fleetId: string,
+	input: GrantScopedTeamAccessInput,
+	apiBaseUrl: string,
+): Promise<void> {
+	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/fleets/${fleetId}/teams`, {
+		method: 'POST',
+		headers: buildHeaders('application/json'),
+		body: JSON.stringify(input),
+	})
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Fleet team access grant failed with status ${response.status}`)
+	}
+}
+
+async function listVehicleUserAccessViaApi(
+	vehicleId: string,
+	apiBaseUrl: string,
+): Promise<ScopedUserAccessRecord[]> {
+	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/vehicles/${vehicleId}/users`, {
+		method: 'GET',
+		headers: buildHeaders(),
+	})
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Vehicle access request failed with status ${response.status}`)
+	}
+
+	return response.json() as Promise<ScopedUserAccessRecord[]>
+}
+
+async function grantVehicleUserAccessViaApi(
+	vehicleId: string,
+	input: GrantScopedUserAccessInput,
+	apiBaseUrl: string,
+): Promise<void> {
+	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/vehicles/${vehicleId}/users`, {
+		method: 'POST',
+		headers: buildHeaders('application/json'),
+		body: JSON.stringify(input),
+	})
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Vehicle access grant failed with status ${response.status}`)
+	}
+}
+
+async function listVehicleTeamAccessViaApi(
+	vehicleId: string,
+	apiBaseUrl: string,
+): Promise<ScopedTeamAccessRecord[]> {
+	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/vehicles/${vehicleId}/teams`, {
+		method: 'GET',
+		headers: buildHeaders(),
+	})
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Vehicle team access request failed with status ${response.status}`)
+	}
+
+	return response.json() as Promise<ScopedTeamAccessRecord[]>
+}
+
+async function grantVehicleTeamAccessViaApi(
+	vehicleId: string,
+	input: GrantScopedTeamAccessInput,
+	apiBaseUrl: string,
+): Promise<void> {
+	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/vehicles/${vehicleId}/teams`, {
+		method: 'POST',
+		headers: buildHeaders('application/json'),
+		body: JSON.stringify(input),
+	})
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Vehicle team access grant failed with status ${response.status}`)
+	}
 }
 
 async function listCapturesViaApi(apiBaseUrl: string): Promise<CaptureRecord[]> {
@@ -493,6 +682,23 @@ export async function listProtocolDatabases(): Promise<ProtocolDatabaseRecord[]>
 	return listDatabasesViaApi(apiBaseUrl)
 }
 
+export async function fetchProtocolDatabaseContent(databaseId: string): Promise<{ content: string; fileName: string }> {
+	const apiBaseUrl = getApiBaseUrl()
+	const response = await fetch(
+		`${apiBaseUrl.replace(/\/$/, '')}/databases/${encodeURIComponent(databaseId)}/content`,
+		{ method: 'GET', headers: buildHeaders() },
+	)
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Protocol fetch failed with status ${response.status}`)
+	}
+	const disposition = response.headers.get('content-disposition') ?? ''
+	const match = disposition.match(/filename="?([^";]+)"?/i)
+	const fileName = match?.[1] ?? databaseId.replace(/^builtin:/, '')
+	const content = await response.text()
+	return { content, fileName }
+}
+
 export async function listVehicleContext(): Promise<FleetRecord[]> {
 	const apiBaseUrl = getApiBaseUrl()
 	return listVehicleContextViaApi(apiBaseUrl)
@@ -513,6 +719,75 @@ export async function createVehicleInstance(
 ): Promise<CreateVehicleInstanceApiResponse> {
 	const apiBaseUrl = getApiBaseUrl()
 	return createVehicleInstanceViaApi(input, apiBaseUrl)
+}
+
+export async function listTeams(): Promise<TeamRecord[]> {
+	const apiBaseUrl = getApiBaseUrl()
+	return listTeamsViaApi(apiBaseUrl)
+}
+
+export async function createTeam(input: CreateTeamInput): Promise<TeamRecord> {
+	const apiBaseUrl = getApiBaseUrl()
+	return createTeamViaApi(input, apiBaseUrl)
+}
+
+export async function addTeamMember(teamId: string, input: AddTeamMemberInput): Promise<void> {
+	const apiBaseUrl = getApiBaseUrl()
+	return addTeamMemberViaApi(teamId, input, apiBaseUrl)
+}
+
+export async function listFleetUserAccess(fleetId: string): Promise<ScopedUserAccessRecord[]> {
+	const apiBaseUrl = getApiBaseUrl()
+	return listFleetUserAccessViaApi(fleetId, apiBaseUrl)
+}
+
+export async function grantFleetUserAccess(
+	fleetId: string,
+	input: GrantScopedUserAccessInput,
+): Promise<void> {
+	const apiBaseUrl = getApiBaseUrl()
+	return grantFleetUserAccessViaApi(fleetId, input, apiBaseUrl)
+}
+
+export async function listFleetTeamAccess(fleetId: string): Promise<ScopedTeamAccessRecord[]> {
+	const apiBaseUrl = getApiBaseUrl()
+	return listFleetTeamAccessViaApi(fleetId, apiBaseUrl)
+}
+
+export async function grantFleetTeamAccess(
+	fleetId: string,
+	input: GrantScopedTeamAccessInput,
+): Promise<void> {
+	const apiBaseUrl = getApiBaseUrl()
+	return grantFleetTeamAccessViaApi(fleetId, input, apiBaseUrl)
+}
+
+export async function listVehicleUserAccess(vehicleId: string): Promise<ScopedUserAccessRecord[]> {
+	const apiBaseUrl = getApiBaseUrl()
+	return listVehicleUserAccessViaApi(vehicleId, apiBaseUrl)
+}
+
+export async function grantVehicleUserAccess(
+	vehicleId: string,
+	input: GrantScopedUserAccessInput,
+): Promise<void> {
+	const apiBaseUrl = getApiBaseUrl()
+	return grantVehicleUserAccessViaApi(vehicleId, input, apiBaseUrl)
+}
+
+export async function listVehicleTeamAccess(
+	vehicleId: string,
+): Promise<ScopedTeamAccessRecord[]> {
+	const apiBaseUrl = getApiBaseUrl()
+	return listVehicleTeamAccessViaApi(vehicleId, apiBaseUrl)
+}
+
+export async function grantVehicleTeamAccess(
+	vehicleId: string,
+	input: GrantScopedTeamAccessInput,
+): Promise<void> {
+	const apiBaseUrl = getApiBaseUrl()
+	return grantVehicleTeamAccessViaApi(vehicleId, input, apiBaseUrl)
 }
 
 export async function listCaptures(): Promise<CaptureRecord[]> {

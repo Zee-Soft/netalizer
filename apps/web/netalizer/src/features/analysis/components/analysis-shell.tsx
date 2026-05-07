@@ -1,4 +1,4 @@
-import { Database, FileUp, Network, Rows3, Waves } from "lucide-react";
+import { CarFront, FileArchive, FileUp, Network, Rows3, Settings2, Waves } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -11,27 +11,30 @@ function formatBytes(bytes?: number | null) {
 }
 
 type AnalysisShellProps = {
-  active: "messages" | "signals" | "databases";
+  active: "messages" | "signals" | "vehicles" | "protocols" | "settings";
   capture?: {
     fileName: string;
     fileSize: number;
     totalMessages?: number;
   } | null;
   selectionSummary?: string | null;
-  onOpenDataSelect: () => void;
+  hasVehicleDataSelection?: boolean;
+  onOpenDataSelect?: () => void;
   children: React.ReactNode;
 };
 
 const navItems = [
+  { key: "vehicles", to: "/vehicles", label: "Workspace", icon: CarFront },
+  { key: "protocols", to: "/protocols", label: "Protocols", icon: FileArchive },
   { key: "messages", to: "/messages", label: "Messages", icon: Rows3 },
   { key: "signals", to: "/signals", label: "Signals", icon: Waves },
-  { key: "databases", to: "/databases", label: "Protocols", icon: Database },
 ] as const;
 
 export function AnalysisShell({
   active,
   capture,
   selectionSummary,
+  hasVehicleDataSelection = true,
   onOpenDataSelect,
   children,
 }: AnalysisShellProps) {
@@ -49,6 +52,22 @@ export function AnalysisShell({
           <nav className="flex shrink-0 items-center rounded-lg border border-border/80 bg-background/65 p-1 shadow-sm">
             {navItems.map((item) => {
               const Icon = item.icon;
+              const isDisabled =
+                (item.key === "messages" || item.key === "signals") && !hasVehicleDataSelection;
+
+              if (isDisabled) {
+                return (
+                  <span
+                    key={item.key}
+                    className="inline-flex h-7 items-center gap-1.5 rounded-md border border-transparent px-3 text-[11px] font-medium text-muted-foreground/55"
+                    aria-disabled="true"
+                  >
+                    <Icon className="h-3 w-3" />
+                    {item.label}
+                  </span>
+                );
+              }
+
               return (
                 <NavLink
                   key={item.key}
@@ -95,15 +114,32 @@ export function AnalysisShell({
             </div>
           ) : null}
 
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 gap-1 px-2.5 text-[11px] text-muted-foreground hover:text-foreground"
-            onClick={onOpenDataSelect}
+          <NavLink
+            to="/settings"
+            className={({ isActive }) =>
+              cn(
+                "inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-[11px] font-medium transition-colors",
+                isActive || active === "settings"
+                  ? "border-primary/20 bg-primary/10 text-foreground"
+                  : "border-transparent text-muted-foreground hover:border-primary/20 hover:text-foreground",
+              )
+            }
           >
-            <FileUp className="h-3 w-3" />
-            New Data
-          </Button>
+            <Settings2 className="h-3 w-3" />
+            Settings
+          </NavLink>
+
+          {onOpenDataSelect ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 gap-1 px-2.5 text-[11px] text-muted-foreground hover:text-foreground"
+              onClick={onOpenDataSelect}
+            >
+              <FileUp className="h-3 w-3" />
+              New Data
+            </Button>
+          ) : null}
         </div>
       </header>
 

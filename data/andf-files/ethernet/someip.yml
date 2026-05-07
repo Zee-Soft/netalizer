@@ -4,15 +4,15 @@ hooks:
       ( udp.port >= 30490 && udp.port <= 30491 ) || ( udp.port >= 30501 &&
       udp.port <= 30504 )
     location: udp.payload
-    decoding: Decoding
+    decoding: SOMEIP
   - expression: >-
       ( tcp.port >= 30490 && tcp.port <= 30491 ) || ( tcp.port >= 30501 &&
       tcp.port <= 30504 )
     location: tcp.payload
-    decoding: Decoding
+    decoding: SOMEIP
 
 decodings:
-  Decoding:
+  SOMEIP:
     name: SOME/IP
     tag: someip
     fields:

@@ -2,10 +2,10 @@ version: 1.0.0
 hooks:
   - expression: eth.type == 0x86DD
     location: eth.payload
-    decoding: Decoding
+    decoding: IPv6
 
 decodings:
-  Decoding:
+  IPv6:
     long_name: Internet Protocol Version 6
     name: IPv6
     fields:
@@ -374,7 +374,8 @@ decodings:
             description: n-IP IPX in IP
           - value: 112
             name: VRRP
-            description: "Virtual Router Redundancy Protocol, Common Address Redundancy Protocol (not IANA assigned) \tVRRP:RFC 3768"
+            description: "Virtual Router Redundancy Protocol, Common Address Redundancy
+              Protocol (not IANA assigned) \tVRRP:RFC 3768"
           - value: 113
             name: PGM
             description: PGM Reliable Transport Protocol RFC 3208
@@ -410,7 +411,8 @@ decodings:
             description: Performance Transparency Protocol
           - value: 124
             name: IS IS Over IPv4
-            description: "Intermediate System to Intermediate System (IS-IS) Protocol over IPv4 \tRFC 1142 and RFC 1195"
+            description: "Intermediate System to Intermediate System (IS-IS) Protocol over
+              IPv4 \tRFC 1142 and RFC 1195"
           - value: 125
             name: FIRE
             description: Flexible Intra-AS Routing Environment
@@ -422,7 +424,8 @@ decodings:
             description: Combat Radio User Datagram
           - value: 128
             name: SSCOPMCE
-            description: "Service-Specific Connection-Oriented Protocol in a Multilink and Connectionless Environment \tITU-T Q.2111 (1999)"
+            description: "Service-Specific Connection-Oriented Protocol in a Multilink and
+              Connectionless Environment \tITU-T Q.2111 (1999)"
           - value: 129
             name: IPLT
           - value: 130
@@ -450,7 +453,8 @@ decodings:
             description: Lightweight User Datagram Protocol RFC 3828
           - value: 137
             name: MPLS in-IP
-            description: "Multiprotocol Label Switching Encapsulated in IP RFC 4023, RFC 5332"
+            description: "Multiprotocol Label Switching Encapsulated in IP RFC 4023, RFC
+              5332"
           - value: 138
             name: manet
             description: MANET Protocols RFC 5498

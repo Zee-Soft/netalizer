@@ -36,7 +36,7 @@ impl AppConfig {
             PathBuf::from(root)
         } else {
             PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../..")
+                .join("../../..")
                 .join("data")
                 .join("andf-files")
         };

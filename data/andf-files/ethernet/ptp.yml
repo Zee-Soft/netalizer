@@ -2,16 +2,16 @@ version: 1.0.0
 hooks:
   - expression: eth.type == 0x88F7
     location: eth.payload
-    decoding: Decoding
+    decoding: PTP
   - expression: udp.srcport == 319
     location: udp.payload
-    decoding: Decoding
+    decoding: PTP
   - expression: udp.srcport == 320
     location: udp.payload
-    decoding: Decoding
+    decoding: PTP
 
 decodings:
-  Decoding:
+  PTP:
     tag: ptp
     fields:
       - tag: version

@@ -2,40 +2,42 @@ version: 1.0.0
 hooks:
   - expression: frame.type == 1
     location: frame.payload
-    decoding:
-      name: CAN_Frame
-      type: group
-      fields:
-        - name: ArbId
-          tag: arb_id
-          length: 32
-        - name: Extended ArbId
-          length: 1
-          tag: extended
-        - name: Error Frame
-          length: 1
-          tag: error
-        - name: Remote Frame
-          length: 1
-          tag: remote
-        - name: CAN FD
-          length: 1
-          tag: can_fd
-        - name: Recieved Frame
-          length: 1
-          tag: received
-        - name: Bitrate Switch
-          length: 1
-          tag: bitrate_switch
-        - name: Error State Indicator
-          length: 1
-          tag: error_state
-        - name: reserved
-          length: 1
-        - name: Data Length
-          length: 8
-          tag: data_length
-        - name: Data
-          tag: data
-          length: ^.data_length * 8
-          type: hook
+    decoding: CAN_Frame
+decodings:
+  CAN_Frame:
+    name: CAN_Frame
+    type: group
+    fields:
+      - name: ArbId
+        tag: arb_id
+        length: 32
+      - name: Extended ArbId
+        length: 1
+        tag: extended
+      - name: Error Frame
+        length: 1
+        tag: error
+      - name: Remote Frame
+        length: 1
+        tag: remote
+      - name: CAN FD
+        length: 1
+        tag: can_fd
+      - name: Recieved Frame
+        length: 1
+        tag: received
+      - name: Bitrate Switch
+        length: 1
+        tag: bitrate_switch
+      - name: Error State Indicator
+        length: 1
+        tag: error_state
+      - name: reserved
+        length: 1
+      - name: Data Length
+        length: 8
+        tag: data_length
+      - name: Data
+        tag: data
+        length: ^.data_length * 8
+        type: hook

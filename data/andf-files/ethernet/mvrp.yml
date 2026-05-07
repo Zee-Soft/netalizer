@@ -1,25 +1,26 @@
 version: 1.0.0
+hooks:
+  - expression: eth.type == 0x88F5
+    location: eth.payload
+    decoding: MVRP
+decodings:
+  MVRP:
+    name: Multiple VLAN Registration Protocol
+    tag: mrp-mvrp
+    type: group
+    fields:
+      - name: MVRP-MRP
+        extend: MRPDU
 template:
   - file: file://{{NETALIZER_ARCIVE}}/ethernet/mrp.yml
     parameters:
       MRPDU_AttributeListType_Enabled: false
       MRPDU_FourPack_Enabled: "false"
       MRPDU_FourPack_States: {}
-      MRPDU_Messagess_States:
+      MRPDU_Messages_States:
         - name: VLAN Identifier
           value: 1
       MRPDU_FirstValue_Field:
         fields:
           - name: VLAN ID
             length: 16
-
-hooks:
-  - expression: eth.type == 0x88F5
-    location: eth.payload
-    decoding:
-      name: Multiple VLAN Registration Protocol
-      tag: mrp-mvrp
-      type: group
-      fields:
-        - name: MVRP-MRP
-          extend: MRPDU

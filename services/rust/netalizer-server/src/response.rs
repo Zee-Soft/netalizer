@@ -215,6 +215,39 @@ impl PermissionLevelDto {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessPolicyDto {
+    /// Whether the granted principal can view the target resource.
+    #[schema(example = true)]
+    pub can_view: bool,
+    /// Whether the granted principal can create child records or related uploads under the target resource.
+    #[schema(example = false)]
+    pub can_create: bool,
+    /// Whether the granted principal can edit the target resource or related data.
+    #[schema(example = false)]
+    pub can_edit: bool,
+    /// Whether the granted principal can delete the target resource.
+    #[schema(example = false)]
+    pub can_delete: bool,
+}
+
+impl AccessPolicyDto {
+    pub fn normalized(&self) -> Self {
+        let can_view = self.can_view || self.can_create || self.can_edit || self.can_delete;
+        Self {
+            can_view,
+            can_create: self.can_create,
+            can_edit: self.can_edit,
+            can_delete: self.can_delete,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        !self.can_view && !self.can_create && !self.can_edit && !self.can_delete
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum GroupRoleDto {
     Owner,
@@ -292,6 +325,50 @@ pub struct FleetRecordDto {
     pub created_at: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub vehicles: Vec<VehicleRecordDto>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ScopedUserAccessDto {
+    /// External auth subject for the granted user.
+    #[schema(example = "5ac0f3db-bad0-4e60-a2eb-5e899ce5296f")]
+    pub subject: String,
+    /// Optional e-mail stored for the granted user when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// Optional username or login associated with the granted user.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preferred_username: Option<String>,
+    /// Optional display name shown in access management views.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    /// Explicit action permissions the user currently has on the selected fleet or vehicle.
+    pub permissions: AccessPolicyDto,
+    /// Timestamp when the grant was created or last updated.
+    #[schema(example = "2026-03-23T11:47:02.000000000+00:00")]
+    pub granted_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GrantScopedUserAccessRequestDto {
+    /// External auth subject for the user receiving access.
+    #[schema(example = "5ac0f3db-bad0-4e60-a2eb-5e899ce5296f")]
+    pub subject: String,
+    /// Optional e-mail used to seed or refresh the stored user profile.
+    #[schema(example = "user@example.com")]
+    #[serde(default)]
+    pub email: Option<String>,
+    /// Optional login or preferred username stored for later display.
+    #[schema(example = "jdoe")]
+    #[serde(default)]
+    pub preferred_username: Option<String>,
+    /// Optional display name shown in access management views.
+    #[schema(example = "Jane Doe")]
+    #[serde(default)]
+    pub display_name: Option<String>,
+    /// Explicit action permissions to grant on the selected fleet or vehicle.
+    pub permissions: AccessPolicyDto,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -557,6 +634,119 @@ pub struct AddGroupMemberRequestDto {
     pub display_name: Option<String>,
     /// Role to grant to the member within the target group.
     pub role: GroupRoleDto,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamMemberDto {
+    /// External auth subject for the team member.
+    #[schema(example = "5ac0f3db-bad0-4e60-a2eb-5e899ce5296f")]
+    pub subject: String,
+    /// Optional e-mail stored for the member when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// Optional username or preferred login associated with the member.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preferred_username: Option<String>,
+    /// Optional display name shown in collaboration views.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    /// Role this user has inside the team.
+    pub role: GroupRoleDto,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamDto {
+    /// Persistent team id.
+    #[schema(example = "1123d6e3-981b-4e53-af19-b3ae95db52c7")]
+    pub id: String,
+    /// Human-readable team name.
+    #[schema(example = "Powertrain Team")]
+    pub name: String,
+    /// Stable slug used for naming and lookup.
+    #[schema(example = "powertrain-team")]
+    pub slug: String,
+    /// Optional free-form description for the team.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Current caller's membership role within this team.
+    pub membership_role: GroupRoleDto,
+    /// Current team members.
+    pub members: Vec<TeamMemberDto>,
+    /// Timestamp when the team was created.
+    #[schema(example = "2026-03-23T11:45:02.000000000+00:00")]
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateTeamRequestDto {
+    /// Human-readable team name shown in collaboration UIs.
+    #[schema(example = "Powertrain Team")]
+    pub name: String,
+    /// Optional stable slug to use instead of deriving one from the team name.
+    #[schema(example = "powertrain-team")]
+    #[serde(default)]
+    pub slug: Option<String>,
+    /// Optional free-form description explaining the purpose of the team.
+    #[schema(example = "Engine and drivetrain engineers reviewing fleet data.")]
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AddTeamMemberRequestDto {
+    /// External auth subject for the user being added to the team.
+    #[schema(example = "5ac0f3db-bad0-4e60-a2eb-5e899ce5296f")]
+    pub subject: String,
+    /// Optional e-mail used to seed or refresh the stored user profile.
+    #[schema(example = "user@example.com")]
+    #[serde(default)]
+    pub email: Option<String>,
+    /// Optional login or preferred username stored for later display.
+    #[schema(example = "jdoe")]
+    #[serde(default)]
+    pub preferred_username: Option<String>,
+    /// Optional display name shown in team membership views.
+    #[schema(example = "Jane Doe")]
+    #[serde(default)]
+    pub display_name: Option<String>,
+    /// Role to grant to the member within the target team.
+    pub role: GroupRoleDto,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ScopedTeamAccessDto {
+    /// Persistent team id receiving access.
+    #[schema(example = "1123d6e3-981b-4e53-af19-b3ae95db52c7")]
+    pub id: String,
+    /// Human-readable team name.
+    #[schema(example = "Powertrain Team")]
+    pub name: String,
+    /// Stable team slug.
+    #[schema(example = "powertrain-team")]
+    pub slug: String,
+    /// Optional team description.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Explicit action permissions the team currently has on the selected fleet or vehicle.
+    pub permissions: AccessPolicyDto,
+    /// Timestamp when the grant was created or last updated.
+    #[schema(example = "2026-03-23T11:47:02.000000000+00:00")]
+    pub granted_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GrantScopedTeamAccessRequestDto {
+    /// Persistent team id receiving access.
+    #[schema(example = "1123d6e3-981b-4e53-af19-b3ae95db52c7")]
+    pub team_id: String,
+    /// Explicit action permissions to grant on the selected fleet or vehicle.
+    pub permissions: AccessPolicyDto,
 }
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]

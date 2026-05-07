@@ -1,0 +1,1439 @@
+import { ExternalLink, Info, Plus, Trash2 } from "lucide-react";
+import { Fragment, useCallback, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import YAML from "yaml";
+import { Button } from "@/components/ui/button";
+import { InlineExpressionEditor } from "@/features/analysis/components/expression-dialog/manual-expression-editor";
+import type { SignalEntry } from "@/features/analysis/components/expression-dialog/signal-catalog";
+
+export type MessageFieldState = {
+  id: string;
+  name: string;
+  value: string;
+};
+
+export type MessageField = {
+  id: string;
+  name: string;
+  short_name?: string;
+  long_name?: string;
+  tag?: string;
+  aliases?: string[];
+  length: string;
+  format?: string;
+  type?: string;
+  enable?: string;
+  extend?: string;
+  value?: string;
+  start?: string;
+  endian?: "big" | "little";
+  summary?: boolean;
+  states: MessageFieldState[];
+  /** Internal: round-trips unknown keys (e.g. recursion, mask_type, lua) so we never lose data. Not shown in UI. */
+  extra: Record<string, unknown>;
+};
+
+export type MessageDecoding = {
+  name: string;
+  long_name?: string;
+  tag?: string;
+  type?: string;
+  fields: MessageField[];
+  extra: Record<string, unknown>;
+};
+
+const FIELD_KNOWN_KEYS = new Set([
+  "name",
+  "short_name",
+  "long_name",
+  "tag",
+  "aliases",
+  "length",
+  "format",
+  "type",
+  "enable",
+  "extend",
+  "value",
+  "start",
+  "endian",
+  "summary",
+  "states",
+]);
+
+const DECODING_KNOWN_KEYS = new Set([
+  "name",
+  "long_name",
+  "tag",
+  "type",
+  "fields",
+]);
+
+const FORMATS = ["decimal", "hex", "binary", "ascii", "float", "signed"] as const;
+// Schema types: blank = Variable (simple binary read). Others map to the `type:` discriminator.
+const TYPES = ["", "group", "hook", "derived-message", "lua"] as const;
+const VARIABLE_TYPE_LABEL = "variable";
+
+let __idCounter = 0;
+const nextId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${(__idCounter++).toString(36)}`;
+
+export function parseDecodingYaml(name: string, raw: string): MessageDecoding {
+  let doc: unknown;
+  try {
+    doc = raw.trim().length === 0 ? {} : YAML.parse(raw);
+  } catch {
+    doc = {};
+  }
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) {
+    return {
+      name,
+      fields: [],
+      extra: {},
+    };
+  }
+  const obj = doc as Record<string, unknown>;
+  const rawFields = Array.isArray(obj.fields) ? (obj.fields as unknown[]) : [];
+  const fields: MessageField[] = rawFields.map((entry) => {
+    const f = entry && typeof entry === "object" && !Array.isArray(entry)
+      ? (entry as Record<string, unknown>)
+      : {};
+    const rawStates = Array.isArray(f.states) ? (f.states as unknown[]) : [];
+    const states: MessageFieldState[] = rawStates.map((stateEntry) => {
+      const s = stateEntry && typeof stateEntry === "object" && !Array.isArray(stateEntry)
+        ? (stateEntry as Record<string, unknown>)
+        : {};
+      return {
+        id: nextId("state"),
+        name: s.name == null ? "" : String(s.name),
+        value: s.value == null ? "" : String(s.value),
+      };
+    });
+    const extra: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(f)) {
+      if (!FIELD_KNOWN_KEYS.has(k)) extra[k] = v;
+    }
+    const aliases = Array.isArray(f.aliases)
+      ? (f.aliases as unknown[]).map((a) => String(a)).filter((a) => a.length > 0)
+      : undefined;
+    const endianRaw = f.endian == null ? undefined : String(f.endian).toLowerCase();
+    const endian = endianRaw === "little" || endianRaw === "big" ? (endianRaw as "little" | "big") : undefined;
+    return {
+      id: nextId("field"),
+      name: f.name == null ? "" : String(f.name),
+      short_name: f.short_name == null ? undefined : String(f.short_name),
+      long_name: f.long_name == null ? undefined : String(f.long_name),
+      tag: f.tag == null ? undefined : String(f.tag),
+      aliases: aliases && aliases.length > 0 ? aliases : undefined,
+      length: f.length == null ? "" : String(f.length),
+      format: f.format == null ? undefined : String(f.format),
+      type: f.type == null ? undefined : String(f.type),
+      enable: f.enable == null ? undefined : String(f.enable),
+      extend: f.extend == null ? undefined : String(f.extend),
+      value: f.value == null ? undefined : String(f.value),
+      start: f.start == null ? undefined : String(f.start),
+      endian,
+      summary: typeof f.summary === "boolean" ? f.summary : undefined,
+      states,
+      extra,
+    };
+  });
+  const extra: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (!DECODING_KNOWN_KEYS.has(k)) extra[k] = v;
+  }
+  return {
+    name: typeof obj.name === "string" ? obj.name : name,
+    long_name: typeof obj.long_name === "string" ? obj.long_name : undefined,
+    tag: typeof obj.tag === "string" ? obj.tag : undefined,
+    type: typeof obj.type === "string" ? obj.type : undefined,
+    fields,
+    extra,
+  };
+}
+
+export function serializeDecoding(decoding: MessageDecoding): string {
+  const out: Record<string, unknown> = {};
+  if (decoding.long_name) out.long_name = decoding.long_name;
+  out.name = decoding.name;
+  if (decoding.tag) out.tag = decoding.tag;
+  if (decoding.type) out.type = decoding.type;
+  for (const [k, v] of Object.entries(decoding.extra)) {
+    out[k] = v;
+  }
+  out.fields = decoding.fields.map((f) => {
+    const entry: Record<string, unknown> = {};
+    if (f.name) entry.name = f.name;
+    if (f.short_name) entry.short_name = f.short_name;
+    if (f.long_name) entry.long_name = f.long_name;
+    if (f.tag) entry.tag = f.tag;
+    if (f.aliases && f.aliases.length > 0) entry.aliases = f.aliases;
+    if (f.length !== "") {
+      const asNum = Number(f.length);
+      entry.length = f.length.match(/^-?\d+$/) && !Number.isNaN(asNum) ? asNum : f.length;
+    }
+    if (f.format) entry.format = f.format;
+    if (f.type) entry.type = f.type;
+    if (f.enable) entry.enable = f.enable;
+    if (f.extend) entry.extend = f.extend;
+    if (f.value) {
+      const asNum = Number(f.value);
+      entry.value = f.value.match(/^-?\d+$/) && !Number.isNaN(asNum) ? asNum : f.value;
+    }
+    if (f.start) {
+      const asNum = Number(f.start);
+      entry.start = f.start.match(/^-?\d+$/) && !Number.isNaN(asNum) ? asNum : f.start;
+    }
+    if (f.endian) entry.endian = f.endian;
+    if (f.summary === true) entry.summary = true;
+    for (const [k, v] of Object.entries(f.extra)) {
+      entry[k] = v;
+    }
+    if (f.states.length > 0) {
+      entry.states = f.states.map((s) => {
+        const valNum = Number(s.value);
+        const value = s.value.match(/^-?\d+$/) && !Number.isNaN(valNum)
+          ? valNum
+          : s.value.match(/^0x[0-9a-fA-F]+$/)
+            ? Number.parseInt(s.value, 16)
+            : s.value;
+        return { name: s.name, value };
+      });
+    }
+    return entry;
+  });
+  return YAML.stringify(out).trimEnd();
+}
+
+export type ExtendResolution = {
+  bits: number | null;
+  format?: string;
+  type?: string;
+};
+export type ExtendResolver = (name: string) => ExtendResolution | null;
+
+function fieldLengthBits(field: MessageField, resolveExtend?: ExtendResolver): number | null {
+  const raw = field.length.trim();
+  if (raw !== "") {
+    const asNum = Number(raw);
+    if (!Number.isNaN(asNum) && Number.isFinite(asNum)) return asNum;
+    return null;
+  }
+  if (field.extend && resolveExtend) {
+    const resolved = resolveExtend(field.extend);
+    if (resolved && resolved.bits != null && Number.isFinite(resolved.bits)) return resolved.bits;
+  }
+  return null;
+}
+
+type Layout = {
+  rows: LayoutRow[];
+  hasVariable: boolean;
+  totalBits: number;
+};
+
+type LayoutRow = {
+  rowIndex: number;
+  cells: LayoutCell[];
+  laneCount: number;
+};
+
+type LayoutCell = {
+  field: MessageField;
+  fieldIndex: number;
+  startBit: number; // within the row
+  bits: number;
+  variable: boolean;
+  lane: number;
+  anchored: boolean;
+};
+
+const ROW_BITS = 32;
+
+function parseStartBit(start: string | undefined): number | null {
+  if (start == null) return null;
+  const s = start.trim();
+  if (!s || !/^-?\d+$/.test(s)) return null;
+  const n = Number(s);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return n;
+}
+
+function computeLayout(fields: MessageField[], resolveExtend?: ExtendResolver): Layout {
+  const rows: LayoutRow[] = [];
+  // Per-row, per-lane occupancy: rowOccupancy[rowIndex][lane] = boolean[ROW_BITS]
+  const rowOccupancy: boolean[][][] = [];
+  let cursorBits = 0;
+  let hasVariable = false;
+  let totalBits = 0;
+
+  function ensureLane(rowIndex: number, lane: number) {
+    while (rowOccupancy.length <= rowIndex) rowOccupancy.push([]);
+    while (rowOccupancy[rowIndex].length <= lane) rowOccupancy[rowIndex].push(new Array(ROW_BITS).fill(false));
+  }
+  function isFree(rowIndex: number, lane: number, bit: number, len: number): boolean {
+    ensureLane(rowIndex, lane);
+    const occ = rowOccupancy[rowIndex][lane];
+    for (let b = bit; b < bit + len; b++) if (occ[b]) return false;
+    return true;
+  }
+  function claim(rowIndex: number, lane: number, bit: number, len: number) {
+    ensureLane(rowIndex, lane);
+    const occ = rowOccupancy[rowIndex][lane];
+    for (let b = bit; b < bit + len; b++) occ[b] = true;
+  }
+
+  type Span = { rowIndex: number; bitInRow: number; len: number };
+  function spansOf(absStart: number, total: number): Span[] {
+    const spans: Span[] = [];
+    let pos = absStart;
+    let rem = total;
+    while (rem > 0) {
+      const r = Math.floor(pos / ROW_BITS);
+      const b = pos % ROW_BITS;
+      const slice = Math.min(rem, ROW_BITS - b);
+      spans.push({ rowIndex: r, bitInRow: b, len: slice });
+      pos += slice;
+      rem -= slice;
+    }
+    return spans;
+  }
+  function placeSpans(
+    spans: Span[],
+    field: MessageField,
+    fieldIndex: number,
+    variable: boolean,
+    anchored: boolean,
+  ) {
+    let lane = 0;
+    while (true) {
+      let ok = true;
+      for (const s of spans) {
+        if (!isFree(s.rowIndex, lane, s.bitInRow, s.len)) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) break;
+      lane++;
+    }
+    spans.forEach((s) => {
+      claim(s.rowIndex, lane, s.bitInRow, s.len);
+      const row = ensureRow(rows, s.rowIndex);
+      row.cells.push({
+        field,
+        fieldIndex,
+        startBit: s.bitInRow,
+        bits: s.len,
+        variable,
+        lane,
+        anchored,
+      });
+    });
+  }
+
+  fields.forEach((field, fieldIndex) => {
+    const bits = fieldLengthBits(field, resolveExtend);
+    const startNum = parseStartBit(field.start);
+    if (bits == null) {
+      hasVariable = true;
+      // Variable-length: place on its own row, full width, in the lowest free lane.
+      if (cursorBits % ROW_BITS !== 0) {
+        cursorBits = Math.ceil(cursorBits / ROW_BITS) * ROW_BITS;
+      }
+      const rowIndex = Math.floor(cursorBits / ROW_BITS);
+      placeSpans(
+        [{ rowIndex, bitInRow: 0, len: ROW_BITS }],
+        field,
+        fieldIndex,
+        true,
+        false,
+      );
+      cursorBits += ROW_BITS;
+      totalBits = Math.max(totalBits, cursorBits);
+      return;
+    }
+    if (startNum != null) {
+      // Anchored: place at explicit absolute start; do NOT advance the flow cursor.
+      placeSpans(spansOf(startNum, bits), field, fieldIndex, false, true);
+      totalBits = Math.max(totalBits, startNum + bits);
+    } else {
+      placeSpans(spansOf(cursorBits, bits), field, fieldIndex, false, false);
+      cursorBits += bits;
+      totalBits = Math.max(totalBits, cursorBits);
+    }
+  });
+
+  rows.forEach((row, idx) => {
+    const occ = rowOccupancy[idx];
+    row.laneCount = occ && occ.length > 0 ? occ.length : 1;
+  });
+
+  return { rows, hasVariable, totalBits };
+}
+
+function ensureRow(rows: LayoutRow[], rowIndex: number): LayoutRow {
+  while (rows.length <= rowIndex) {
+    rows.push({ rowIndex: rows.length, cells: [], laneCount: 1 });
+  }
+  return rows[rowIndex];
+}
+
+const FIELD_PALETTE = [
+  "bg-sky-500/30 border-sky-400/40 text-sky-100",
+  "bg-emerald-500/30 border-emerald-400/40 text-emerald-100",
+  "bg-amber-500/30 border-amber-400/40 text-amber-100",
+  "bg-fuchsia-500/30 border-fuchsia-400/40 text-fuchsia-100",
+  "bg-rose-500/30 border-rose-400/40 text-rose-100",
+  "bg-indigo-500/30 border-indigo-400/40 text-indigo-100",
+  "bg-cyan-500/30 border-cyan-400/40 text-cyan-100",
+  "bg-lime-500/30 border-lime-400/40 text-lime-100",
+];
+
+function paletteFor(index: number): string {
+  return FIELD_PALETTE[index % FIELD_PALETTE.length];
+}
+
+type Props = {
+  decoding: MessageDecoding;
+  onChange: (next: MessageDecoding) => void;
+  resolveExtend?: ExtendResolver;
+  decodingNames?: string[];
+  signals?: SignalEntry[];
+  onOpenExtended?: (name: string) => void;
+};
+
+export function MessageEditor({ decoding, onChange, resolveExtend, decodingNames, signals, onOpenExtended }: Props) {
+  const [selectedFieldId, setSelectedFieldId] = useState<string | null>(
+    decoding.fields[0]?.id ?? null,
+  );
+
+  const layout = useMemo(() => computeLayout(decoding.fields, resolveExtend), [decoding.fields, resolveExtend]);
+  const selectedField = useMemo(
+    () => decoding.fields.find((f) => f.id === selectedFieldId) ?? null,
+    [decoding.fields, selectedFieldId],
+  );
+  const selectedFieldIndex = selectedField
+    ? decoding.fields.findIndex((f) => f.id === selectedField.id)
+    : -1;
+
+  const updateField = useCallback(
+    (id: string, patch: Partial<Omit<MessageField, "id">>) => {
+      onChange({
+        ...decoding,
+        fields: decoding.fields.map((f) => (f.id === id ? { ...f, ...patch } : f)),
+      });
+    },
+    [decoding, onChange],
+  );
+
+  const removeField = useCallback(
+    (id: string) => {
+      onChange({
+        ...decoding,
+        fields: decoding.fields.filter((f) => f.id !== id),
+      });
+    },
+    [decoding, onChange],
+  );
+
+  const moveField = useCallback(
+    (id: string, direction: -1 | 1) => {
+      const index = decoding.fields.findIndex((f) => f.id === id);
+      if (index < 0) return;
+      const target = index + direction;
+      if (target < 0 || target >= decoding.fields.length) return;
+      const next = decoding.fields.slice();
+      const [item] = next.splice(index, 1);
+      next.splice(target, 0, item);
+      onChange({ ...decoding, fields: next });
+    },
+    [decoding, onChange],
+  );
+
+  const addField = useCallback(() => {
+    const id = nextId("field");
+    onChange({
+      ...decoding,
+      fields: [
+        ...decoding.fields,
+        {
+          id,
+          name: "Field",
+          tag: "field",
+          length: "8",
+          format: "decimal",
+          states: [],
+          extra: {},
+        },
+      ],
+    });
+    setSelectedFieldId(id);
+  }, [decoding, onChange]);
+
+  const updateState = useCallback(
+    (fieldId: string, stateId: string, patch: Partial<Omit<MessageFieldState, "id">>) => {
+      onChange({
+        ...decoding,
+        fields: decoding.fields.map((f) =>
+          f.id === fieldId
+            ? { ...f, states: f.states.map((s) => (s.id === stateId ? { ...s, ...patch } : s)) }
+            : f,
+        ),
+      });
+    },
+    [decoding, onChange],
+  );
+
+  const addState = useCallback(
+    (fieldId: string) => {
+      onChange({
+        ...decoding,
+        fields: decoding.fields.map((f) =>
+          f.id === fieldId
+            ? { ...f, states: [...f.states, { id: nextId("state"), name: "", value: "" }] }
+            : f,
+        ),
+      });
+    },
+    [decoding, onChange],
+  );
+
+  const removeState = useCallback(
+    (fieldId: string, stateId: string) => {
+      onChange({
+        ...decoding,
+        fields: decoding.fields.map((f) =>
+          f.id === fieldId ? { ...f, states: f.states.filter((s) => s.id !== stateId) } : f,
+        ),
+      });
+    },
+    [decoding, onChange],
+  );
+
+  return (
+    <div className="space-y-2">
+      <div className="grid gap-2 md:grid-cols-3">
+        <div>
+          <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Long name</label>
+          <input
+            value={decoding.long_name ?? ""}
+            onChange={(event) => onChange({ ...decoding, long_name: event.target.value || undefined })}
+            placeholder="Internet Control Message Protocol"
+            className="mt-1 h-8 w-full border border-border bg-background/70 px-2 text-[12px] outline-none transition-colors focus:border-primary/40"
+          />
+        </div>
+        <div>
+          <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Tag</label>
+          <input
+            value={decoding.tag ?? ""}
+            onChange={(event) => onChange({ ...decoding, tag: event.target.value || undefined })}
+            placeholder="icmp"
+            className="mt-1 h-8 w-full border border-border bg-background/70 px-2 font-mono text-[12px] outline-none transition-colors focus:border-primary/40"
+          />
+        </div>
+        <div>
+          <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Type</label>
+          <select
+            value={decoding.type ?? ""}
+            onChange={(event) => {
+              const next = event.target.value;
+              onChange({ ...decoding, type: next === "" ? undefined : next });
+            }}
+            className="mt-1 h-8 w-full border border-border bg-background/70 px-1.5 text-[12px] outline-none transition-colors focus:border-primary/40"
+          >
+            <option value="">{VARIABLE_TYPE_LABEL} (default)</option>
+            <option value="group">group</option>
+            <option value="hook">hook</option>
+            <option value="derived-message">derived-message</option>
+            <option value="lua">lua</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="grid gap-2 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="border border-border bg-background/40 p-2">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+              Packet Layout
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="text-[10px] text-muted-foreground tabular-nums">
+                {layout.totalBits} bit{layout.totalBits === 1 ? "" : "s"}
+                {layout.hasVariable ? " · variable" : ""}
+              </div>
+              <Button type="button" size="sm" variant="outline" className="h-7 gap-1.5 px-2 text-[10px]" onClick={addField}>
+                <Plus className="h-3.5 w-3.5" />
+                Add Signal
+              </Button>
+            </div>
+          </div>
+          {layout.rows.length === 0 ? (
+            <div className="border border-dashed border-border px-3 py-6 text-center text-[11px] text-muted-foreground">
+              No signals yet. Click <strong>Add Signal</strong> to start building the packet.
+            </div>
+          ) : (
+            <BitDiagram
+              layout={layout}
+              selectedFieldId={selectedFieldId}
+              onSelect={setSelectedFieldId}
+              decodingNames={decodingNames}
+              onOpenExtended={onOpenExtended}
+            />
+          )}
+        </div>
+
+        <FieldDetailPanel
+          field={selectedField}
+          fieldIndex={selectedFieldIndex}
+          totalFields={decoding.fields.length}
+          paletteClass={selectedFieldIndex >= 0 ? paletteFor(selectedFieldIndex) : ""}
+          resolveExtend={resolveExtend}
+          decodingNames={decodingNames}
+          signals={signals}
+          onChange={(patch) => selectedField && updateField(selectedField.id, patch)}
+          onRemove={() => selectedField && removeField(selectedField.id)}
+          onMove={(dir) => selectedField && moveField(selectedField.id, dir)}
+          onAddState={() => selectedField && addState(selectedField.id)}
+          onUpdateState={(stateId, patch) => selectedField && updateState(selectedField.id, stateId, patch)}
+          onRemoveState={(stateId) => selectedField && removeState(selectedField.id, stateId)}
+          onOpenExtended={onOpenExtended}
+        />
+      </div>
+    </div>
+  );
+}
+
+type FieldDetailPanelProps = {
+  field: MessageField | null;
+  fieldIndex: number;
+  totalFields: number;
+  paletteClass: string;
+  resolveExtend?: ExtendResolver;
+  decodingNames?: string[];
+  signals?: SignalEntry[];
+  onChange: (patch: Partial<Omit<MessageField, "id">>) => void;
+  onRemove: () => void;
+  onMove: (direction: -1 | 1) => void;
+  onAddState: () => void;
+  onUpdateState: (stateId: string, patch: Partial<Omit<MessageFieldState, "id">>) => void;
+  onRemoveState: (stateId: string) => void;
+  onOpenExtended?: (name: string) => void;
+};
+
+function FieldDetailPanel({
+  field,
+  fieldIndex,
+  totalFields,
+  paletteClass,
+  resolveExtend,
+  decodingNames,
+  signals,
+  onChange,
+  onRemove,
+  onMove,
+  onAddState,
+  onUpdateState,
+  onRemoveState,
+  onOpenExtended,
+}: FieldDetailPanelProps) {
+  if (!field) {
+    return (
+      <div className="flex min-h-[280px] flex-col items-center justify-center border border-dashed border-border bg-card/20 p-4 text-center text-[12px] text-muted-foreground">
+        <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.18em]">No signal selected</div>
+        <p className="leading-5">Click a cell in the packet layout to edit its signal.</p>
+      </div>
+    );
+  }
+  const bits = fieldLengthBits(field, resolveExtend);
+  const extendInfo = field.extend && resolveExtend ? resolveExtend(field.extend) : null;
+  const defaultFormat = extendInfo?.format ?? "decimal";
+  const defaultType = extendInfo?.type ?? "";
+  const formatValue = field.format ?? defaultFormat;
+  const typeValue = field.type ?? defaultType;
+  const formatOptions = Array.from(new Set<string>([defaultFormat, ...FORMATS]));
+  const typeOptions = Array.from(new Set<string>([defaultType, ...TYPES]));
+  const labelForType = (t: string) => (t === "" ? VARIABLE_TYPE_LABEL : t);
+  const effectiveType = typeValue === "" ? "variable" : typeValue;
+  const isVariable = effectiveType === "variable";
+  const isGroup = effectiveType === "group";
+  const isHook = effectiveType === "hook";
+  const showLength = isVariable || isHook;
+  const showFormat = isVariable || isGroup;
+  const showStates = isVariable;
+  const showValue = isVariable;
+  const showEndian = isVariable;
+  const showSummary = isVariable;
+  const aliasesText = (field.aliases ?? []).join(", ");
+  return (
+    <div className="border border-border bg-card/30">
+      <div className="flex items-center gap-2 border-b border-border px-2 py-1.5">
+        <span className={`h-2.5 w-2.5 shrink-0 border ${paletteClass}`} />
+        <div className="min-w-0 flex-1">
+          <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+            Signal #{fieldIndex + 1}
+          </div>
+          <div className="truncate text-[12px] text-foreground">{field.name || "unnamed"}</div>
+        </div>
+        <button
+          type="button"
+          onClick={() => onMove(-1)}
+          disabled={fieldIndex <= 0}
+          className="flex h-6 w-6 items-center justify-center text-muted-foreground hover:bg-accent/40 disabled:opacity-30"
+          title="Move up"
+        >
+          ▲
+        </button>
+        <button
+          type="button"
+          onClick={() => onMove(1)}
+          disabled={fieldIndex >= totalFields - 1}
+          className="flex h-6 w-6 items-center justify-center text-muted-foreground hover:bg-accent/40 disabled:opacity-30"
+          title="Move down"
+        >
+          ▼
+        </button>
+        <button
+          type="button"
+          onClick={onRemove}
+          className="flex h-6 w-6 items-center justify-center text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
+          title="Remove signal"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      <div className="space-y-2 px-2 py-2">
+        <div>
+          <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Name</label>
+          <input
+            value={field.name}
+            onChange={(event) => onChange({ name: event.target.value })}
+            placeholder="Field"
+            className="mt-1 h-8 w-full border border-border bg-background/70 px-2 text-[12px] outline-none transition-colors focus:border-primary/40"
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Tag</label>
+            <input
+              value={field.tag ?? ""}
+              onChange={(event) => onChange({ tag: event.target.value || undefined })}
+              placeholder="tag"
+              className="mt-1 h-8 w-full border border-border bg-background/70 px-2 font-mono text-[11px] outline-none transition-colors focus:border-primary/40"
+            />
+          </div>
+          <div>
+            <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Type</label>
+            <select
+              value={typeValue}
+              onChange={(event) => {
+                const next = event.target.value;
+                onChange({ type: next === defaultType || next === "" ? undefined : next });
+              }}
+              className="mt-1 h-8 w-full border border-border bg-background/70 px-1 text-[11px] outline-none transition-colors focus:border-primary/40"
+            >
+              {typeOptions.map((t) => (
+                <option key={t || "_variable"} value={t}>
+                  {labelForType(t)}
+                  {t === defaultType ? (extendInfo?.type ? ` (from ${field.extend})` : " (default)") : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+          {showLength ? (
+            <div>
+              <div className="flex items-center gap-1">
+                <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Length</label>
+                <InfoBadge
+                  label={
+                    field.extend && !field.length.trim() && bits != null
+                      ? `${bits} bit${bits === 1 ? "" : "s"} resolved from ${field.extend}`
+                      : "Size in bits. Constant or expression (e.g. ^.data_length * 8)."
+                  }
+                />
+              </div>
+              <InlineExpressionEditor
+                value={field.length}
+                signals={signals}
+                onChange={(next) => onChange({ length: next })}
+                placeholder={field.extend ? `from ${field.extend}` : "8 or ^.data_length * 8"}
+                warn={bits == null && !!field.length}
+                warnTitle="Variable / expression length"
+                className="mt-1"
+              />
+            </div>
+          ) : null}
+          {showFormat ? (
+            <div>
+              <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Format</label>
+              <select
+                value={formatValue}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  onChange({ format: next === defaultFormat ? undefined : next });
+                }}
+                className="mt-1 h-8 w-full border border-border bg-background/70 px-1 text-[11px] outline-none transition-colors focus:border-primary/40"
+              >
+                {formatOptions.map((fmt) => (
+                  <option key={fmt} value={fmt}>
+                    {fmt}
+                    {fmt === defaultFormat ? (extendInfo?.format ? ` (from ${field.extend})` : " (default)") : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+          {showEndian ? (
+            <div>
+              <div className="flex items-center gap-1">
+                <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Endian</label>
+                <InfoBadge label="Byte order. Defaults to big-endian when omitted." />
+              </div>
+              <select
+                value={field.endian ?? ""}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  onChange({ endian: next === "" ? undefined : (next as "big" | "little") });
+                }}
+                className="mt-1 h-8 w-full border border-border bg-background/70 px-1 text-[11px] outline-none transition-colors focus:border-primary/40"
+              >
+                <option value="">big (default)</option>
+                <option value="little">little</option>
+                <option value="big">big</option>
+              </select>
+            </div>
+          ) : null}
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <div className="flex items-center gap-1">
+              <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Short name</label>
+              <InfoBadge label="Optional short display label." />
+            </div>
+            <input
+              value={field.short_name ?? ""}
+              onChange={(event) => onChange({ short_name: event.target.value || undefined })}
+              placeholder="src"
+              className="mt-1 h-8 w-full border border-border bg-background/70 px-2 text-[12px] outline-none transition-colors focus:border-primary/40"
+            />
+          </div>
+          <div>
+            <div className="flex items-center gap-1">
+              <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Long name</label>
+              <InfoBadge label="Optional human-readable description." />
+            </div>
+            <input
+              value={field.long_name ?? ""}
+              onChange={(event) => onChange({ long_name: event.target.value || undefined })}
+              placeholder="Source Address"
+              className="mt-1 h-8 w-full border border-border bg-background/70 px-2 text-[12px] outline-none transition-colors focus:border-primary/40"
+            />
+          </div>
+        </div>
+        <div>
+          <div className="flex items-center gap-1">
+            <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Aliases</label>
+            <InfoBadge label="Optional. Comma-separated alternative absolute tag paths (e.g. ip.proto, eth.payload)." />
+          </div>
+          <input
+            value={aliasesText}
+            onChange={(event) => {
+              const list = event.target.value
+                .split(",")
+                .map((a) => a.trim())
+                .filter((a) => a.length > 0);
+              onChange({ aliases: list.length > 0 ? list : undefined });
+            }}
+            placeholder="ip.proto, eth.payload"
+            className="mt-1 h-8 w-full border border-border bg-background/70 px-2 font-mono text-[11px] outline-none transition-colors focus:border-primary/40"
+          />
+        </div>
+        <div>
+          <div className="flex items-center gap-1">
+            <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Extend</label>
+            <InfoBadge label="Optional. Inherits fields and bit length from another decoding when no Bits is set." />
+          </div>
+          <div className="mt-1 flex items-stretch gap-1">
+            <input
+              list={decodingNames && decodingNames.length > 0 ? `extend-options-${field.id}` : undefined}
+              value={field.extend ?? ""}
+              onChange={(event) => onChange({ extend: event.target.value || undefined })}
+              placeholder="DecodingName"
+              className="h-8 w-full flex-1 border border-border bg-background/70 px-2 font-mono text-[11px] outline-none transition-colors focus:border-primary/40"
+            />
+            {field.extend && onOpenExtended && decodingNames?.includes(field.extend) ? (
+              <button
+                type="button"
+                onClick={() => onOpenExtended(field.extend!)}
+                title={`Open decoding "${field.extend}"`}
+                className="flex h-8 shrink-0 items-center gap-1 border border-border bg-background/70 px-2 text-[11px] text-foreground transition-colors hover:border-primary/40 hover:bg-accent/40"
+              >
+                <ExternalLink className="h-3 w-3" />
+                Open
+              </button>
+            ) : null}
+          </div>
+          {decodingNames && decodingNames.length > 0 ? (
+            <datalist id={`extend-options-${field.id}`}>
+              {decodingNames.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+          ) : null}
+        </div>
+        <div>
+          <div className="flex items-center gap-1">
+            <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Enable expression</label>
+            <InfoBadge label="Optional. Field is only decoded when this expression is true." />
+          </div>
+          <InlineExpressionEditor
+            value={field.enable ?? ""}
+            signals={signals}
+            onChange={(next) => onChange({ enable: next || undefined })}
+            placeholder="^.type == 3"
+            className="mt-1"
+          />
+        </div>
+        <div>
+          <div className="flex items-center gap-1">
+            <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Start (bit offset)</label>
+            <InfoBadge label="Optional. Explicit bit offset — creates an overlay field that does not advance the buffer." />
+          </div>
+          <InlineExpressionEditor
+            value={field.start ?? ""}
+            signals={signals}
+            onChange={(next) => onChange({ start: next || undefined })}
+            placeholder="32"
+            className="mt-1"
+          />
+        </div>
+        {showValue ? (
+          <div>
+            <div className="flex items-center gap-1">
+              <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Value</label>
+              <InfoBadge label="Optional. Computed value expression — overrides the parsed buffer value." />
+            </div>
+            <InlineExpressionEditor
+              value={field.value ?? ""}
+              signals={signals}
+              onChange={(next) => onChange({ value: next || undefined })}
+              placeholder="^.raw * 4"
+              className="mt-1"
+            />
+          </div>
+        ) : null}
+        {showSummary ? (
+          <label className="flex items-center gap-2 text-[11px] text-foreground/80">
+            <input
+              type="checkbox"
+              checked={field.summary === true}
+              onChange={(event) => onChange({ summary: event.target.checked ? true : undefined })}
+              className="h-3.5 w-3.5"
+            />
+            <span>Include in summary output</span>
+            <InfoBadge label="When checked, this field appears in the protocol's summary line." />
+          </label>
+        ) : null}
+        {showStates ? (
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                Enumerated values ({field.states.length})
+              </label>
+              <Button type="button" size="sm" variant="outline" className="h-6 gap-1 px-2 text-[10px]" onClick={onAddState}>
+                <Plus className="h-3 w-3" />
+                Add value
+              </Button>
+            </div>
+            {field.states.length === 0 ? (
+              <div className="border border-dashed border-border px-3 py-2 text-center text-[10px] text-muted-foreground">
+                No enumerated values.
+              </div>
+            ) : (
+              <div className="space-y-1">
+                {field.states.map((state) => (
+                  <div key={state.id} className="grid grid-cols-[80px_minmax(0,1fr)_24px] items-center gap-1.5">
+                    <input
+                      value={state.value}
+                      onChange={(event) => onUpdateState(state.id, { value: event.target.value })}
+                      placeholder="0"
+                      className="h-7 w-full border border-border bg-background/70 px-2 text-right font-mono text-[11px] outline-none transition-colors focus:border-primary/40"
+                    />
+                    <input
+                      value={state.name}
+                      onChange={(event) => onUpdateState(state.id, { name: event.target.value })}
+                      placeholder="Echo reply"
+                      className="h-7 w-full border border-border bg-background/70 px-2 text-[11px] outline-none transition-colors focus:border-primary/40"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => onRemoveState(state.id)}
+                      className="flex h-7 w-6 items-center justify-center text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+
+function BitDiagram({
+  layout,
+  selectedFieldId,
+  onSelect,
+  decodingNames,
+  onOpenExtended,
+}: {
+  layout: Layout;
+  selectedFieldId: string | null;
+  onSelect: (id: string) => void;
+  decodingNames?: string[];
+  onOpenExtended?: (name: string) => void;
+}) {
+  const [hover, setHover] = useState<{
+    fieldId: string;
+    rowIndex: number;
+    cellIndex: number;
+    anchor: { left: number; top: number; right: number; bottom: number; width: number; height: number };
+  } | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const cancelClose = useCallback(() => {
+    if (closeTimerRef.current != null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+  const scheduleClose = useCallback(() => {
+    cancelClose();
+    closeTimerRef.current = window.setTimeout(() => setHover(null), 120);
+  }, [cancelClose]);
+  const gutterWidth = 44;
+  const rowWidth = ROW_BITS * 18;
+  const bytesPerRow = ROW_BITS / 8;
+
+  const fieldStats = useMemo(() => {
+    const map = new Map<string, { totalBits: number; startBit: number; variable: boolean; cellCount: number }>();
+    layout.rows.forEach((row) => {
+      row.cells.forEach((cell) => {
+        const absStart = row.rowIndex * ROW_BITS + cell.startBit;
+        const existing = map.get(cell.field.id);
+        if (existing) {
+          existing.totalBits += cell.bits;
+          existing.startBit = Math.min(existing.startBit, absStart);
+          existing.variable = existing.variable || cell.variable;
+          existing.cellCount += 1;
+        } else {
+          map.set(cell.field.id, {
+            totalBits: cell.bits,
+            startBit: absStart,
+            variable: cell.variable,
+            cellCount: 1,
+          });
+        }
+      });
+    });
+    return map;
+  }, [layout]);
+
+  const hoveredCell = useMemo(() => {
+    if (!hover) return null;
+    const row = layout.rows[hover.rowIndex];
+    if (!row) return null;
+    return row.cells[hover.cellIndex] ?? null;
+  }, [hover, layout]);
+
+  return (
+    <div className="relative">
+      <div className="space-y-1 overflow-x-auto">
+        <div className="flex font-mono text-[8px] text-muted-foreground" style={{ minWidth: `${gutterWidth + rowWidth}px` }}>
+          <div className="flex h-3.5 shrink-0 items-center justify-end pr-2 text-[8px] uppercase tracking-wider" style={{ width: `${gutterWidth}px` }}>
+            byte
+          </div>
+          <div className="flex" style={{ width: `${rowWidth}px` }}>
+            {Array.from({ length: bytesPerRow }, (_, byteIdx) => (
+              <div
+                key={byteIdx}
+                className="flex border-l border-border/40 first:border-l-0"
+                style={{ width: `${8 * 18}px` }}
+              >
+                {Array.from({ length: 8 }, (_, bitIdx) => {
+                  const bit = byteIdx * 8 + bitIdx;
+                  return (
+                    <div key={bit} className="flex h-3.5 w-[18px] items-center justify-center">
+                      {bitIdx === 0 ? <span className="text-foreground/70">{bit}</span> : bitIdx % 4 === 0 ? bit : ""}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+        {layout.rows.map((row) => (
+          <BitRow
+            key={row.rowIndex}
+            row={row}
+            selectedFieldId={selectedFieldId}
+            hoveredFieldId={hover?.fieldId ?? null}
+            onHover={(cellIndex, fieldId, rect) => {
+              if (cellIndex == null || fieldId == null || !rect) {
+                scheduleClose();
+                return;
+              }
+              cancelClose();
+              const anchor = {
+                left: rect.left,
+                top: rect.top,
+                right: rect.right,
+                bottom: rect.bottom,
+                width: rect.width,
+                height: rect.height,
+              };
+              setHover((prev) => {
+                // Keep position stable when moving across cells of the same field.
+                if (prev && prev.fieldId === fieldId) {
+                  return { ...prev, rowIndex: row.rowIndex, cellIndex };
+                }
+                return {
+                  fieldId,
+                  rowIndex: row.rowIndex,
+                  cellIndex,
+                  anchor,
+                };
+              });
+            }}
+            onSelect={onSelect}
+            gutterWidth={gutterWidth}
+            rowWidth={rowWidth}
+          />
+        ))}
+      </div>
+      {hover && hoveredCell ? (
+        <FieldHoverCard
+          field={hoveredCell.field}
+          fieldIndex={hoveredCell.fieldIndex}
+          stats={fieldStats.get(hoveredCell.field.id) ?? { totalBits: hoveredCell.bits, startBit: 0, variable: hoveredCell.variable, cellCount: 1 }}
+          anchor={hover.anchor}
+          canOpenExtended={Boolean(hoveredCell.field.extend && decodingNames?.includes(hoveredCell.field.extend))}
+          onOpenExtended={onOpenExtended}
+          onCardEnter={cancelClose}
+          onCardLeave={scheduleClose}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function BitRow({
+  row,
+  selectedFieldId,
+  hoveredFieldId,
+  onHover,
+  onSelect,
+  gutterWidth,
+  rowWidth,
+}: {
+  row: LayoutRow;
+  selectedFieldId: string | null;
+  hoveredFieldId: string | null;
+  onHover: (cellIndex: number | null, fieldId: string | null, rect: DOMRect | null) => void;
+  onSelect: (id: string) => void;
+  gutterWidth: number;
+  rowWidth: number;
+}) {
+  const startByte = (row.rowIndex * ROW_BITS) / 8;
+  const lanes: LayoutCell[][] = Array.from({ length: row.laneCount }, () => []);
+  row.cells.forEach((cell) => {
+    const laneIdx = Math.min(cell.lane, row.laneCount - 1);
+    lanes[laneIdx].push(cell);
+  });
+  lanes.forEach((laneCells) => laneCells.sort((a, b) => a.startBit - b.startBit));
+  return (
+    <div className="flex font-mono text-[10px]" style={{ minWidth: `${gutterWidth + rowWidth}px` }}>
+      <div
+        className="flex shrink-0 flex-col items-end justify-start pr-2 pt-1 text-[10px] text-muted-foreground"
+        style={{ width: `${gutterWidth}px` }}
+        title={`Byte offset ${startByte}`}
+      >
+        {startByte}
+      </div>
+      <div className="flex flex-col gap-px" style={{ width: `${rowWidth}px` }}>
+        {lanes.map((laneCells, laneIdx) => {
+          let cursor = 0;
+          const items: React.ReactNode[] = [];
+          laneCells.forEach((cell) => {
+            if (cell.startBit > cursor) {
+              items.push(
+                <div
+                  key={`gap-${cursor}`}
+                  className="h-7 shrink-0"
+                  style={{ width: `${(cell.startBit - cursor) * 18}px` }}
+                />,
+              );
+            }
+            const cellIndex = row.cells.indexOf(cell);
+            const selected = cell.field.id === selectedFieldId;
+            const hovered = cell.field.id === hoveredFieldId;
+            items.push(
+              <button
+                type="button"
+                key={`${cell.field.id}-${laneIdx}-${cell.startBit}`}
+                onClick={() => onSelect(cell.field.id)}
+                onMouseEnter={(event) => onHover(cellIndex, cell.field.id, event.currentTarget.getBoundingClientRect())}
+                onMouseLeave={() => onHover(null, null, null)}
+                onFocus={(event) => onHover(cellIndex, cell.field.id, event.currentTarget.getBoundingClientRect())}
+                onBlur={() => onHover(null, null, null)}
+                className={`flex h-7 shrink-0 items-center justify-center overflow-hidden border px-1 text-center transition-all ${paletteFor(cell.fieldIndex)} ${cell.variable ? "border-dashed" : ""} ${cell.anchored ? "ring-1 ring-inset ring-white/20" : ""} ${selected ? "ring-2 ring-primary/70 ring-offset-0 brightness-125" : ""} ${hovered && !selected ? "brightness-125 ring-1 ring-primary/40" : ""}`}
+                style={{ width: `${cell.bits * 18}px` }}
+                title={cell.anchored ? `${cell.field.name || "(unnamed)"} (anchored @ start ${cell.field.start})` : undefined}
+              >
+                <span className="truncate">
+                  {cell.field.name || "—"}
+                  {cell.variable ? " …" : ""}
+                </span>
+              </button>,
+            );
+            cursor = cell.startBit + cell.bits;
+          });
+          if (cursor < ROW_BITS) {
+            items.push(
+              <div
+                key={`gap-end-${cursor}`}
+                className="h-7 shrink-0"
+                style={{ width: `${(ROW_BITS - cursor) * 18}px` }}
+              />,
+            );
+          }
+          return (
+            <div key={laneIdx} className="flex">
+              {items}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function FieldHoverCard({
+  field,
+  fieldIndex,
+  stats,
+  anchor,
+  canOpenExtended,
+  onOpenExtended,
+  onCardEnter,
+  onCardLeave,
+}: {
+  field: MessageField;
+  fieldIndex: number;
+  stats: { totalBits: number; startBit: number; variable: boolean; cellCount: number };
+  anchor: { left: number; top: number; right: number; bottom: number; width: number; height: number };
+  canOpenExtended: boolean;
+  onOpenExtended?: (name: string) => void;
+  onCardEnter: () => void;
+  onCardLeave: () => void;
+}) {
+  const cardWidth = 280;
+  const cardHeight = 220;
+  const margin = 6;
+  const vw = typeof window === "undefined" ? 1200 : window.innerWidth;
+  const vh = typeof window === "undefined" ? 800 : window.innerHeight;
+  // Prefer below the cell; flip above if no room.
+  const gap = 4;
+  const placeBelow = anchor.bottom + cardHeight + margin <= vh || anchor.top - cardHeight - margin < 0;
+  const top = placeBelow
+    ? Math.min(anchor.bottom + gap, vh - cardHeight - margin)
+    : Math.max(anchor.top - cardHeight - gap, margin);
+  const left = Math.max(margin, Math.min(anchor.left, vw - cardWidth - margin));
+  const accent = paletteFor(fieldIndex);
+  const startByte = Math.floor(stats.startBit / 8);
+  const startBitInByte = stats.startBit % 8;
+  const endBit = stats.startBit + stats.totalBits - 1;
+  const endByte = Math.floor(endBit / 8);
+  const lengthBytes = stats.totalBits / 8;
+  const rows: { label: string; value: React.ReactNode }[] = [];
+  rows.push({
+    label: "Length",
+    value: (
+      <span>
+        <span className="text-foreground">{stats.totalBits}</span>
+        <span className="text-muted-foreground"> bit{stats.totalBits === 1 ? "" : "s"}</span>
+        {Number.isFinite(lengthBytes) && stats.totalBits % 8 === 0 ? (
+          <span className="text-muted-foreground"> · {lengthBytes} byte{lengthBytes === 1 ? "" : "s"}</span>
+        ) : null}
+      </span>
+    ),
+  });
+  rows.push({
+    label: "Bit range",
+    value: (
+      <span className="text-foreground">
+        {stats.startBit}
+        <span className="text-muted-foreground"> – </span>
+        {endBit}
+      </span>
+    ),
+  });
+  rows.push({
+    label: "Byte range",
+    value: (
+      <span className="text-foreground">
+        {startByte}
+        {startBitInByte ? <span className="text-muted-foreground">.{startBitInByte}</span> : null}
+        <span className="text-muted-foreground"> – </span>
+        {endByte}
+      </span>
+    ),
+  });
+  if (field.type) rows.push({ label: "Type", value: <span className="text-foreground">{field.type}</span> });
+  if (field.format) rows.push({ label: "Format", value: <span className="font-mono text-foreground">{field.format}</span> });
+  if (field.endian) rows.push({ label: "Endian", value: <span className="text-foreground">{field.endian}</span> });
+  if (field.extend) rows.push({ label: "Extends", value: <span className="font-mono text-foreground">{field.extend}</span> });
+  if (field.value) rows.push({ label: "Value", value: <span className="font-mono text-foreground">{field.value}</span> });
+  if (field.start) rows.push({ label: "Start", value: <span className="font-mono text-foreground">{field.start}</span> });
+  if (field.enable) rows.push({ label: "Enable", value: <span className="font-mono text-foreground">{field.enable}</span> });
+  if (field.tag) rows.push({ label: "Tag", value: <span className="font-mono text-foreground">{field.tag}</span> });
+  if (field.states.length > 0) {
+    rows.push({
+      label: "States",
+      value: <span className="text-foreground">{field.states.length}</span>,
+    });
+  }
+
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <div
+      role="tooltip"
+      onMouseEnter={onCardEnter}
+      onMouseLeave={onCardLeave}
+      className="fixed z-[100] w-[280px] border border-border bg-popover/95 text-[11px] text-foreground shadow-xl backdrop-blur"
+      style={{ left, top }}
+    >
+      <div className={`flex items-center gap-2 border-b border-border/60 px-2 py-1.5 ${accent}`}>
+        <span className="truncate font-mono text-[12px] font-semibold text-foreground">
+          {field.name || "(unnamed)"}
+        </span>
+        {stats.variable ? (
+          <span className="ml-auto shrink-0 border border-border/60 bg-background/40 px-1 py-px font-mono text-[9px] uppercase tracking-wider">
+            variable
+          </span>
+        ) : null}
+      </div>
+      {field.long_name && field.long_name !== field.name ? (
+        <div className="border-b border-border/40 px-2 py-1 text-[10px] text-muted-foreground">
+          {field.long_name}
+        </div>
+      ) : null}
+      <dl className="grid grid-cols-[80px_minmax(0,1fr)] gap-x-2 gap-y-1 px-2 py-1.5">
+        {rows.map((r) => (
+          <Fragment key={r.label}>
+            <dt className="text-[10px] uppercase tracking-wider text-muted-foreground">{r.label}</dt>
+            <dd className="truncate text-[11px]">{r.value}</dd>
+          </Fragment>
+        ))}
+      </dl>
+      {stats.cellCount > 1 ? (
+        <div className="border-t border-border/40 px-2 py-1 text-[10px] text-muted-foreground">
+          Spans {stats.cellCount} row{stats.cellCount === 1 ? "" : "s"}
+        </div>
+      ) : null}
+      {canOpenExtended && field.extend && onOpenExtended ? (
+        <div className="flex items-center justify-between gap-2 border-t border-border/60 bg-background/40 px-2 py-1.5">
+          <span className="truncate text-[10px] text-muted-foreground">
+            Extends <span className="font-mono text-foreground">{field.extend}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => onOpenExtended(field.extend!)}
+            className="flex shrink-0 items-center gap-1 border border-border bg-background/70 px-2 py-0.5 text-[10px] font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-accent/40"
+          >
+            <ExternalLink className="h-3 w-3" />
+            Open
+          </button>
+        </div>
+      ) : null}
+    </div>,
+    document.body,
+  );
+}
+
+function InfoBadge({ label }: { label: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span className="relative inline-flex">
+      <button
+        type="button"
+        title={label}
+        aria-label={label}
+        onClick={(event) => {
+          event.preventDefault();
+          setOpen((v) => !v);
+        }}
+        onBlur={() => setOpen(false)}
+        className="flex h-3.5 w-3.5 items-center justify-center text-muted-foreground/70 hover:text-foreground"
+      >
+        <Info className="h-3 w-3" />
+      </button>
+      {open ? (
+        <span className="absolute left-1/2 top-full z-20 mt-1 -translate-x-1/2 whitespace-nowrap border border-border bg-popover px-2 py-1 text-[10px] text-foreground shadow-md">
+          {label}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+export function ExpressionEditor({
+  value,
+  onChange,
+  placeholder,
+  singleLine,
+  warn,
+  warnTitle,
+  className,
+  rows,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  placeholder?: string;
+  singleLine?: boolean;
+  warn?: boolean;
+  warnTitle?: string;
+  className?: string;
+  rows?: number;
+}) {
+  return (
+    <div
+      className={`group relative flex w-full items-stretch overflow-hidden border bg-background/70 font-mono text-[11px] transition-colors focus-within:border-primary/40 ${warn ? "border-amber-500/40" : "border-border"} ${singleLine ? "h-8" : ""} ${className ?? ""}`}
+      title={warn ? warnTitle : undefined}
+    >
+      <span
+        aria-hidden
+        className="flex select-none items-center border-r border-border/60 bg-muted/30 px-1.5 text-[10px] text-muted-foreground"
+      >
+        ƒx
+      </span>
+      <textarea
+        value={value}
+        onChange={(event) => {
+          let next = event.target.value;
+          if (singleLine) next = next.replace(/\r?\n/g, "");
+          onChange(next);
+        }}
+        onKeyDown={(event) => {
+          if (singleLine && event.key === "Enter") event.preventDefault();
+        }}
+        placeholder={placeholder}
+        spellCheck={false}
+        rows={singleLine ? 1 : (rows ?? 2)}
+        className={`block w-full resize-none bg-transparent px-2 leading-[28px] outline-none placeholder:text-muted-foreground/60 ${singleLine ? "h-8 py-0" : "min-h-[28px] py-1"}`}
+      />
+    </div>
+  );
+}

@@ -2,130 +2,132 @@ version: 1.0.0
 hooks:
   - expression: ip.proto == 0x01
     location: ip.payload
-    decoding:
-      long_name: Internet Control Message Protocol
-      name: ICMP
-      fields:
-        - name: Type
-          length: 8
-          format: decimal
-          states:
-            - name: Echo reply
-              value: 0
-            - name: Destination unreachable
-              value: 3
-            - name: Source quench
-              value: 4
-            - name: Redirect message
-              value: 5
-            - name: Echo request
-              value: 8
-            - name: Router advertisement
-              value: 9
-            - name: Rounter solicitation
-              value: 10
-            - name: Time exceeded
-              value: 11
-            - name: "Parameter problem: Bad IP header"
-              value: 12
-            - name: Timestamp
-              value: 13
-            - name: Timestamp reply
-              value: 14
-            - name: Information request
-              value: 15
-            - name: Information reply
-              value: 16
-            - name: Address mask request
-              value: 17
-            - name: Address mask reply
-              value: 18
-            - name: Traceroute
-              value: 30
-        - name: Code
-          length: 8
-          format: decimal
-          enable: ^.type == 3
-          states:
-            - name: Destination network unreachable
-              value: 0
-            - name: Destination host unreachable
-              value: 1
-            - name: Destination protocol unreachable
-              value: 2
-            - name: Destination port unreachable
-              value: 3
-            - name: "Fragmentation required, and DF flag set"
-              value: 4
-            - name: Source route failed
-              value: 5
-            - name: Destination network unknown
-              value: 6
-            - name: Destination host unknown
-              value: 7
-            - name: Source host isolated
-              value: 8
-            - name: Network administratively prohibited
-              value: 9
-            - name: Host administratively prohibited
-              value: 10
-            - name: Network unreachable for ToS
-              value: 11
-            - name: Host unreachable for ToS
-              value: 12
-            - name: Communication administratively prohibited
-              value: 13
-            - name: Host Precedence Violation
-              value: 14
-            - name: Precedence cutoff in effect
-              value: 15
-        - name: Code
-          length: 8
-          format: decimal
-          enable: ^.type == 5
-          states:
-            - name: Redirect datagram for the network
-              value: 0
-            - name: Redirect datagram for the host
-              value: 1
-            - name: Redirect datagram for the ToS & network
-              value: 2
-            - name: Redirect datagram for the ToS & host
-              value: 3
-        - name: Code
-          length: 8
-          format: decimal
-          enable: ^.type == 11
-          states:
-            - value: 0
-              name: TTL expired in transit
-            - value: 1
-              name: Fragment reassembly time exceeded
-        - name: Code
-          length: 8
-          format: decimal
-          enable: ^.type == 12
-          states:
-            - value: 0
-              name: Pointer indicates the error
-            - value: 1
-              name: Missing a required option
-            - value: 2
-              name: Bad length
-        - name: Code
-          length: 8
-          format: decimal
-          enable: ^.type != 12 && ^.type != 11 && ^.type != 5 && ^.type != 3
-        - name: Checksum
-          length: 16
-        - name: Identifier
-          tag: ident
-          length: 16
-          format: hex_decimal
-          enable: ^.type == 0 || ^.type == 8
-        - long_name: Sequence number
-          tag: seq
-          short_name: Seq. num
-          length: 16
-          format: hex_decimal
-          enable: ^.type == 0 || ^.type == 8
+    decoding: ICMP
+decodings:
+  ICMP:
+    long_name: Internet Control Message Protocol
+    name: ICMP
+    fields:
+      - name: Type
+        length: 8
+        format: decimal
+        states:
+          - name: Echo reply
+            value: 0
+          - name: Destination unreachable
+            value: 3
+          - name: Source quench
+            value: 4
+          - name: Redirect message
+            value: 5
+          - name: Echo request
+            value: 8
+          - name: Router advertisement
+            value: 9
+          - name: Rounter solicitation
+            value: 10
+          - name: Time exceeded
+            value: 11
+          - name: "Parameter problem: Bad IP header"
+            value: 12
+          - name: Timestamp
+            value: 13
+          - name: Timestamp reply
+            value: 14
+          - name: Information request
+            value: 15
+          - name: Information reply
+            value: 16
+          - name: Address mask request
+            value: 17
+          - name: Address mask reply
+            value: 18
+          - name: Traceroute
+            value: 30
+      - name: Code
+        length: 8
+        format: decimal
+        enable: ^.type == 3
+        states:
+          - name: Destination network unreachable
+            value: 0
+          - name: Destination host unreachable
+            value: 1
+          - name: Destination protocol unreachable
+            value: 2
+          - name: Destination port unreachable
+            value: 3
+          - name: "Fragmentation required, and DF flag set"
+            value: 4
+          - name: Source route failed
+            value: 5
+          - name: Destination network unknown
+            value: 6
+          - name: Destination host unknown
+            value: 7
+          - name: Source host isolated
+            value: 8
+          - name: Network administratively prohibited
+            value: 9
+          - name: Host administratively prohibited
+            value: 10
+          - name: Network unreachable for ToS
+            value: 11
+          - name: Host unreachable for ToS
+            value: 12
+          - name: Communication administratively prohibited
+            value: 13
+          - name: Host Precedence Violation
+            value: 14
+          - name: Precedence cutoff in effect
+            value: 15
+      - name: Code
+        length: 8
+        format: decimal
+        enable: ^.type == 5
+        states:
+          - name: Redirect datagram for the network
+            value: 0
+          - name: Redirect datagram for the host
+            value: 1
+          - name: Redirect datagram for the ToS & network
+            value: 2
+          - name: Redirect datagram for the ToS & host
+            value: 3
+      - name: Code
+        length: 8
+        format: decimal
+        enable: ^.type == 11
+        states:
+          - value: 0
+            name: TTL expired in transit
+          - value: 1
+            name: Fragment reassembly time exceeded
+      - name: Code
+        length: 8
+        format: decimal
+        enable: ^.type == 12
+        states:
+          - value: 0
+            name: Pointer indicates the error
+          - value: 1
+            name: Missing a required option
+          - value: 2
+            name: Bad length
+      - name: Code
+        length: 8
+        format: decimal
+        enable: ^.type != 12 && ^.type != 11 && ^.type != 5 && ^.type != 3
+      - name: Checksum
+        length: 16
+      - name: Identifier
+        tag: ident
+        length: 16
+        format: hex_decimal
+        enable: ^.type == 0 || ^.type == 8
+      - long_name: Sequence number
+        tag: seq
+        short_name: Seq. num
+        length: 16
+        format: hex_decimal
+        enable: ^.type == 0 || ^.type == 8

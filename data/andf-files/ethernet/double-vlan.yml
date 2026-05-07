@@ -2,7 +2,9 @@ version: 1.0.0
 hooks:
   - expression: eth.type == 0x88A8
     location: eth.payload
-    decoding:
-      name: 802.1ad
-      tag: ieee8021ad
-      extend: VLAN
+    decoding: DoubleVLAN
+decodings:
+  DoubleVLAN:
+    name: 802.1ad
+    tag: ieee8021ad
+    extend: VLAN

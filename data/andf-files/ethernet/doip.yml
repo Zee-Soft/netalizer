@@ -2,13 +2,13 @@ version: 1.0.0
 hooks:
   - expression: "( tcp.dstport == 13400 ) && ( tcp.payload:length > 6 )"
     location: tcp.payload
-    decoding: Decoding
+    decoding: DoIP
   - expression: "( udp.dstport == 13400 ) && ( udp.payload:length > 6 )"
     location: udp.payload
-    decoding: Decoding
+    decoding: DoIP
 
 decodings:
-  Decoding:
+  DoIP:
     long_name: Diagnostic over IP
     short_name: DoIP
     tag: doip
@@ -122,7 +122,7 @@ decodings:
         extend: AliveCheckResponse
       - case: 16388
         name: Diagnostic power mode information response
-        extend: DiagnosticInformationReesponse
+        extend: DiagnosticInformationResponse
       - case: 16386
         name: DoIP entity status response
         extend: EntityStatusResponse
@@ -310,7 +310,7 @@ decodings:
     fields:
       - name: Source Address
         length: 16
-  DiagnosticInformationReesponse:
+  DiagnosticInformationResponse:
     fields:
       - name: Diagnostic power mode
         length: 8

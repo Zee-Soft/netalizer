@@ -209,6 +209,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/fleets/{fleet_id}/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List fleet team access */
+        get: operations["list_fleet_team_access"];
+        put?: never;
+        /** Grant or update fleet team access */
+        post: operations["grant_fleet_team_access"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/fleets/{fleet_id}/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List fleet user access */
+        get: operations["list_fleet_user_access"];
+        put?: never;
+        /** Grant or update fleet user access */
+        post: operations["grant_fleet_user_access"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/groups": {
         parameters: {
             query?: never;
@@ -273,6 +309,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List teams for the current user
+         * @description Returns every team the authenticated caller belongs to, including the caller's membership role and the current team member roster.
+         */
+        get: operations["list_teams"];
+        put?: never;
+        /**
+         * Create a team
+         * @description Creates a new team owned by the authenticated caller. The creator is added as the initial owner and the response returns the fully populated team record, including the starting membership roster.
+         */
+        post: operations["create_team"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/teams/{team_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a member to a team
+         * @description Adds or updates a user membership for the target team. The caller must be allowed to manage the team, and the request may include optional identity fields used to seed or refresh the known user profile.
+         */
+        post: operations["add_team_member"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/vehicle-context": {
         parameters: {
             query?: never;
@@ -327,10 +407,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/vehicles/{vehicle_id}/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List vehicle team access */
+        get: operations["list_vehicle_team_access"];
+        put?: never;
+        /** Grant or update vehicle team access */
+        post: operations["grant_vehicle_team_access"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vehicles/{vehicle_id}/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List vehicle user access */
+        get: operations["list_vehicle_user_access"];
+        put?: never;
+        /** Grant or update vehicle user access */
+        post: operations["grant_vehicle_user_access"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AccessPolicyDto: {
+            /**
+             * @description Whether the granted principal can create child records or related uploads under the target resource.
+             * @example false
+             */
+            canCreate: boolean;
+            /**
+             * @description Whether the granted principal can delete the target resource.
+             * @example false
+             */
+            canDelete: boolean;
+            /**
+             * @description Whether the granted principal can edit the target resource or related data.
+             * @example false
+             */
+            canEdit: boolean;
+            /**
+             * @description Whether the granted principal can view the target resource.
+             * @example true
+             */
+            canView: boolean;
+        };
         AddGroupMemberRequestDto: {
             /**
              * @description Optional display name shown in group membership views.
@@ -351,6 +489,30 @@ export interface components {
             role: components["schemas"]["GroupRoleDto"];
             /**
              * @description External auth subject for the user being added to the group.
+             * @example 5ac0f3db-bad0-4e60-a2eb-5e899ce5296f
+             */
+            subject: string;
+        };
+        AddTeamMemberRequestDto: {
+            /**
+             * @description Optional display name shown in team membership views.
+             * @example Jane Doe
+             */
+            displayName?: string | null;
+            /**
+             * @description Optional e-mail used to seed or refresh the stored user profile.
+             * @example user@example.com
+             */
+            email?: string | null;
+            /**
+             * @description Optional login or preferred username stored for later display.
+             * @example jdoe
+             */
+            preferredUsername?: string | null;
+            /** @description Role to grant to the member within the target team. */
+            role: components["schemas"]["GroupRoleDto"];
+            /**
+             * @description External auth subject for the user being added to the team.
              * @example 5ac0f3db-bad0-4e60-a2eb-5e899ce5296f
              */
             subject: string;
@@ -462,6 +624,23 @@ export interface components {
             name: string;
             /**
              * @description Optional stable slug to use instead of deriving one from the group name.
+             * @example powertrain-team
+             */
+            slug?: string | null;
+        };
+        CreateTeamRequestDto: {
+            /**
+             * @description Optional free-form description explaining the purpose of the team.
+             * @example Engine and drivetrain engineers reviewing fleet data.
+             */
+            description?: string | null;
+            /**
+             * @description Human-readable team name shown in collaboration UIs.
+             * @example Powertrain Team
+             */
+            name: string;
+            /**
+             * @description Optional stable slug to use instead of deriving one from the team name.
              * @example powertrain-team
              */
             slug?: string | null;
@@ -603,6 +782,39 @@ export interface components {
             /** @example validation-fleet */
             slug: string;
             vehicles?: components["schemas"]["VehicleRecordDto"][];
+        };
+        GrantScopedTeamAccessRequestDto: {
+            /** @description Explicit action permissions to grant on the selected fleet or vehicle. */
+            permissions: components["schemas"]["AccessPolicyDto"];
+            /**
+             * @description Persistent team id receiving access.
+             * @example 1123d6e3-981b-4e53-af19-b3ae95db52c7
+             */
+            teamId: string;
+        };
+        GrantScopedUserAccessRequestDto: {
+            /**
+             * @description Optional display name shown in access management views.
+             * @example Jane Doe
+             */
+            displayName?: string | null;
+            /**
+             * @description Optional e-mail used to seed or refresh the stored user profile.
+             * @example user@example.com
+             */
+            email?: string | null;
+            /** @description Explicit action permissions to grant on the selected fleet or vehicle. */
+            permissions: components["schemas"]["AccessPolicyDto"];
+            /**
+             * @description Optional login or preferred username stored for later display.
+             * @example jdoe
+             */
+            preferredUsername?: string | null;
+            /**
+             * @description External auth subject for the user receiving access.
+             * @example 5ac0f3db-bad0-4e60-a2eb-5e899ce5296f
+             */
+            subject: string;
         };
         GroupDto: {
             /**
@@ -849,6 +1061,52 @@ export interface components {
              */
             name: string;
         };
+        ScopedTeamAccessDto: {
+            /** @description Optional team description. */
+            description?: string | null;
+            /**
+             * @description Timestamp when the grant was created or last updated.
+             * @example 2026-03-23T11:47:02.000000000+00:00
+             */
+            grantedAt: string;
+            /**
+             * @description Persistent team id receiving access.
+             * @example 1123d6e3-981b-4e53-af19-b3ae95db52c7
+             */
+            id: string;
+            /**
+             * @description Human-readable team name.
+             * @example Powertrain Team
+             */
+            name: string;
+            /** @description Explicit action permissions the team currently has on the selected fleet or vehicle. */
+            permissions: components["schemas"]["AccessPolicyDto"];
+            /**
+             * @description Stable team slug.
+             * @example powertrain-team
+             */
+            slug: string;
+        };
+        ScopedUserAccessDto: {
+            /** @description Optional display name shown in access management views. */
+            displayName?: string | null;
+            /** @description Optional e-mail stored for the granted user when known. */
+            email?: string | null;
+            /**
+             * @description Timestamp when the grant was created or last updated.
+             * @example 2026-03-23T11:47:02.000000000+00:00
+             */
+            grantedAt: string;
+            /** @description Explicit action permissions the user currently has on the selected fleet or vehicle. */
+            permissions: components["schemas"]["AccessPolicyDto"];
+            /** @description Optional username or login associated with the granted user. */
+            preferredUsername?: string | null;
+            /**
+             * @description External auth subject for the granted user.
+             * @example 5ac0f3db-bad0-4e60-a2eb-5e899ce5296f
+             */
+            subject: string;
+        };
         ShareCaptureWithGroupRequestDto: {
             /**
              * @description Target group id that should receive the capture grant.
@@ -874,6 +1132,49 @@ export interface components {
             value?: null | components["schemas"]["SignalValueDto"];
         };
         SignalValueDto: number | string | boolean;
+        TeamDto: {
+            /**
+             * @description Timestamp when the team was created.
+             * @example 2026-03-23T11:45:02.000000000+00:00
+             */
+            createdAt: string;
+            /** @description Optional free-form description for the team. */
+            description?: string | null;
+            /**
+             * @description Persistent team id.
+             * @example 1123d6e3-981b-4e53-af19-b3ae95db52c7
+             */
+            id: string;
+            /** @description Current team members. */
+            members: components["schemas"]["TeamMemberDto"][];
+            /** @description Current caller's membership role within this team. */
+            membershipRole: components["schemas"]["GroupRoleDto"];
+            /**
+             * @description Human-readable team name.
+             * @example Powertrain Team
+             */
+            name: string;
+            /**
+             * @description Stable slug used for naming and lookup.
+             * @example powertrain-team
+             */
+            slug: string;
+        };
+        TeamMemberDto: {
+            /** @description Optional display name shown in collaboration views. */
+            displayName?: string | null;
+            /** @description Optional e-mail stored for the member when known. */
+            email?: string | null;
+            /** @description Optional username or preferred login associated with the member. */
+            preferredUsername?: string | null;
+            /** @description Role this user has inside the team. */
+            role: components["schemas"]["GroupRoleDto"];
+            /**
+             * @description External auth subject for the team member.
+             * @example 5ac0f3db-bad0-4e60-a2eb-5e899ce5296f
+             */
+            subject: string;
+        };
         UploadCaptureResponseDto: {
             /** @description Persistent capture metadata created by the upload. */
             capture: components["schemas"]["CaptureRecordDto"];
@@ -1532,6 +1833,228 @@ export interface operations {
             };
         };
     };
+    list_fleet_team_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Persistent fleet id whose team grants should be listed. */
+                fleet_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Fleet team grants were loaded successfully. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScopedTeamAccessDto"][];
+                };
+            };
+            /** @description The caller was not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The caller does not have permission to manage this fleet. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The service failed while loading fleet team grants. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    grant_fleet_team_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Persistent fleet id receiving the team grant. */
+                fleet_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrantScopedTeamAccessRequestDto"];
+            };
+        };
+        responses: {
+            /** @description Fleet team access was granted or updated successfully. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request body was invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The caller was not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The caller does not have permission to manage this fleet or team. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The service failed while writing the fleet team grant. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    list_fleet_user_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Persistent fleet id whose user grants should be listed. */
+                fleet_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Fleet access grants were loaded successfully. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScopedUserAccessDto"][];
+                };
+            };
+            /** @description The caller was not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The caller does not have permission to manage this fleet. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The service failed while loading fleet grants. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    grant_fleet_user_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Persistent fleet id receiving the user grant. */
+                fleet_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrantScopedUserAccessRequestDto"];
+            };
+        };
+        responses: {
+            /** @description Fleet access was granted or updated successfully. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request body was invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The caller was not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The caller does not have permission to manage this fleet. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The service failed while writing the fleet grant. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
     list_groups: {
         parameters: {
             query?: never;
@@ -1704,6 +2227,158 @@ export interface operations {
             };
         };
     };
+    list_teams: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Team listing succeeded. Each team includes its persisted metadata, the caller's membership role, and the currently resolved set of team members. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamDto"][];
+                };
+            };
+            /** @description The caller was not authenticated, so the service could not determine which teams should be visible. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The service failed while loading team memberships or member rosters from the repository. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    create_team: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description JSON body describing the team to create, including a required human-readable name and optional slug and description fields. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTeamRequestDto"];
+            };
+        };
+        responses: {
+            /** @description The team was created successfully. The response includes the persisted team id, slug, membership role for the caller, and the initial member list containing the owner. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamDto"];
+                };
+            };
+            /** @description The request body was invalid, such as a missing or blank team name after trimming. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The caller was not authenticated, so the service could not create a team tied to a user identity. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The service failed while creating the team or loading its initial membership state from the repository. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    add_team_member: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Persistent team id to add a member to. */
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description JSON body describing the user to add to the team, including the required subject and the role that should be granted within the team. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddTeamMemberRequestDto"];
+            };
+        };
+        responses: {
+            /** @description The membership mutation succeeded. No response body is returned when the member was added or updated successfully. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request body was invalid, such as a missing or blank member subject. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The caller was not authenticated, so the service could not authorize a team membership change. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The caller does not have sufficient permissions to manage the specified team. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The service failed while ensuring the target user exists or while writing the membership update to the repository. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
     list_vehicle_context: {
         parameters: {
             query?: never;
@@ -1834,6 +2509,228 @@ export interface operations {
                 };
             };
             /** @description The service failed while creating the vehicle. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    list_vehicle_team_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Persistent vehicle id whose team grants should be listed. */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Vehicle team grants were loaded successfully. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScopedTeamAccessDto"][];
+                };
+            };
+            /** @description The caller was not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The caller does not have permission to manage this vehicle. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The service failed while loading vehicle team grants. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    grant_vehicle_team_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Persistent vehicle id receiving the team grant. */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrantScopedTeamAccessRequestDto"];
+            };
+        };
+        responses: {
+            /** @description Vehicle team access was granted or updated successfully. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request body was invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The caller was not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The caller does not have permission to manage this vehicle or team. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The service failed while writing the vehicle team grant. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    list_vehicle_user_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Persistent vehicle id whose user grants should be listed. */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Vehicle access grants were loaded successfully. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScopedUserAccessDto"][];
+                };
+            };
+            /** @description The caller was not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The caller does not have permission to manage this vehicle. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The service failed while loading vehicle grants. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    grant_vehicle_user_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Persistent vehicle id receiving the user grant. */
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrantScopedUserAccessRequestDto"];
+            };
+        };
+        responses: {
+            /** @description Vehicle access was granted or updated successfully. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request body was invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The caller was not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The caller does not have permission to manage this vehicle. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The service failed while writing the vehicle grant. */
             500: {
                 headers: {
                     [name: string]: unknown;

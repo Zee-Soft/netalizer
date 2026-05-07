@@ -38,6 +38,77 @@ export type FleetRecord = Omit<Schemas['FleetRecordDto'], 'vehicles'> & {
 	vehicles: VehicleRecord[]
 }
 
+export interface AccessPolicy {
+	canView: boolean
+	canCreate: boolean
+	canEdit: boolean
+	canDelete: boolean
+}
+
+export interface ScopedUserAccessRecord {
+	subject: string
+	email?: string | null
+	preferredUsername?: string | null
+	displayName?: string | null
+	permissions: AccessPolicy
+	grantedAt: string
+}
+
+export interface GrantScopedUserAccessInput {
+	subject: string
+	email?: string
+	preferredUsername?: string
+	displayName?: string
+	permissions: AccessPolicy
+}
+
+export type TeamRole = Schemas['GroupRoleDto']
+
+export interface TeamMemberRecord {
+	subject: string
+	email?: string | null
+	preferredUsername?: string | null
+	displayName?: string | null
+	role: TeamRole
+}
+
+export interface TeamRecord {
+	id: string
+	name: string
+	slug: string
+	description?: string | null
+	membershipRole: TeamRole
+	members: TeamMemberRecord[]
+	createdAt: string
+}
+
+export interface ScopedTeamAccessRecord {
+	id: string
+	name: string
+	slug: string
+	description?: string | null
+	permissions: AccessPolicy
+	grantedAt: string
+}
+
+export interface GrantScopedTeamAccessInput {
+	teamId: string
+	permissions: AccessPolicy
+}
+
+export type CreateTeamInput = Omit<Schemas['CreateTeamRequestDto'], 'description' | 'slug'> & {
+	description?: string
+	slug?: string
+}
+
+export interface AddTeamMemberInput {
+	subject: string
+	email?: string
+	preferredUsername?: string
+	displayName?: string
+	role: TeamRole
+}
+
 export type CreateFleetInput = Omit<Schemas['CreateFleetRequestDto'], 'description'> & {
 	description?: string
 }

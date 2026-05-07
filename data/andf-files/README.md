@@ -806,7 +806,7 @@ Advanced protocols (MRP family) use a template mechanism for parameterized type 
 version: 1.0.0
 type: template
 parameters:
-  - MRPDU_Messagess_States
+  - MRPDU_Messages_States
   - MRPDU_FourPack_Enabled
   - MRPDU_FourPack_States
   - MRPDU_FirstValue_Field
@@ -818,7 +818,7 @@ decodings:
     fields:
       - name: Attribute Type
         tag: attributetype
-        states: ${{MRPDU_Messagess_States}}    # Substituted at instantiation
+        states: ${{MRPDU_Messages_States}}    # Substituted at instantiation
         length: 8
       - name: FourPack
         enable: ${{MRPDU_FourPack_Enabled}}    # Substituted at instantiation

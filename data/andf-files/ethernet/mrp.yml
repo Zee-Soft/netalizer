@@ -1,7 +1,7 @@
 version: 1.0.0
 type: template
 parameters:
-  - MRPDU_Messagess_States
+  - MRPDU_Messages_States
   - MRPDU_FourPack_Enabled
   - MRPDU_FourPack_States
   - MRPDU_FirstValue_Field
@@ -16,15 +16,15 @@ decodings:
         recursion:
           type: while
           expression: .attributetype != 0
-        extend: MRPDU_Messagess
+        extend: MRPDU_Messages
       - name: End Mark
         length: 16
-  MRPDU_Messagess:
+  MRPDU_Messages:
     type: group
     fields:
       - name: Attribute Type
         tag: attributetype
-        states: ${{MRPDU_Messagess_States}}
+        states: ${{MRPDU_Messages_States}}
         length: 8
       - name: Attribute Length
         length: 8

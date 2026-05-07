@@ -2,10 +2,10 @@ version: 1.0.0
 hooks:
   - expression: ip.proto == 0x2
     location: ip.payload
-    decoding: Decoding
+    decoding: IGMP
 
 decodings:
-  Decoding:
+  IGMP:
     short_name: IGMP
     tag: igmp
     long_name: Internet Group Management Protocol

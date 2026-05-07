@@ -32,19 +32,22 @@ use message_parser::MessageParser;
 use protocol_to_hook::{ExpressionValue, gen_expression, validate_expression};
 use repository::{
     CaptureDecodeSectorWrite, DbCapture, DbCaptureDecodeSector, DbFleet, DbGroupMember,
-    DbGroupMembership, DbProtocolDatabase, DbUser, DbVehicle, DbVehicleInstance, Repository,
+    DbGroupMembership, DbProtocolDatabase, DbScopedTeamAccess, DbScopedUserAccess, DbUser,
+    DbVehicle, DbVehicleInstance, Repository, ScopedAccessPolicy,
 };
 use response::{
-    AddGroupMemberRequestDto, CaptureGroupGrantDto, CaptureRecordDto, CreateGroupRequestDto,
-    CreateFleetRequestDto, CreateVehicleInstanceRequestDto, CreateVehicleRequestDto,
-    ErrorResponseDto, EvaluateCaptureSignalPointDto, EvaluateCaptureSignalRequestDto,
+    AccessPolicyDto, AddGroupMemberRequestDto, AddTeamMemberRequestDto, CaptureGroupGrantDto,
+    CaptureRecordDto, CreateFleetRequestDto, CreateGroupRequestDto, CreateTeamRequestDto,
+    CreateVehicleInstanceRequestDto, CreateVehicleRequestDto, ErrorResponseDto,
+    EvaluateCaptureSignalPointDto, EvaluateCaptureSignalRequestDto,
     EvaluateCaptureSignalResponseDto, EvaluateExpressionRequestDto, EvaluateExpressionResponseDto,
     EvaluateSignalPointDto, EvaluateSignalRequestDto, EvaluateSignalResponseDto,
-    ExpressionFilterMessageDto, FleetRecordDto, GroupDto, GroupMemberDto, GroupRoleDto,
-    HealthResponseDto, MessagePageFiltersDto, ParseCaptureRequestDto, ParsedCaptureDto,
-    ParsedCaptureMessagesPageDto, ParsedMessageDto, PermissionLevelDto,
-    ProtocolDatabaseRecordDto, ProtocolSummaryDto, ShareCaptureWithGroupRequestDto,
-    SignalNodeDto, SignalValueDto, UploadCaptureResponseDto,
+    ExpressionFilterMessageDto, FleetRecordDto, GrantScopedTeamAccessRequestDto,
+    GrantScopedUserAccessRequestDto, GroupDto, GroupMemberDto, GroupRoleDto, HealthResponseDto,
+    MessagePageFiltersDto, ParseCaptureRequestDto, ParsedCaptureDto, ParsedCaptureMessagesPageDto,
+    ParsedMessageDto, PermissionLevelDto, ProtocolDatabaseRecordDto, ProtocolSummaryDto,
+    ScopedTeamAccessDto, ScopedUserAccessDto, ShareCaptureWithGroupRequestDto, SignalNodeDto,
+    SignalValueDto, TeamDto, TeamMemberDto, UploadCaptureResponseDto,
     UploadProtocolDatabaseRequestDto, UploadProtocolDatabaseResponseDto, VehicleInstanceRecordDto,
     VehicleRecordDto,
 };
@@ -80,7 +83,15 @@ struct AppState {
         upload_database,
         list_vehicle_context,
         create_fleet,
+        list_fleet_user_access,
+        grant_fleet_user_access,
+        list_fleet_team_access,
+        grant_fleet_team_access,
         create_vehicle,
+        list_vehicle_user_access,
+        grant_vehicle_user_access,
+        list_vehicle_team_access,
+        grant_vehicle_team_access,
         create_vehicle_instance,
         list_captures,
         delete_capture,
@@ -89,6 +100,9 @@ struct AppState {
         create_group,
         list_groups,
         add_group_member,
+        create_team,
+        list_teams,
+        add_team_member,
         share_capture_with_group
     ),
     components(schemas(
@@ -113,6 +127,7 @@ struct AppState {
         EvaluateSignalPointDto,
         EvaluateSignalRequestDto,
         EvaluateSignalResponseDto,
+        AccessPolicyDto,
         PermissionLevelDto,
         GroupRoleDto,
         CaptureRecordDto,
@@ -120,6 +135,7 @@ struct AppState {
         FleetRecordDto,
         VehicleRecordDto,
         VehicleInstanceRecordDto,
+        ScopedUserAccessDto,
         UploadCaptureResponseDto,
         UploadProtocolDatabaseResponseDto,
         MessagePageFiltersDto,
@@ -128,6 +144,13 @@ struct AppState {
         GroupDto,
         CreateGroupRequestDto,
         AddGroupMemberRequestDto,
+        TeamMemberDto,
+        TeamDto,
+        CreateTeamRequestDto,
+        AddTeamMemberRequestDto,
+        GrantScopedUserAccessRequestDto,
+        GrantScopedTeamAccessRequestDto,
+        ScopedTeamAccessDto,
         ShareCaptureWithGroupRequestDto,
         CaptureGroupGrantDto
     )),
@@ -248,10 +271,30 @@ async fn main() -> Result<()> {
             axum::routing::post(evaluate_capture_signal),
         )
         .route("/databases", get(list_databases).post(upload_database))
+        .route("/databases/:database_id/content", get(get_database_content))
         .route("/vehicle-context", get(list_vehicle_context))
         .route("/fleets", axum::routing::post(create_fleet))
+        .route(
+            "/fleets/:fleet_id/users",
+            get(list_fleet_user_access).post(grant_fleet_user_access),
+        )
+        .route(
+            "/fleets/:fleet_id/teams",
+            get(list_fleet_team_access).post(grant_fleet_team_access),
+        )
         .route("/vehicles", axum::routing::post(create_vehicle))
-        .route("/vehicle-instances", axum::routing::post(create_vehicle_instance))
+        .route(
+            "/vehicles/:vehicle_id/users",
+            get(list_vehicle_user_access).post(grant_vehicle_user_access),
+        )
+        .route(
+            "/vehicles/:vehicle_id/teams",
+            get(list_vehicle_team_access).post(grant_vehicle_team_access),
+        )
+        .route(
+            "/vehicle-instances",
+            axum::routing::post(create_vehicle_instance),
+        )
         .route("/captures", get(list_captures).post(upload_capture))
         .route("/captures/:capture_id/parsed", get(parse_saved_capture))
         .route("/captures/:capture_id/messages", get(list_capture_messages))
@@ -267,6 +310,11 @@ async fn main() -> Result<()> {
         .route(
             "/groups/:group_id/members",
             axum::routing::post(add_group_member),
+        )
+        .route("/teams", get(list_teams).post(create_team))
+        .route(
+            "/teams/:team_id/members",
+            axum::routing::post(add_team_member),
         )
         .layer(DefaultBodyLimit::max(1024 * 1024 * 1024))
         .layer(CorsLayer::permissive())
@@ -583,6 +631,16 @@ async fn upload_capture(
     let vehicle_scope = if let Some(vehicle_instance_id) =
         parse_optional_uuid_field(&upload.fields, "vehicleInstanceId")?
     {
+        if !state
+            .repository
+            .user_can_write_vehicle_instance(vehicle_instance_id, current_user.record.id)
+            .await
+            .map_err(internal_error)?
+        {
+            return Err(forbidden_error(
+                "You do not have permission to upload captures for this vehicle version",
+            ));
+        }
         let instance = state
             .repository
             .get_vehicle_instance(vehicle_instance_id, current_user.record.id)
@@ -770,6 +828,240 @@ async fn create_fleet(
 }
 
 #[utoipa::path(
+    get,
+    path = "/fleets/{fleet_id}/users",
+    tag = "netalizer_server",
+    summary = "List fleet user access",
+    params(
+        ("fleet_id" = String, Path, description = "Persistent fleet id whose user grants should be listed.")
+    ),
+    responses(
+        (status = 200, description = "Fleet access grants were loaded successfully.", body = [ScopedUserAccessDto]),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "The caller does not have permission to manage this fleet.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while loading fleet grants.", body = ErrorResponseDto)
+    )
+)]
+async fn list_fleet_user_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(fleet_id): AxumPath<Uuid>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_fleet(fleet_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this fleet",
+        ));
+    }
+
+    let grants = state
+        .repository
+        .list_fleet_user_access(fleet_id)
+        .await
+        .map_err(internal_error)?;
+
+    Ok((
+        StatusCode::OK,
+        Json(
+            grants
+                .into_iter()
+                .map(map_scoped_user_access)
+                .collect::<ApiResult<Vec<_>>>()?,
+        ),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/fleets/{fleet_id}/users",
+    tag = "netalizer_server",
+    summary = "Grant or update fleet user access",
+    params(
+        ("fleet_id" = String, Path, description = "Persistent fleet id receiving the user grant.")
+    ),
+    request_body = GrantScopedUserAccessRequestDto,
+    responses(
+        (status = 204, description = "Fleet access was granted or updated successfully."),
+        (status = 400, description = "The request body was invalid.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "The caller does not have permission to manage this fleet.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while writing the fleet grant.", body = ErrorResponseDto)
+    )
+)]
+async fn grant_fleet_user_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(fleet_id): AxumPath<Uuid>,
+    Json(request): Json<GrantScopedUserAccessRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_fleet(fleet_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this fleet",
+        ));
+    }
+
+    let subject = request.subject.trim();
+    if subject.is_empty() {
+        return Err(bad_request_error("Member subject is required"));
+    }
+
+    let permissions = request.permissions.normalized();
+    if permissions.is_empty() {
+        return Err(bad_request_error("At least one permission must be granted"));
+    }
+
+    let target_user = state
+        .repository
+        .ensure_user(&AuthenticatedToken {
+            subject: subject.to_string(),
+            email: request.email.clone(),
+            preferred_username: request.preferred_username.clone(),
+            display_name: request.display_name.clone(),
+        })
+        .await
+        .map_err(internal_error)?;
+
+    state
+        .repository
+        .grant_fleet_user_access(
+            fleet_id,
+            target_user.id,
+            current_user.record.id,
+            map_access_policy(permissions),
+        )
+        .await
+        .map_err(internal_error)?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get,
+    path = "/fleets/{fleet_id}/teams",
+    tag = "netalizer_server",
+    summary = "List fleet team access",
+    params(
+        ("fleet_id" = String, Path, description = "Persistent fleet id whose team grants should be listed.")
+    ),
+    responses(
+        (status = 200, description = "Fleet team grants were loaded successfully.", body = [ScopedTeamAccessDto]),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "The caller does not have permission to manage this fleet.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while loading fleet team grants.", body = ErrorResponseDto)
+    )
+)]
+async fn list_fleet_team_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(fleet_id): AxumPath<Uuid>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_fleet(fleet_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this fleet",
+        ));
+    }
+
+    let grants = state
+        .repository
+        .list_fleet_team_access(fleet_id)
+        .await
+        .map_err(internal_error)?;
+
+    Ok((
+        StatusCode::OK,
+        Json(
+            grants
+                .into_iter()
+                .map(map_scoped_team_access)
+                .collect::<ApiResult<Vec<_>>>()?,
+        ),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/fleets/{fleet_id}/teams",
+    tag = "netalizer_server",
+    summary = "Grant or update fleet team access",
+    params(
+        ("fleet_id" = String, Path, description = "Persistent fleet id receiving the team grant.")
+    ),
+    request_body = GrantScopedTeamAccessRequestDto,
+    responses(
+        (status = 204, description = "Fleet team access was granted or updated successfully."),
+        (status = 400, description = "The request body was invalid.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "The caller does not have permission to manage this fleet or team.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while writing the fleet team grant.", body = ErrorResponseDto)
+    )
+)]
+async fn grant_fleet_team_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(fleet_id): AxumPath<Uuid>,
+    Json(request): Json<GrantScopedTeamAccessRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_fleet(fleet_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this fleet",
+        ));
+    }
+
+    let team_id = parse_uuid_value(&request.team_id, "teamId")?;
+    if !state
+        .repository
+        .user_can_manage_group(team_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this team",
+        ));
+    }
+
+    let permissions = request.permissions.normalized();
+    if permissions.is_empty() {
+        return Err(bad_request_error("At least one permission must be granted"));
+    }
+
+    state
+        .repository
+        .grant_fleet_team_access(
+            fleet_id,
+            team_id,
+            current_user.record.id,
+            map_access_policy(permissions),
+        )
+        .await
+        .map_err(internal_error)?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
     post,
     path = "/vehicles",
     tag = "netalizer_server",
@@ -789,6 +1081,16 @@ async fn create_vehicle(
 ) -> ApiResult<impl IntoResponse> {
     let current_user = require_authenticated_user(&headers, &state).await?;
     let fleet_id = parse_uuid_value(&request.fleet_id, "fleetId")?;
+    if !state
+        .repository
+        .user_can_write_fleet(fleet_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to add vehicles to this fleet",
+        ));
+    }
     let name = require_non_empty_text(&request.name, "name")?;
     let slug = require_non_empty_text(&request.slug, "slug")?;
     let vehicle = state
@@ -814,6 +1116,240 @@ async fn create_vehicle(
 }
 
 #[utoipa::path(
+    get,
+    path = "/vehicles/{vehicle_id}/users",
+    tag = "netalizer_server",
+    summary = "List vehicle user access",
+    params(
+        ("vehicle_id" = String, Path, description = "Persistent vehicle id whose user grants should be listed.")
+    ),
+    responses(
+        (status = 200, description = "Vehicle access grants were loaded successfully.", body = [ScopedUserAccessDto]),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "The caller does not have permission to manage this vehicle.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while loading vehicle grants.", body = ErrorResponseDto)
+    )
+)]
+async fn list_vehicle_user_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(vehicle_id): AxumPath<Uuid>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_vehicle(vehicle_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this vehicle",
+        ));
+    }
+
+    let grants = state
+        .repository
+        .list_vehicle_user_access(vehicle_id)
+        .await
+        .map_err(internal_error)?;
+
+    Ok((
+        StatusCode::OK,
+        Json(
+            grants
+                .into_iter()
+                .map(map_scoped_user_access)
+                .collect::<ApiResult<Vec<_>>>()?,
+        ),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/vehicles/{vehicle_id}/users",
+    tag = "netalizer_server",
+    summary = "Grant or update vehicle user access",
+    params(
+        ("vehicle_id" = String, Path, description = "Persistent vehicle id receiving the user grant.")
+    ),
+    request_body = GrantScopedUserAccessRequestDto,
+    responses(
+        (status = 204, description = "Vehicle access was granted or updated successfully."),
+        (status = 400, description = "The request body was invalid.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "The caller does not have permission to manage this vehicle.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while writing the vehicle grant.", body = ErrorResponseDto)
+    )
+)]
+async fn grant_vehicle_user_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(vehicle_id): AxumPath<Uuid>,
+    Json(request): Json<GrantScopedUserAccessRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_vehicle(vehicle_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this vehicle",
+        ));
+    }
+
+    let subject = request.subject.trim();
+    if subject.is_empty() {
+        return Err(bad_request_error("Member subject is required"));
+    }
+
+    let permissions = request.permissions.normalized();
+    if permissions.is_empty() {
+        return Err(bad_request_error("At least one permission must be granted"));
+    }
+
+    let target_user = state
+        .repository
+        .ensure_user(&AuthenticatedToken {
+            subject: subject.to_string(),
+            email: request.email.clone(),
+            preferred_username: request.preferred_username.clone(),
+            display_name: request.display_name.clone(),
+        })
+        .await
+        .map_err(internal_error)?;
+
+    state
+        .repository
+        .grant_vehicle_user_access(
+            vehicle_id,
+            target_user.id,
+            current_user.record.id,
+            map_access_policy(permissions),
+        )
+        .await
+        .map_err(internal_error)?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get,
+    path = "/vehicles/{vehicle_id}/teams",
+    tag = "netalizer_server",
+    summary = "List vehicle team access",
+    params(
+        ("vehicle_id" = String, Path, description = "Persistent vehicle id whose team grants should be listed.")
+    ),
+    responses(
+        (status = 200, description = "Vehicle team grants were loaded successfully.", body = [ScopedTeamAccessDto]),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "The caller does not have permission to manage this vehicle.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while loading vehicle team grants.", body = ErrorResponseDto)
+    )
+)]
+async fn list_vehicle_team_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(vehicle_id): AxumPath<Uuid>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_vehicle(vehicle_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this vehicle",
+        ));
+    }
+
+    let grants = state
+        .repository
+        .list_vehicle_team_access(vehicle_id)
+        .await
+        .map_err(internal_error)?;
+
+    Ok((
+        StatusCode::OK,
+        Json(
+            grants
+                .into_iter()
+                .map(map_scoped_team_access)
+                .collect::<ApiResult<Vec<_>>>()?,
+        ),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/vehicles/{vehicle_id}/teams",
+    tag = "netalizer_server",
+    summary = "Grant or update vehicle team access",
+    params(
+        ("vehicle_id" = String, Path, description = "Persistent vehicle id receiving the team grant.")
+    ),
+    request_body = GrantScopedTeamAccessRequestDto,
+    responses(
+        (status = 204, description = "Vehicle team access was granted or updated successfully."),
+        (status = 400, description = "The request body was invalid.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "The caller does not have permission to manage this vehicle or team.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while writing the vehicle team grant.", body = ErrorResponseDto)
+    )
+)]
+async fn grant_vehicle_team_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(vehicle_id): AxumPath<Uuid>,
+    Json(request): Json<GrantScopedTeamAccessRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_vehicle(vehicle_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this vehicle",
+        ));
+    }
+
+    let team_id = parse_uuid_value(&request.team_id, "teamId")?;
+    if !state
+        .repository
+        .user_can_manage_group(team_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this team",
+        ));
+    }
+
+    let permissions = request.permissions.normalized();
+    if permissions.is_empty() {
+        return Err(bad_request_error("At least one permission must be granted"));
+    }
+
+    state
+        .repository
+        .grant_vehicle_team_access(
+            vehicle_id,
+            team_id,
+            current_user.record.id,
+            map_access_policy(permissions),
+        )
+        .await
+        .map_err(internal_error)?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
     post,
     path = "/vehicle-instances",
     tag = "netalizer_server",
@@ -833,6 +1369,16 @@ async fn create_vehicle_instance(
 ) -> ApiResult<impl IntoResponse> {
     let current_user = require_authenticated_user(&headers, &state).await?;
     let vehicle_id = parse_uuid_value(&request.vehicle_id, "vehicleId")?;
+    if !state
+        .repository
+        .user_can_write_vehicle(vehicle_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to add vehicle versions to this vehicle",
+        ));
+    }
     let name = require_non_empty_text(&request.name, "name")?;
     let instance_key = require_non_empty_text(&request.instance_key, "instanceKey")?;
     let instance = state
@@ -880,15 +1426,10 @@ async fn list_databases(
         .await
         .map_err(internal_error)?;
 
-    Ok((
-        StatusCode::OK,
-        Json(
-            databases
-                .iter()
-                .map(map_protocol_database_record)
-                .collect::<Vec<_>>(),
-        ),
-    ))
+    let mut records = enumerate_builtin_protocols(state.protocol_root.as_ref().as_path());
+    records.extend(databases.iter().map(map_protocol_database_record));
+
+    Ok((StatusCode::OK, Json(records)))
 }
 
 #[utoipa::path(
@@ -971,6 +1512,77 @@ async fn upload_database(
         Json(UploadProtocolDatabaseResponseDto {
             database: map_protocol_database_record(&database),
         }),
+    ))
+}
+
+async fn get_database_content(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(database_id): AxumPath<String>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+
+    if let Some(relative) = database_id.strip_prefix("builtin:") {
+        let root = state.protocol_root.as_ref().as_path();
+        let candidate = root.join(relative);
+        let canonical_root = root.canonicalize().map_err(internal_error)?;
+        let canonical = candidate
+            .canonicalize()
+            .map_err(|_| not_found_error("Builtin protocol not found"))?;
+        if !canonical.starts_with(&canonical_root) {
+            return Err(not_found_error("Builtin protocol not found"));
+        }
+        let bytes = std::fs::read(&canonical).map_err(internal_error)?;
+        let name = canonical
+            .file_name()
+            .map(|value| value.to_string_lossy().into_owned())
+            .unwrap_or_else(|| relative.to_string());
+        return Ok((
+            StatusCode::OK,
+            [
+                (
+                    axum::http::header::CONTENT_TYPE,
+                    "text/plain; charset=utf-8".to_string(),
+                ),
+                (
+                    axum::http::header::CONTENT_DISPOSITION,
+                    format!("inline; filename=\"{name}\""),
+                ),
+            ],
+            bytes,
+        ));
+    }
+
+    let database_uuid =
+        Uuid::parse_str(&database_id).map_err(|_| bad_request_error("Invalid protocol id"))?;
+    let database = state
+        .repository
+        .get_protocol_database(database_uuid, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Protocol not found"))?;
+    let bytes = state
+        .storage
+        .get_protocol_database(&database.s3_key)
+        .await
+        .map_err(internal_error)?;
+
+    Ok((
+        StatusCode::OK,
+        [
+            (
+                axum::http::header::CONTENT_TYPE,
+                database
+                    .content_type
+                    .clone()
+                    .unwrap_or_else(|| "application/octet-stream".to_string()),
+            ),
+            (
+                axum::http::header::CONTENT_DISPOSITION,
+                format!("inline; filename=\"{}\"", database.name),
+            ),
+        ],
+        bytes.to_vec(),
     ))
 }
 
@@ -1190,6 +1802,156 @@ async fn list_capture_messages(
             .await?;
 
     Ok((StatusCode::OK, Json(page)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/teams",
+    tag = "netalizer_server",
+    summary = "Create a team",
+    description = "Creates a new team owned by the authenticated caller. The creator is added as the initial owner and the response returns the fully populated team record, including the starting membership roster.",
+    request_body(
+        content = CreateTeamRequestDto,
+        description = "JSON body describing the team to create, including a required human-readable name and optional slug and description fields."
+    ),
+    responses(
+        (status = 201, description = "The team was created successfully. The response includes the persisted team id, slug, membership role for the caller, and the initial member list containing the owner.", body = TeamDto),
+        (status = 400, description = "The request body was invalid, such as a missing or blank team name after trimming.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated, so the service could not create a team tied to a user identity.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while creating the team or loading its initial membership state from the repository.", body = ErrorResponseDto)
+    )
+)]
+async fn create_team(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<CreateTeamRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let name = request.name.trim();
+    if name.is_empty() {
+        return Err(bad_request_error("Team name is required"));
+    }
+
+    let requested_slug = request.slug.as_deref().unwrap_or(name);
+    let slug = slugify(requested_slug);
+    let team = state
+        .repository
+        .create_group(
+            current_user.record.id,
+            name,
+            &slug,
+            request.description.as_deref(),
+        )
+        .await
+        .map_err(internal_error)?;
+
+    let members = state
+        .repository
+        .list_group_members(team.id)
+        .await
+        .map_err(internal_error)?;
+
+    Ok((StatusCode::CREATED, Json(map_team(team, members)?)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/teams",
+    tag = "netalizer_server",
+    summary = "List teams for the current user",
+    description = "Returns every team the authenticated caller belongs to, including the caller's membership role and the current team member roster.",
+    responses(
+        (status = 200, description = "Team listing succeeded. Each team includes its persisted metadata, the caller's membership role, and the currently resolved set of team members.", body = [TeamDto]),
+        (status = 401, description = "The caller was not authenticated, so the service could not determine which teams should be visible.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while loading team memberships or member rosters from the repository.", body = ErrorResponseDto)
+    )
+)]
+async fn list_teams(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let teams = state
+        .repository
+        .list_groups_for_user(current_user.record.id)
+        .await
+        .map_err(internal_error)?;
+
+    let mut response = Vec::with_capacity(teams.len());
+    for team in teams {
+        let members = state
+            .repository
+            .list_group_members(team.id)
+            .await
+            .map_err(internal_error)?;
+        response.push(map_team(team, members)?);
+    }
+
+    Ok((StatusCode::OK, Json(response)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/teams/{team_id}/members",
+    tag = "netalizer_server",
+    summary = "Add a member to a team",
+    description = "Adds or updates a user membership for the target team. The caller must be allowed to manage the team, and the request may include optional identity fields used to seed or refresh the known user profile.",
+    params(
+        ("team_id" = String, Path, description = "Persistent team id to add a member to.")
+    ),
+    request_body(
+        content = AddTeamMemberRequestDto,
+        description = "JSON body describing the user to add to the team, including the required subject and the role that should be granted within the team."
+    ),
+    responses(
+        (status = 204, description = "The membership mutation succeeded. No response body is returned when the member was added or updated successfully."),
+        (status = 400, description = "The request body was invalid, such as a missing or blank member subject.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated, so the service could not authorize a team membership change.", body = ErrorResponseDto),
+        (status = 403, description = "The caller does not have sufficient permissions to manage the specified team.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while ensuring the target user exists or while writing the membership update to the repository.", body = ErrorResponseDto)
+    )
+)]
+async fn add_team_member(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(team_id): AxumPath<Uuid>,
+    Json(request): Json<AddTeamMemberRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_group(team_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this team",
+        ));
+    }
+
+    let subject = request.subject.trim();
+    if subject.is_empty() {
+        return Err(bad_request_error("Member subject is required"));
+    }
+
+    let target_user = state
+        .repository
+        .ensure_user(&AuthenticatedToken {
+            subject: subject.to_string(),
+            email: request.email.clone(),
+            preferred_username: request.preferred_username.clone(),
+            display_name: request.display_name.clone(),
+        })
+        .await
+        .map_err(internal_error)?;
+
+    state
+        .repository
+        .add_group_member(team_id, target_user.id, request.role.as_db_value())
+        .await
+        .map_err(internal_error)?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(
@@ -1488,13 +2250,17 @@ fn protocol_database_matches_scope(
 ) -> bool {
     match database.scope_kind.as_str() {
         "user" => true,
-        "fleet" => scope.fleet_id.is_some_and(|fleet_id| database.fleet_id == Some(fleet_id)),
+        "fleet" => scope
+            .fleet_id
+            .is_some_and(|fleet_id| database.fleet_id == Some(fleet_id)),
         "vehicle" => scope
             .vehicle_id
             .is_some_and(|vehicle_id| database.vehicle_id == Some(vehicle_id)),
-        "vehicle_instance" => scope.vehicle_instance_id.is_some_and(|vehicle_instance_id| {
-            database.vehicle_instance_id == Some(vehicle_instance_id)
-        }),
+        "vehicle_instance" => scope
+            .vehicle_instance_id
+            .is_some_and(|vehicle_instance_id| {
+                database.vehicle_instance_id == Some(vehicle_instance_id)
+            }),
         _ => false,
     }
 }
@@ -1572,6 +2338,92 @@ fn load_protocol_dir(dir: &Path, parser: &mut MessageParser) -> Result<()> {
     }
 
     Ok(())
+}
+
+fn enumerate_builtin_protocols(root: &Path) -> Vec<ProtocolDatabaseRecordDto> {
+    let mut records = Vec::new();
+    collect_builtin_protocols(root, root, &mut records);
+    records.sort_by(|left, right| left.name.cmp(&right.name));
+    records
+}
+
+fn collect_builtin_protocols(
+    root: &Path,
+    dir: &Path,
+    records: &mut Vec<ProtocolDatabaseRecordDto>,
+) {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) => {
+            log::warn!("Skipping builtin protocol dir {}: {error:#}", dir.display());
+            return;
+        }
+    };
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_builtin_protocols(root, &path, records);
+            continue;
+        }
+
+        let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
+            continue;
+        };
+
+        let file_kind = match ext.to_ascii_lowercase().as_str() {
+            "yml" | "yaml" => "andf",
+            "dbc" => "dbc",
+            "vsdb" => "vsdb",
+            _ => continue,
+        };
+
+        let metadata = match entry.metadata() {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                log::warn!(
+                    "Skipping builtin protocol file {}: {error:#}",
+                    path.display()
+                );
+                continue;
+            }
+        };
+
+        let relative = path
+            .strip_prefix(root)
+            .unwrap_or(path.as_path())
+            .to_string_lossy()
+            .replace('\\', "/");
+        let name = path
+            .file_name()
+            .map(|value| value.to_string_lossy().into_owned())
+            .unwrap_or_else(|| relative.clone());
+        let uploaded_at = metadata
+            .modified()
+            .ok()
+            .map(chrono::DateTime::<chrono::Utc>::from)
+            .unwrap_or_else(chrono::Utc::now)
+            .to_rfc3339();
+
+        records.push(ProtocolDatabaseRecordDto {
+            id: format!("builtin:{relative}"),
+            owner_subject: "system:builtin".to_string(),
+            owner_display_name: Some("Built-in".to_string()),
+            name,
+            content_type: None,
+            file_size: metadata.len() as i64,
+            checksum_sha256: String::new(),
+            file_kind: file_kind.to_string(),
+            scope_kind: "user".to_string(),
+            fleet_id: None,
+            fleet_name: None,
+            vehicle_id: None,
+            vehicle_name: None,
+            vehicle_instance_id: None,
+            vehicle_instance_name: None,
+            uploaded_at,
+        });
+    }
 }
 
 fn decode_capture(
@@ -1882,19 +2734,24 @@ async fn resolve_protocol_scope(
             vehicle_instance_id: None,
         }),
         "fleet" => {
-            let fleet_id = fleet_id
-                .ok_or_else(|| bad_request_error("`fleetId` is required for fleet-scoped protocols"))?;
+            let fleet_id = fleet_id.ok_or_else(|| {
+                bad_request_error("`fleetId` is required for fleet-scoped protocols")
+            })?;
             if vehicle_id.is_some() || vehicle_instance_id.is_some() {
                 return Err(bad_request_error(
                     "Fleet-scoped protocols can only target `fleetId`",
                 ));
             }
-            state
+            if !state
                 .repository
-                .get_fleet(fleet_id, user_id)
+                .user_can_write_fleet(fleet_id, user_id)
                 .await
                 .map_err(internal_error)?
-                .ok_or_else(|| bad_request_error("Selected fleet was not found"))?;
+            {
+                return Err(forbidden_error(
+                    "You do not have permission to upload protocols for this fleet",
+                ));
+            }
             Ok(ProtocolScopeSelection {
                 scope_kind,
                 fleet_id: Some(fleet_id),
@@ -1903,19 +2760,24 @@ async fn resolve_protocol_scope(
             })
         }
         "vehicle" => {
-            let vehicle_id = vehicle_id
-                .ok_or_else(|| bad_request_error("`vehicleId` is required for vehicle-scoped protocols"))?;
+            let vehicle_id = vehicle_id.ok_or_else(|| {
+                bad_request_error("`vehicleId` is required for vehicle-scoped protocols")
+            })?;
             if fleet_id.is_some() || vehicle_instance_id.is_some() {
                 return Err(bad_request_error(
                     "Vehicle-scoped protocols can only target `vehicleId`",
                 ));
             }
-            state
+            if !state
                 .repository
-                .get_vehicle(vehicle_id, user_id)
+                .user_can_write_vehicle(vehicle_id, user_id)
                 .await
                 .map_err(internal_error)?
-                .ok_or_else(|| bad_request_error("Selected vehicle was not found"))?;
+            {
+                return Err(forbidden_error(
+                    "You do not have permission to upload protocols for this vehicle",
+                ));
+            }
             Ok(ProtocolScopeSelection {
                 scope_kind,
                 fleet_id: None,
@@ -1925,19 +2787,25 @@ async fn resolve_protocol_scope(
         }
         "vehicle_instance" => {
             let vehicle_instance_id = vehicle_instance_id.ok_or_else(|| {
-                bad_request_error("`vehicleInstanceId` is required for vehicle-instance-scoped protocols")
+                bad_request_error(
+                    "`vehicleInstanceId` is required for vehicle-instance-scoped protocols",
+                )
             })?;
             if fleet_id.is_some() || vehicle_id.is_some() {
                 return Err(bad_request_error(
                     "Vehicle-instance-scoped protocols can only target `vehicleInstanceId`",
                 ));
             }
-            state
+            if !state
                 .repository
-                .get_vehicle_instance(vehicle_instance_id, user_id)
+                .user_can_write_vehicle_instance(vehicle_instance_id, user_id)
                 .await
                 .map_err(internal_error)?
-                .ok_or_else(|| bad_request_error("Selected vehicle instance was not found"))?;
+            {
+                return Err(forbidden_error(
+                    "You do not have permission to upload protocols for this vehicle version",
+                ));
+            }
             Ok(ProtocolScopeSelection {
                 scope_kind,
                 fleet_id: None,
@@ -2041,7 +2909,10 @@ fn map_fleet_record(fleet: &DbFleet, vehicles: Vec<VehicleRecordDto>) -> FleetRe
     }
 }
 
-fn map_vehicle_record(vehicle: &DbVehicle, instances: Vec<VehicleInstanceRecordDto>) -> VehicleRecordDto {
+fn map_vehicle_record(
+    vehicle: &DbVehicle,
+    instances: Vec<VehicleInstanceRecordDto>,
+) -> VehicleRecordDto {
     VehicleRecordDto {
         id: vehicle.id.to_string(),
         fleet_id: vehicle.fleet_id.to_string(),
@@ -2061,6 +2932,33 @@ fn map_vehicle_instance_record(instance: &DbVehicleInstance) -> VehicleInstanceR
         instance_key: instance.instance_key.clone(),
         description: instance.description.clone(),
         created_at: instance.created_at.to_rfc3339(),
+    }
+}
+
+fn map_scoped_user_access(grant: DbScopedUserAccess) -> ApiResult<ScopedUserAccessDto> {
+    Ok(ScopedUserAccessDto {
+        subject: grant.subject,
+        email: grant.email,
+        preferred_username: grant.preferred_username,
+        display_name: grant.display_name,
+        permissions: AccessPolicyDto {
+            can_view: grant.can_view,
+            can_create: grant.can_create,
+            can_edit: grant.can_edit,
+            can_delete: grant.can_delete,
+        }
+        .normalized(),
+        granted_at: grant.granted_at.to_rfc3339(),
+    })
+}
+
+fn map_access_policy(policy: AccessPolicyDto) -> ScopedAccessPolicy {
+    let policy = policy.normalized();
+    ScopedAccessPolicy {
+        can_view: policy.can_view,
+        can_create: policy.can_create,
+        can_edit: policy.can_edit,
+        can_delete: policy.can_delete,
     }
 }
 
@@ -2957,6 +3855,53 @@ fn map_group(group: DbGroupMembership, members: Vec<DbGroupMember>) -> ApiResult
         membership_role,
         members,
         created_at: group.created_at.to_rfc3339(),
+    })
+}
+
+fn map_team(team: DbGroupMembership, members: Vec<DbGroupMember>) -> ApiResult<TeamDto> {
+    let membership_role = GroupRoleDto::from_db_value(&team.membership_role)
+        .ok_or_else(|| internal_error("Unexpected team role in database"))?;
+
+    let members = members
+        .into_iter()
+        .map(|member| {
+            let role = GroupRoleDto::from_db_value(&member.role)
+                .ok_or_else(|| internal_error("Unexpected team member role in database"))?;
+            Ok(TeamMemberDto {
+                subject: member.subject,
+                email: member.email,
+                preferred_username: member.preferred_username,
+                display_name: member.display_name,
+                role,
+            })
+        })
+        .collect::<ApiResult<Vec<_>>>()?;
+
+    Ok(TeamDto {
+        id: team.id.to_string(),
+        name: team.name,
+        slug: team.slug,
+        description: team.description,
+        membership_role,
+        members,
+        created_at: team.created_at.to_rfc3339(),
+    })
+}
+
+fn map_scoped_team_access(record: DbScopedTeamAccess) -> ApiResult<ScopedTeamAccessDto> {
+    Ok(ScopedTeamAccessDto {
+        id: record.id.to_string(),
+        name: record.name,
+        slug: record.slug,
+        description: record.description,
+        permissions: AccessPolicyDto {
+            can_view: record.can_view,
+            can_create: record.can_create,
+            can_edit: record.can_edit,
+            can_delete: record.can_delete,
+        }
+        .normalized(),
+        granted_at: record.granted_at.to_rfc3339(),
     })
 }
 

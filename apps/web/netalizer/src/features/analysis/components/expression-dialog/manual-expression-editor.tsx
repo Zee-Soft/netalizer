@@ -1,6 +1,16 @@
-import { Binary, ChevronRight } from "lucide-react";
+import { Binary, ChevronRight, Pencil } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SignalEntry } from "@/features/analysis/components/expression-dialog/signal-catalog";
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogFooter,
+  DialogHeader,
+  DialogPopup,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 
 const TOKEN_RE = /[a-zA-Z0-9_.]/;
 const CARET_MEASURE_PROPS = [
@@ -132,7 +142,7 @@ function highlightMatch(text: string, query: string) {
   return (
     <>
       {text.slice(0, matchIndex)}
-      <span className="rounded bg-primary/18 px-0.5 text-foreground">
+      <span className="bg-primary/18 px-0.5 text-foreground">
         {text.slice(matchIndex, matchIndex + query.length)}
       </span>
       {text.slice(matchIndex + query.length)}
@@ -147,6 +157,7 @@ interface ManualExpressionEditorProps {
   placeholder?: string;
   validationState?: "idle" | "validating" | "invalid" | "valid";
   validationMessage?: string | null;
+  autoFocus?: boolean;
 }
 
 interface ExpressionSyntaxHelpButtonProps {
@@ -164,7 +175,7 @@ export function ExpressionSyntaxHelpButton({
     <div className="group relative">
       <button
         type="button"
-        className={`inline-flex h-6 w-6 items-center justify-center rounded-full border bg-background/55 text-[11px] font-semibold transition-colors focus-visible:outline-none ${
+        className={`inline-flex h-6 w-6 items-center justify-center border bg-background/55 text-[11px] font-semibold transition-colors focus-visible:outline-none ${
           hasValidationError
             ? "border-destructive/60 text-destructive hover:border-destructive hover:text-destructive focus-visible:border-destructive"
             : "border-border text-muted-foreground hover:border-primary/25 hover:text-foreground focus-visible:border-primary/30 focus-visible:text-foreground"
@@ -173,7 +184,7 @@ export function ExpressionSyntaxHelpButton({
       >
         !
       </button>
-      <div className={`pointer-events-none absolute right-0 top-full z-40 mt-2 w-[320px] rounded-xl border p-3 opacity-0 shadow-2xl transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 ${
+      <div className={`pointer-events-none absolute right-0 top-full z-40 mt-1 w-[320px] border p-2.5 opacity-0 shadow-xl transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 ${
         hasValidationError
           ? "border-destructive/50 bg-destructive/10"
           : "border-border/90 bg-card/96"
@@ -183,13 +194,13 @@ export function ExpressionSyntaxHelpButton({
         }`}>
           {hasValidationError ? "Hint · Invalid" : "Hint"}
         </div>
-        <div className="mt-2 space-y-2">
+        <div className="mt-1.5 space-y-1.5">
           {hasValidationError && validationMessage ? (
-            <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-2 text-[11px] text-destructive">
+            <div className="border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-[11px] text-destructive">
               {validationMessage}
             </div>
           ) : null}
-          <div className="space-y-1.5 text-[11px] text-muted-foreground">
+          <div className="space-y-1 text-[11px] leading-snug text-muted-foreground">
             <p>
               Expression syntax: +, -, *, /, %, **, ==, !=, &&, ||, &gt;, &lt;, hex like 0x0800, paths like ipv4.protocol.
             </p>
@@ -200,10 +211,10 @@ export function ExpressionSyntaxHelpButton({
               Value expressions should return a number. Filter expressions should return <span className="font-mono text-foreground">true</span> or <span className="font-mono text-foreground">false</span>.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
-            <span className="rounded border border-border bg-background/55 px-1.5 py-0.5 font-mono text-foreground">Tab</span>
+          <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
+            <span className="border border-border bg-background/55 px-1 py-0.5 font-mono text-foreground">Tab</span>
             <span>accept</span>
-            <span className="rounded border border-border bg-background/55 px-1.5 py-0.5 font-mono text-foreground">Esc</span>
+            <span className="border border-border bg-background/55 px-1 py-0.5 font-mono text-foreground">Esc</span>
             <span>dismiss</span>
           </div>
         </div>
@@ -219,6 +230,7 @@ export function ManualExpressionEditor({
   placeholder = "udp.dst_port == 30490 && someip.service_id == 0x1234",
   validationState = "idle",
   validationMessage = null,
+  autoFocus = false,
 }: Readonly<ManualExpressionEditorProps>) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -398,10 +410,21 @@ export function ManualExpressionEditor({
     };
   }, [suggestionsOpen, updateDropdownPosition]);
 
+  useEffect(() => {
+    if (!autoFocus) return;
+    const id = window.setTimeout(() => {
+      const textarea = textareaRef.current;
+      if (!textarea) return;
+      textarea.focus();
+      const end = textarea.value.length;
+      textarea.setSelectionRange(end, end);
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [autoFocus]);
+
   return (
-    <div className="space-y-3">
-      <div className="rounded-xl border border-border bg-card p-2">
-        <div ref={containerRef} className="relative">
+    <div className="space-y-2">
+      <div ref={containerRef} className="relative">
           <textarea
             ref={textareaRef}
             placeholder={placeholder}
@@ -439,7 +462,7 @@ export function ManualExpressionEditor({
               }
             }}
             aria-invalid={hasValidationError}
-            className={`min-h-36 w-full resize-y rounded-xl border bg-background px-3 py-3 font-mono text-xs leading-6 text-foreground placeholder:text-muted-foreground/50 outline-none transition-colors ${
+            className={`block min-h-32 w-full resize-y border bg-background px-2 py-1.5 font-mono text-xs leading-5 text-foreground placeholder:text-muted-foreground/50 outline-none transition-colors ${
               hasValidationError
                 ? "border-destructive/70 focus:border-destructive"
                 : "border-border focus:border-primary/40"
@@ -449,15 +472,15 @@ export function ManualExpressionEditor({
         {suggestionsOpen && autocompleteSuggestions.length > 0 && dropdownPosition && (
           <div
             ref={suggestionsRef}
-            className="absolute z-50 overflow-hidden rounded-xl border border-border bg-popover shadow-xl"
+            className="absolute z-50 overflow-hidden border border-border bg-popover shadow-lg"
             style={{
               top: dropdownPosition.top,
               left: dropdownPosition.left,
               width: dropdownPosition.width,
             }}
           >
-            <div className="flex items-center justify-between border-b border-border bg-muted/30 px-3 py-2">
-              <div className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+            <div className="flex items-center justify-between border-b border-border bg-muted/30 px-2 py-1">
+              <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
                 <Binary className="h-3 w-3 text-primary" />
                 Suggestions
               </div>
@@ -465,7 +488,7 @@ export function ManualExpressionEditor({
                 <span className="font-mono text-foreground">Enter</span> accept
               </div>
             </div>
-            <div className="max-h-64 overflow-y-auto p-1">
+            <div className="max-h-64 overflow-y-auto">
             {autocompleteSuggestions.map((signal, index) => (
               <button
                 key={signal.path}
@@ -474,19 +497,19 @@ export function ManualExpressionEditor({
                   event.preventDefault();
                   acceptSuggestion(signal.path);
                 }}
-                className={`flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors ${
+                className={`flex w-full items-center gap-2 border-l-2 px-2 py-1 text-left transition-colors ${
                   index === suggestionIndex
-                    ? "border-primary/25 bg-primary/8 text-foreground"
-                    : "border-transparent text-muted-foreground hover:border-border hover:bg-accent/40 hover:text-foreground"
+                    ? "border-primary bg-primary/8 text-foreground"
+                    : "border-transparent text-muted-foreground hover:bg-accent/40 hover:text-foreground"
                 }`}
               >
                 <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
                   {highlightMatch(signal.path, activeToken)}
                 </span>
-                <span className="shrink-0 rounded-full border border-border bg-background px-1.5 py-0.5 text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
+                <span className="shrink-0 border border-border bg-background px-1 py-0.5 text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
                   {signal.protocol}
                 </span>
-                <ChevronRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />
+                <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground/60" />
               </button>
             ))}
             </div>
@@ -496,14 +519,14 @@ export function ManualExpressionEditor({
         {suggestionsOpen && autocompleteSuggestions.length === 0 && activeToken.trim() && dropdownPosition && !hasExactSignalMatch ? (
           <div
             ref={suggestionsRef}
-            className="absolute z-50 rounded-xl border border-border bg-popover px-4 py-3 shadow-xl"
+            className="absolute z-50 border border-border bg-popover px-3 py-2 shadow-lg"
             style={{
               top: dropdownPosition.top,
               left: dropdownPosition.left,
               width: dropdownPosition.width,
             }}
           >
-            <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
               <Binary className="h-3.5 w-3.5 text-muted-foreground" />
               No matching fields
             </div>
@@ -514,13 +537,13 @@ export function ManualExpressionEditor({
         ) : null}
         </div>
         {validationMessage ? (
-          <div className={`mt-2 px-1 text-[11px] ${hasValidationError ? "text-destructive" : "text-muted-foreground"}`}>
+          <div className={`px-0.5 text-[11px] ${hasValidationError ? "text-destructive" : "text-muted-foreground"}`}>
             {validationMessage}
           </div>
         ) : null}
         {isFocused ? (
-          <div className="mt-3 space-y-2 border-t border-border pt-3">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="space-y-1.5 border-t border-border pt-2">
+            <div className="flex flex-wrap items-center gap-1">
               {OPERATOR_SNIPPETS.map((snippet) => (
                 <button
                   key={snippet.label}
@@ -529,13 +552,13 @@ export function ManualExpressionEditor({
                     event.preventDefault();
                     replaceSelection(snippet.insertText, snippet.caretOffset ?? snippet.insertText.length);
                   }}
-                  className="inline-flex h-7 shrink-0 items-center rounded-lg border border-border bg-background px-2.5 font-mono text-[11px] text-muted-foreground transition-colors hover:border-primary/25 hover:text-foreground"
+                  className="inline-flex h-6 shrink-0 items-center border border-border bg-background px-2 font-mono text-[11px] text-muted-foreground transition-colors hover:border-primary/25 hover:text-foreground"
                 >
                   {snippet.label}
                 </button>
               ))}
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1">
               {popularSignals.map((signal) => (
                 <button
                   key={signal.path}
@@ -544,14 +567,14 @@ export function ManualExpressionEditor({
                     event.preventDefault();
                     replaceSelection(signal.path);
                   }}
-                  className="inline-flex h-6 shrink-0 items-center rounded-full border border-border bg-background px-2.5 font-mono text-[10px] text-muted-foreground transition-colors hover:border-primary/25 hover:text-foreground"
+                  className="inline-flex h-6 shrink-0 items-center border border-border bg-background px-2 font-mono text-[10px] text-muted-foreground transition-colors hover:border-primary/25 hover:text-foreground"
                 >
                   {signal.path}
                 </button>
               ))}
             </div>
             {validationState === "validating" || hasValidationError ? (
-              <div className="flex items-center justify-end gap-2 px-1">
+              <div className="flex items-center justify-end gap-2 px-0.5">
                 {validationState === "validating" ? (
                   <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
                     Checking...
@@ -566,7 +589,110 @@ export function ManualExpressionEditor({
             ) : null}
           </div>
         ) : null}
-      </div>
     </div>
+  );
+}
+
+interface InlineExpressionEditorProps {
+  value: string;
+  signals?: SignalEntry[];
+  onChange: (value: string) => void;
+  placeholder?: string;
+  warn?: boolean;
+  warnTitle?: string;
+  className?: string;
+  dialogTitle?: string;
+}
+
+/**
+ * Compact, single-line trigger that opens a dialog containing the full
+ * `ManualExpressionEditor` for editing. The trigger shows the current
+ * expression (or placeholder) with the ƒx gutter, matching the height of
+ * sibling `<input>` / `<select>` controls. Clicking opens the dialog;
+ * edits are buffered until the user presses Apply.
+ */
+export function InlineExpressionEditor({
+  value,
+  signals = [],
+  onChange,
+  placeholder,
+  warn,
+  warnTitle,
+  className,
+  dialogTitle = "Edit expression",
+}: Readonly<InlineExpressionEditorProps>) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(value);
+
+  useEffect(() => {
+    if (open) setDraft(value);
+  }, [open, value]);
+
+  const apply = useCallback(() => {
+    onChange(draft);
+    setOpen(false);
+  }, [draft, onChange]);
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        title={warn ? warnTitle : undefined}
+        className={`group relative flex h-8 w-full items-stretch overflow-hidden border bg-background/70 font-mono text-[11px] transition-colors hover:border-primary/40 focus:border-primary/40 focus:outline-none ${warn ? "border-amber-500/40" : "border-border"} ${className ?? ""}`}
+      >
+        <span
+          aria-hidden
+          className="flex select-none items-center border-r border-border/60 bg-muted/30 px-1.5 text-[10px] text-muted-foreground"
+        >
+          ƒx
+        </span>
+        <span
+          className={`flex min-w-0 flex-1 items-center px-2 text-left ${value ? "text-foreground" : "text-muted-foreground/60"}`}
+        >
+          <span className="min-w-0 flex-1 truncate">{value || placeholder || "click to edit\u2026"}</span>
+        </span>
+        <span
+          aria-hidden
+          className="flex select-none items-center border-l border-border/60 px-1.5 text-muted-foreground/60 transition-colors group-hover:text-foreground"
+        >
+          <Pencil className="h-3 w-3" />
+        </span>
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogPopup className="w-[min(calc(100vw-2rem),720px)] rounded-none">
+          <DialogHeader>
+            <DialogTitle>{dialogTitle}</DialogTitle>
+          </DialogHeader>
+          <DialogBody className="p-3">
+            <ManualExpressionEditor
+              value={draft}
+              signals={signals}
+              onChange={setDraft}
+              placeholder={placeholder}
+              autoFocus
+            />
+          </DialogBody>
+          <DialogFooter>
+            <DialogClose
+              render={
+                <Button
+                  variant="ghost"
+                  onMouseDown={(event) => event.preventDefault()}
+                />
+              }
+            >
+              Cancel
+            </DialogClose>
+            <Button
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={apply}
+            >
+              Apply
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
+    </>
   );
 }

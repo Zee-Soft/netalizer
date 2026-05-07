@@ -1,11 +1,12 @@
 version: 1.0.0
 hooks:
-  - expression: udp.srcport == 67 || udp.dstport == 67 || udp.srcport == 68 || udp.dstport == 68
+  - expression: udp.srcport == 67 || udp.dstport == 67 || udp.srcport == 68 ||
+      udp.dstport == 68
     location: udp.payload
-    decoding: Decoding
+    decoding: DHCP
 
 decodings:
-  Decoding:
+  DHCP:
     long_name: Dynamic Host Configuration Protocol
     name: DHCP
     tag: dhcp
