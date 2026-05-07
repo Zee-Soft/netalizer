@@ -10,7 +10,10 @@ use std::{collections::HashMap, sync::Arc};
 /// Root of a parsed ANDF YAML file. Contains one or more hook registrations.
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct Protocol {
+  #[serde(default)]
   pub hooks: Vec<HookLister>,
+  #[serde(default)]
+  pub derived_messages: Vec<DerivedMessageLister>,
 }
 
 /// A single hook registration: "when `expression` is true at `location`, apply `decoding`".
@@ -22,6 +25,18 @@ pub struct HookLister {
   pub location: String,
   /// The decoding to apply — either an inline object or a string reference to `decodings`.
   pub decoding: Arc<DecodingSchema>,
+}
+
+/// A derived-message registration: when `expression` matches at `location`, run Lua-backed
+/// buffer assembly and expose child fields parsed from the assembled buffer.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DerivedMessageLister {
+  pub expression: ExpressionValue,
+  pub location: String,
+  pub init: String,
+  pub lua: String,
+  #[serde(skip, default)]
+  pub entry_decoding: Option<Arc<DecodingSchema>>,
 }
 
 /// The central type: every YAML field deserializes into either a typed `Field` or a plain `Variable`.
@@ -44,10 +59,14 @@ pub enum DecodingSchema {
 pub enum Field {
   /// Container with child fields (`type: group`)
   Group(Group),
+  /// Buffer-backed derived message assembly (`type: derived-message`)
+  DerivedMessage(DerivedMessageField),
   /// Conditional chain — first child whose `enable` is truthy wins (`type: else_if`)
   ElseIf(ElseIf),
   /// Protocol extension point where child protocols attach (`type: hook`)
   Hook(Hook),
+  /// Inline Lua-driven manual field assignment (`type: lua`)
+  Lua(LuaField),
   /// Value-based dispatch — selects a child by matching `switch` expression (`type: switch`)
   Switch(Switch),
 }
@@ -183,6 +202,32 @@ pub struct Hook {
   /// Child fields within the hook. `#[serde(default)]` is critical: YAML hook fields
   /// often omit `fields`, and without this, serde would fail to deserialize Hook,
   /// causing the untagged enum to fall through to Variable (losing the hook semantics).
+  #[serde(default)]
+  pub fields: Vec<Arc<DecodingSchema>>,
+}
+
+/// Lua field (`type: lua`) — executes an inline Lua script and emits manually assigned child fields.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LuaField {
+  pub name: Option<String>,
+  pub short_name: Option<String>,
+  pub long_name: Option<String>,
+  pub tag: Option<String>,
+  pub aliases: Option<Vec<String>>,
+  pub lua: String,
+  #[serde(default)]
+  pub fields: Vec<Arc<DecodingSchema>>,
+}
+
+/// Derived-message field (`type: derived-message`) — assembles a new buffer and decodes child fields from it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DerivedMessageField {
+  pub name: Option<String>,
+  pub short_name: Option<String>,
+  pub long_name: Option<String>,
+  pub tag: Option<String>,
+  pub aliases: Option<Vec<String>>,
+  pub lua: String,
   #[serde(default)]
   pub fields: Vec<Arc<DecodingSchema>>,
 }

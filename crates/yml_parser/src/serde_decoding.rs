@@ -8,6 +8,7 @@ pub struct Protocol {
   pub version: String,
   pub template: Option<Vec<TemplateVal>>,
   pub hooks: Arc<Option<Vec<HookLister>>>,
+  pub derived_messages: Arc<Option<Vec<DerivedMessageLister>>>,
   pub parameters: Option<Vec<String>>,
   pub decodings: Option<HashMap<String, Arc<DecodingSchema>>>,
 }
@@ -22,6 +23,14 @@ pub struct HookLister {
   pub expression: ExpressionValue,
   pub location: String,
   pub decoding: Decoding,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DerivedMessageLister {
+  pub expression: ExpressionValue,
+  pub location: String,
+  pub init: String,
+  pub lua: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

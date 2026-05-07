@@ -13,6 +13,7 @@ use crate::traits::SchemaInitializer;
 use crate::traits::SchemaInstance;
 use crate::traits::State;
 use crate::traits::VariableInstance;
+use crate::RuntimeContext;
 use crate::{number_from_u64, number_zero};
 
 use log::{debug, trace};
@@ -26,10 +27,19 @@ pub struct ParseState {
   hooks: Arc<Hooks>,
   instances: Vec<Arc<RwLock<dyn SchemaInstance>>>,
   state: HashMap<std::sync::Arc<Tag>, Number>,
+  runtime_context: Option<Arc<dyn RuntimeContext>>,
 }
 
 impl ParseState {
   pub fn initialize(buffer: Arc<Buffer>, hooks: Arc<Hooks>) -> Arc<RwLock<dyn State>> {
+    Self::initialize_with_runtime(buffer, hooks, None)
+  }
+
+  pub fn initialize_with_runtime(
+    buffer: Arc<Buffer>,
+    hooks: Arc<Hooks>,
+    runtime_context: Option<Arc<dyn RuntimeContext>>,
+  ) -> Arc<RwLock<dyn State>> {
     let buffer_len = number_from_u64(buffer.get_buffer_bit_size());
     debug!(
       "[ParseState] new: buffer={} bits ({} bytes), {} hook locations",
@@ -43,6 +53,7 @@ impl ParseState {
       hooks: hooks.clone(),
       instances: Vec::new(),
       state: HashMap::new(),
+      runtime_context,
     }));
 
     let static_scheme = StaticSchemaBuilder::new()
@@ -83,6 +94,10 @@ impl PreprocessedState for ParseState {
     self.state.get(tag).cloned()
   }
 
+  fn get_state_values(&self) -> HashMap<std::sync::Arc<Tag>, Number> {
+    self.state.clone()
+  }
+
   fn set_state_value(&mut self, tag: &std::sync::Arc<Tag>, value: Number) {
     self.state.insert(tag.clone(), value);
   }
@@ -106,6 +121,10 @@ impl State for ParseState {
 
   fn get_hook(&self, tag: &std::sync::Arc<Tag>) -> Option<Arc<Hook>> {
     self.hooks.get_schema(tag, self)
+  }
+
+  fn get_runtime_context(&self) -> Option<Arc<dyn RuntimeContext>> {
+    self.runtime_context.clone()
   }
 
   fn set_buffer_position(&mut self, increment: u64) {

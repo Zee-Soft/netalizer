@@ -125,7 +125,10 @@ pub fn gen_hook_from_vsdb_file(file: &Path) -> Result<Protocol> {
     })
     .collect();
 
-  Ok(Protocol { hooks })
+  Ok(Protocol {
+    hooks,
+    derived_messages: Vec::new(),
+  })
 }
 
 #[cfg(test)]

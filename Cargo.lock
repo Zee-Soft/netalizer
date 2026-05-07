@@ -546,6 +546,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "derived_messages"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "binary_parser",
+ "dbc_parser",
+ "protocol_to_hook",
+ "serde_yaml",
+ "vsdb_parser",
+ "yml_parser",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1614,13 +1627,7 @@ dependencies = [
 name = "message_parser"
 version = "0.1.0"
 dependencies = [
- "anyhow",
- "binary_parser",
- "dbc_parser",
- "protocol_to_hook",
- "thiserror 1.0.63",
- "vsdb_parser",
- "yml_parser",
+ "derived_messages",
 ]
 
 [[package]]

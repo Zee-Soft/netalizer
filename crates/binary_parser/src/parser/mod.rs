@@ -8,6 +8,7 @@ use super::hooks::{Hook, Hooks};
 
 use crate::tags::Tag;
 use crate::traits::{ProcessedState, State};
+use crate::RuntimeContext;
 use log::{debug, info, warn};
 
 #[derive(Debug)]
@@ -48,16 +49,32 @@ impl Parser {
     ParseState::initialize(buffer, self.hooks.clone())
   }
 
+  pub fn create_message_with_runtime(
+    &self,
+    buffer: Arc<Buffer>,
+    runtime_context: Option<Arc<dyn RuntimeContext>>,
+  ) -> Arc<RwLock<dyn State>> {
+    ParseState::initialize_with_runtime(buffer, self.hooks.clone(), runtime_context)
+  }
+
   pub fn parse_message(
     &self,
     state: Arc<RwLock<dyn State>>,
     hook_tag: &Arc<Tag>,
   ) -> Option<Arc<RwLock<dyn ProcessedState>>> {
+    Self::parse_state_with_hooks(state, hook_tag, &self.hooks)
+  }
+
+  pub(crate) fn parse_state_with_hooks(
+    state: Arc<RwLock<dyn State>>,
+    hook_tag: &Arc<Tag>,
+    hooks: &Arc<Hooks>,
+  ) -> Option<Arc<RwLock<dyn ProcessedState>>> {
     debug!("[Parser] parse_message: looking up hook {:?}", hook_tag);
-    let hook = self.hooks.get_schema(hook_tag, &*state.read().unwrap())?;
+    let hook = hooks.get_schema(hook_tag, &*state.read().unwrap())?;
 
     debug!("[Parser] parse_message: hook found, parsing schema");
-    if hook.get_schema().parse(&state, &self.hooks).ok().is_none() {
+    if hook.get_schema().parse(&state, hooks).ok().is_none() {
       warn!(
         "[Parser] parse_message: schema parse failed for {:?}",
         hook_tag
@@ -76,6 +93,31 @@ impl Parser {
   }
 
   pub fn parse_buffer(&self, buffer: Arc<Buffer>) -> Option<Arc<RwLock<dyn ProcessedState>>> {
+    self.parse_buffer_with_runtime(buffer, None)
+  }
+
+  pub fn parse_buffer_from_tag(
+    &self,
+    buffer: Arc<Buffer>,
+    hook_tag: &Arc<Tag>,
+  ) -> Option<Arc<RwLock<dyn ProcessedState>>> {
+    self.parse_buffer_from_tag_with_runtime(buffer, hook_tag, None)
+  }
+
+  pub fn parse_buffer_with_runtime(
+    &self,
+    buffer: Arc<Buffer>,
+    runtime_context: Option<Arc<dyn RuntimeContext>>,
+  ) -> Option<Arc<RwLock<dyn ProcessedState>>> {
+    self.parse_buffer_from_tag_with_runtime(buffer, &ROOT_TAG, runtime_context)
+  }
+
+  pub fn parse_buffer_from_tag_with_runtime(
+    &self,
+    buffer: Arc<Buffer>,
+    hook_tag: &Arc<Tag>,
+    runtime_context: Option<Arc<dyn RuntimeContext>>,
+  ) -> Option<Arc<RwLock<dyn ProcessedState>>> {
     let buf_size = buffer.get_buffer_bit_size();
     info!(
       "[Parser] parse_buffer: {} bits ({} bytes), {} hooks across {} locations",
@@ -84,8 +126,8 @@ impl Parser {
       self.hooks.total_hook_count(),
       self.hooks.location_count()
     );
-    let state = ParseState::initialize(buffer, self.hooks.clone());
-    let result = self.parse_message(state, &ROOT_TAG);
+    let state = ParseState::initialize_with_runtime(buffer, self.hooks.clone(), runtime_context);
+    let result = Self::parse_state_with_hooks(state, hook_tag, &self.hooks);
     match &result {
       Some(r) => {
         let r = r.read().unwrap();

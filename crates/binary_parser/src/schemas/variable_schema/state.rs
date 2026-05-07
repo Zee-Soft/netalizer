@@ -1,9 +1,11 @@
-use std::sync::{Arc, RwLock};
+use std::{collections::HashMap, sync::{Arc, RwLock}};
 
 use crate::{
   Buffer, Expression, Hook, NextSegment, Tag, Variable, VariableInstance, VariableType,
   expression::Number,
+  instance::Instance,
   traits::{PreprocessedState, ProcessedState, SchemaInstance, State},
+  RuntimeContext,
 };
 
 use super::group_variable::GroupVariableSchema;
@@ -44,6 +46,14 @@ impl VariableSchemaInstance {
     }
   }
 
+  pub fn push_hook_instance(&mut self, variable: &Arc<dyn Variable>, start: u64, length: u64) {
+    let buffer = self.state.read().unwrap().get_buffer();
+    let instance = Arc::new(Instance::new(buffer, start, length, variable.clone()))
+      as Arc<dyn VariableInstance>;
+    let schema = Arc::new(RwLock::new(HookVariableSchemaInstance::new(instance, variable)));
+    self.instances.push(schema);
+  }
+
   fn solve_next_segment(
     &self,
     next_segment: &Arc<NextSegment>,
@@ -81,6 +91,53 @@ impl VariableSchemaInstance {
       },
       |expression_tag| self.get_state_value(expression_tag),
     )
+  }
+}
+
+struct HookVariableSchemaInstance {
+  instance: Arc<dyn VariableInstance>,
+  variables: Arc<Vec<Arc<dyn Variable>>>,
+}
+
+impl HookVariableSchemaInstance {
+  fn new(
+    instance: Arc<dyn VariableInstance>,
+    variable: &Arc<dyn Variable>,
+  ) -> HookVariableSchemaInstance {
+    HookVariableSchemaInstance {
+      instance,
+      variables: Arc::new(vec![variable.clone()]),
+    }
+  }
+}
+
+impl SchemaInstance for HookVariableSchemaInstance {
+  fn get_start(&self) -> u64 {
+    self.instance.get_start()
+  }
+
+  fn get_end(&self) -> u64 {
+    self.instance.get_end()
+  }
+
+  fn get_length(&self) -> u64 {
+    self.instance.get_length()
+  }
+
+  fn get_variable_instance(&self, tag: &Arc<Tag>) -> Option<Arc<dyn VariableInstance>> {
+    if self.instance.get_variable().is_using_tag(tag) {
+      Some(self.instance.clone())
+    } else {
+      None
+    }
+  }
+
+  fn get_variable_instances(&self) -> Vec<Arc<dyn VariableInstance>> {
+    vec![self.instance.clone()]
+  }
+
+  fn get_variables(&self) -> Arc<Vec<Arc<dyn Variable>>> {
+    self.variables.clone()
   }
 }
 
@@ -132,6 +189,10 @@ impl PreprocessedState for VariableSchemaInstance {
     self.state.read().unwrap().get_state_value(tag)
   }
 
+  fn get_state_values(&self) -> HashMap<Arc<Tag>, Number> {
+    self.state.read().unwrap().get_state_values()
+  }
+
   fn set_state_value(&mut self, tag: &std::sync::Arc<Tag>, value: Number) {
     self.state.write().unwrap().set_state_value(tag, value)
   }
@@ -156,6 +217,10 @@ impl State for VariableSchemaInstance {
 
   fn get_hook(&self, tag: &Arc<Tag>) -> Option<Arc<Hook>> {
     self.state.read().unwrap().get_hook(tag)
+  }
+
+  fn get_runtime_context(&self) -> Option<Arc<dyn RuntimeContext>> {
+    self.state.read().unwrap().get_runtime_context()
   }
 
   fn set_buffer_position(&mut self, increment: u64) {

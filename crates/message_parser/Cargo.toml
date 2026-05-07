@@ -3,25 +3,6 @@ name = "message_parser"
 version = "0.1.0"
 edition = "2024"
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-
 [dependencies]
-thiserror.workspace = true
-anyhow.workspace = true
-
-
-[dependencies.binary_parser]
-path = "../binary_parser"
-
-[dependencies.yml_parser]
-path = "../yml_parser"
-
-[dependencies.dbc_parser]
-path = "../dbc_parser"
-
-
-[dependencies.protocol_to_hook]
-path = "../protocol_to_hook"
-
-[dependencies.vsdb_parser]
-path = "../vsdb_parser"
+[dependencies.derived_messages]
+path = "../derived_messages"

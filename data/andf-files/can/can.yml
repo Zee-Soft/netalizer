@@ -39,5 +39,3 @@ hooks:
           tag: data
           length: ^.data_length * 8
           type: hook
-          perameters:
-            - ^.arb_id

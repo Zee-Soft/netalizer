@@ -72,4 +72,19 @@ mod tests {
     }
     Ok(())
   }
+
+  #[test]
+  fn test_isotp_file_parses() -> Result<()> {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+      .join("..")
+      .join("..")
+      .join("data")
+      .join("andf-files")
+      .join("can")
+      .join("isotp.yml");
+
+    let yml = fs::read_to_string(path).context("Failed to read isotp.yml")?;
+    let _protocol = gen_hook_from_yml_string(&yml)?;
+    Ok(())
+  }
 }

@@ -32,6 +32,12 @@ pub struct DbCapture {
     pub total_message_count: i64,
     pub decoded_sector_count: i32,
     pub effective_permission: String,
+    pub fleet_id: Option<Uuid>,
+    pub fleet_name: Option<String>,
+    pub vehicle_id: Option<Uuid>,
+    pub vehicle_name: Option<String>,
+    pub vehicle_instance_id: Option<Uuid>,
+    pub vehicle_instance_name: Option<String>,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -91,7 +97,45 @@ pub struct DbProtocolDatabase {
     pub file_size: i64,
     pub checksum_sha256: String,
     pub s3_key: String,
+    pub file_kind: String,
+    pub scope_kind: String,
+    pub fleet_id: Option<Uuid>,
+    pub fleet_name: Option<String>,
+    pub vehicle_id: Option<Uuid>,
+    pub vehicle_name: Option<String>,
+    pub vehicle_instance_id: Option<Uuid>,
+    pub vehicle_instance_name: Option<String>,
     pub uploaded_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct DbFleet {
+    pub id: Uuid,
+    pub name: String,
+    pub slug: String,
+    pub description: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct DbVehicle {
+    pub id: Uuid,
+    pub fleet_id: Uuid,
+    pub name: String,
+    pub slug: String,
+    pub description: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct DbVehicleInstance {
+    pub id: Uuid,
+    pub vehicle_id: Uuid,
+    pub fleet_id: Uuid,
+    pub name: String,
+    pub instance_key: String,
+    pub description: Option<String>,
+    pub created_at: DateTime<Utc>,
 }
 
 impl Repository {
@@ -255,6 +299,231 @@ impl Repository {
         Ok(())
     }
 
+    pub async fn create_fleet(
+        &self,
+        owner_user_id: Uuid,
+        name: &str,
+        slug: &str,
+        description: Option<&str>,
+    ) -> Result<DbFleet> {
+        let fleet = sqlx::query_as::<_, DbFleet>(
+            r#"
+            INSERT INTO fleet (owner_user_id, name, slug, description)
+            VALUES ($1, $2, $3, $4)
+            RETURNING id, name, slug, description, created_at
+            "#,
+        )
+        .bind(owner_user_id)
+        .bind(name)
+        .bind(slug)
+        .bind(description)
+        .fetch_one(&self.pool)
+        .await?;
+
+        Ok(fleet)
+    }
+
+    pub async fn list_fleets_for_user(&self, user_id: Uuid) -> Result<Vec<DbFleet>> {
+        let fleets = sqlx::query_as::<_, DbFleet>(
+            r#"
+            SELECT id, name, slug, description, created_at
+            FROM fleet
+            WHERE owner_user_id = $1
+            ORDER BY created_at DESC
+            "#,
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(fleets)
+    }
+
+    pub async fn get_fleet(&self, fleet_id: Uuid, user_id: Uuid) -> Result<Option<DbFleet>> {
+        let fleet = sqlx::query_as::<_, DbFleet>(
+            r#"
+            SELECT id, name, slug, description, created_at
+            FROM fleet
+            WHERE id = $1 AND owner_user_id = $2
+            "#,
+        )
+        .bind(fleet_id)
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(fleet)
+    }
+
+    pub async fn create_vehicle(
+        &self,
+        owner_user_id: Uuid,
+        fleet_id: Uuid,
+        name: &str,
+        slug: &str,
+        description: Option<&str>,
+    ) -> Result<DbVehicle> {
+        let vehicle = sqlx::query_as::<_, DbVehicle>(
+            r#"
+            INSERT INTO vehicle (owner_user_id, fleet_id, name, slug, description)
+            SELECT $1, f.id, $2, $3, $4
+            FROM fleet f
+            WHERE f.id = $5 AND f.owner_user_id = $1
+            RETURNING id,
+                fleet_id,
+                name,
+                slug,
+                description,
+                created_at
+            "#,
+        )
+        .bind(owner_user_id)
+        .bind(name)
+        .bind(slug)
+        .bind(description)
+        .bind(fleet_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .context("Fleet not found for vehicle creation")?;
+
+        Ok(vehicle)
+    }
+
+    pub async fn list_vehicles_for_user(&self, user_id: Uuid) -> Result<Vec<DbVehicle>> {
+        let vehicles = sqlx::query_as::<_, DbVehicle>(
+            r#"
+            SELECT
+                v.id,
+                v.fleet_id,
+                v.name,
+                v.slug,
+                v.description,
+                v.created_at
+            FROM vehicle v
+            JOIN fleet f ON f.id = v.fleet_id
+            WHERE v.owner_user_id = $1
+            ORDER BY v.created_at DESC
+            "#,
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(vehicles)
+    }
+
+    pub async fn get_vehicle(&self, vehicle_id: Uuid, user_id: Uuid) -> Result<Option<DbVehicle>> {
+        let vehicle = sqlx::query_as::<_, DbVehicle>(
+            r#"
+            SELECT
+                v.id,
+                v.fleet_id,
+                v.name,
+                v.slug,
+                v.description,
+                v.created_at
+            FROM vehicle v
+            JOIN fleet f ON f.id = v.fleet_id
+            WHERE v.id = $1 AND v.owner_user_id = $2
+            "#,
+        )
+        .bind(vehicle_id)
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(vehicle)
+    }
+
+    pub async fn create_vehicle_instance(
+        &self,
+        owner_user_id: Uuid,
+        vehicle_id: Uuid,
+        name: &str,
+        instance_key: &str,
+        description: Option<&str>,
+    ) -> Result<DbVehicleInstance> {
+        let instance = sqlx::query_as::<_, DbVehicleInstance>(
+            r#"
+            INSERT INTO vehicle_instance (owner_user_id, vehicle_id, name, instance_key, description)
+            SELECT $1, v.id, $2, $3, $4
+            FROM vehicle v
+            WHERE v.id = $5 AND v.owner_user_id = $1
+            RETURNING id,
+                vehicle_id,
+                (SELECT fleet_id FROM vehicle WHERE id = vehicle_id) AS fleet_id,
+                name,
+                instance_key,
+                description,
+                created_at
+            "#,
+        )
+        .bind(owner_user_id)
+        .bind(name)
+        .bind(instance_key)
+        .bind(description)
+        .bind(vehicle_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .context("Vehicle not found for instance creation")?;
+
+        Ok(instance)
+    }
+
+    pub async fn list_vehicle_instances_for_user(&self, user_id: Uuid) -> Result<Vec<DbVehicleInstance>> {
+        let instances = sqlx::query_as::<_, DbVehicleInstance>(
+            r#"
+            SELECT
+                vi.id,
+                vi.vehicle_id,
+                v.fleet_id,
+                vi.name,
+                vi.instance_key,
+                vi.description,
+                vi.created_at
+            FROM vehicle_instance vi
+            JOIN vehicle v ON v.id = vi.vehicle_id
+            JOIN fleet f ON f.id = v.fleet_id
+            WHERE vi.owner_user_id = $1
+            ORDER BY vi.created_at DESC
+            "#,
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(instances)
+    }
+
+    pub async fn get_vehicle_instance(
+        &self,
+        vehicle_instance_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Option<DbVehicleInstance>> {
+        let instance = sqlx::query_as::<_, DbVehicleInstance>(
+            r#"
+            SELECT
+                vi.id,
+                vi.vehicle_id,
+                v.fleet_id,
+                vi.name,
+                vi.instance_key,
+                vi.description,
+                vi.created_at
+            FROM vehicle_instance vi
+            JOIN vehicle v ON v.id = vi.vehicle_id
+            JOIN fleet f ON f.id = v.fleet_id
+            WHERE vi.id = $1 AND vi.owner_user_id = $2
+            "#,
+        )
+        .bind(vehicle_instance_id)
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(instance)
+    }
+
     pub async fn create_capture(
         &self,
         owner_user_id: Uuid,
@@ -264,6 +533,7 @@ impl Repository {
         s3_bucket: &str,
         s3_key: &str,
         checksum_sha256: &str,
+        vehicle_instance_id: Option<Uuid>,
     ) -> Result<DbCapture> {
         let capture_id = sqlx::query_scalar::<_, Uuid>(
             r#"
@@ -274,9 +544,10 @@ impl Repository {
                 file_size,
                 s3_bucket,
                 s3_key,
-                checksum_sha256
+                checksum_sha256,
+                vehicle_instance_id
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
             RETURNING id
             "#,
         )
@@ -287,6 +558,7 @@ impl Repository {
         .bind(s3_bucket)
         .bind(s3_key)
         .bind(checksum_sha256)
+        .bind(vehicle_instance_id)
         .fetch_one(&self.pool)
         .await?;
 
@@ -304,6 +576,11 @@ impl Repository {
         s3_bucket: &str,
         s3_key: &str,
         checksum_sha256: &str,
+        file_kind: &str,
+        scope_kind: &str,
+        fleet_id: Option<Uuid>,
+        vehicle_id: Option<Uuid>,
+        vehicle_instance_id: Option<Uuid>,
     ) -> Result<DbProtocolDatabase> {
         let database_id = sqlx::query_scalar::<_, Uuid>(
             r#"
@@ -314,9 +591,14 @@ impl Repository {
                 file_size,
                 s3_bucket,
                 s3_key,
-                checksum_sha256
+                checksum_sha256,
+                file_kind,
+                scope_kind,
+                fleet_id,
+                vehicle_id,
+                vehicle_instance_id
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
             RETURNING id
             "#,
         )
@@ -327,6 +609,11 @@ impl Repository {
         .bind(s3_bucket)
         .bind(s3_key)
         .bind(checksum_sha256)
+        .bind(file_kind)
+        .bind(scope_kind)
+        .bind(fleet_id)
+        .bind(vehicle_id)
+        .bind(vehicle_instance_id)
         .fetch_one(&self.pool)
         .await?;
 
@@ -347,9 +634,23 @@ impl Repository {
                 pd.file_size,
                 pd.checksum_sha256,
                 pd.s3_key,
+                pd.file_kind,
+                pd.scope_kind,
+                COALESCE(df.id, vf.id, ifl.id) AS fleet_id,
+                COALESCE(df.name, vf.name, ifl.name) AS fleet_name,
+                COALESCE(dv.id, iv.id) AS vehicle_id,
+                COALESCE(dv.name, iv.name) AS vehicle_name,
+                vi.id AS vehicle_instance_id,
+                vi.name AS vehicle_instance_name,
                 pd.created_at AS uploaded_at
             FROM protocol_database pd
             JOIN app_user owner ON owner.id = pd.owner_user_id
+            LEFT JOIN fleet df ON df.id = pd.fleet_id
+            LEFT JOIN vehicle dv ON dv.id = pd.vehicle_id
+            LEFT JOIN fleet vf ON vf.id = dv.fleet_id
+            LEFT JOIN vehicle_instance vi ON vi.id = pd.vehicle_instance_id
+            LEFT JOIN vehicle iv ON iv.id = vi.vehicle_id
+            LEFT JOIN fleet ifl ON ifl.id = iv.fleet_id
             WHERE pd.owner_user_id = $1
             ORDER BY pd.created_at DESC
             "#,
@@ -377,9 +678,23 @@ impl Repository {
                 pd.file_size,
                 pd.checksum_sha256,
                 pd.s3_key,
+                pd.file_kind,
+                pd.scope_kind,
+                COALESCE(df.id, vf.id, ifl.id) AS fleet_id,
+                COALESCE(df.name, vf.name, ifl.name) AS fleet_name,
+                COALESCE(dv.id, iv.id) AS vehicle_id,
+                COALESCE(dv.name, iv.name) AS vehicle_name,
+                vi.id AS vehicle_instance_id,
+                vi.name AS vehicle_instance_name,
                 pd.created_at AS uploaded_at
             FROM protocol_database pd
             JOIN app_user owner ON owner.id = pd.owner_user_id
+            LEFT JOIN fleet df ON df.id = pd.fleet_id
+            LEFT JOIN vehicle dv ON dv.id = pd.vehicle_id
+            LEFT JOIN fleet vf ON vf.id = dv.fleet_id
+            LEFT JOIN vehicle_instance vi ON vi.id = pd.vehicle_instance_id
+            LEFT JOIN vehicle iv ON iv.id = vi.vehicle_id
+            LEFT JOIN fleet ifl ON ifl.id = iv.fleet_id
             WHERE pd.id = $1 AND pd.owner_user_id = $2
             "#,
         )
@@ -421,6 +736,12 @@ impl Repository {
                     cf.created_at AS uploaded_at,
                     cf.total_message_count,
                     cf.decoded_sector_count,
+                    f.id AS fleet_id,
+                    f.name AS fleet_name,
+                    v.id AS vehicle_id,
+                    v.name AS vehicle_name,
+                    vi.id AS vehicle_instance_id,
+                    vi.name AS vehicle_instance_name,
                     CASE
                         WHEN cf.owner_user_id = $2 THEN 'owner'
                         ELSE COALESCE((
@@ -442,6 +763,9 @@ impl Repository {
                     END AS effective_permission
                 FROM capture_file cf
                 JOIN app_user owner ON owner.id = cf.owner_user_id
+                LEFT JOIN vehicle_instance vi ON vi.id = cf.vehicle_instance_id
+                LEFT JOIN vehicle v ON v.id = vi.vehicle_id
+                LEFT JOIN fleet f ON f.id = v.fleet_id
                 WHERE cf.id = $1
             ) captures
             WHERE effective_permission <> 'none'
@@ -692,6 +1016,12 @@ const ACCESSIBLE_CAPTURES_QUERY: &str = r#"
             cf.created_at AS uploaded_at,
             cf.total_message_count,
             cf.decoded_sector_count,
+            f.id AS fleet_id,
+            f.name AS fleet_name,
+            v.id AS vehicle_id,
+            v.name AS vehicle_name,
+            vi.id AS vehicle_instance_id,
+            vi.name AS vehicle_instance_name,
             CASE
                 WHEN cf.owner_user_id = $1 THEN 'owner'
                 ELSE COALESCE((
@@ -713,6 +1043,9 @@ const ACCESSIBLE_CAPTURES_QUERY: &str = r#"
             END AS effective_permission
         FROM capture_file cf
         JOIN app_user owner ON owner.id = cf.owner_user_id
+        LEFT JOIN vehicle_instance vi ON vi.id = cf.vehicle_instance_id
+        LEFT JOIN vehicle v ON v.id = vi.vehicle_id
+        LEFT JOIN fleet f ON f.id = v.fleet_id
         WHERE cf.owner_user_id = $1
            OR EXISTS (
                SELECT 1

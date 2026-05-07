@@ -1,0 +1,104 @@
+version: 1.0.0
+derived_messages:
+  - expression: isotp.pci_type == 1
+    location: isotp.first_frame.raw_payload_bytes
+    init: isotp.main
+    lua: |
+      function on_message(state, buffer_manager)
+        local total_bytes = state:get("isotp.data_length")
+        local buf = buffer_manager:get_buffer(state:get("can.arb_id"))
+        buf:set_expected_length(total_bytes)
+        buf:append(state:get_payload("isotp.first_frame.raw_payload_bytes"))
+        if total_bytes <= 6 then
+          state:parse_buffer(buf)
+          buf:clear()
+        end
+      end
+  - expression: isotp.pci_type == 2
+    location: isotp.consecutive_frame.raw_payload_bytes
+    init: isotp.main
+    lua: |
+      function on_message(state, buffer_manager)
+        local buf = buffer_manager:get_buffer(state:get("can.arb_id"))
+        buf:append(state:get_payload("isotp.consecutive_frame.raw_payload_bytes"))
+        local expected = buf:get_expected_length()
+        if expected and buf:length() >= expected then
+          state:parse_buffer(buf)
+          buf:clear()
+        end
+      end
+decodings:
+  ISOTP:
+    name: ISO-TP
+    tag: isotp
+    type: group
+    fields:
+      - name: PCI Type
+        tag: pci_type
+        length: 4
+        summary: true
+        states:
+          - name: Single Frame
+            value: 0
+          - name: First Frame
+            value: 1
+          - name: Consecutive Frame
+            value: 2
+          - name: Flow Control
+            value: 3
+      - type: else_if
+        expressions:
+          - expression: isotp.pci_type == 0
+            decoding:
+              name: Single Frame
+              tag: single_frame
+              type: group
+              fields:
+                - name: Data Length
+                  tag: data_length
+                  length: 4
+                - name: Payload
+                  tag: payload
+                  type: hook
+                  length: isotp.data_length * 8
+          - expression: isotp.pci_type == 1
+            decoding:
+              name: First Frame
+              tag: first_frame
+              type: group
+              fields:
+                - name: Data Length
+                  tag: data_length
+                  length: 12
+                - name: Payload Bytes
+                  tag: raw_payload_bytes
+                  type: hook
+                  length: can.data:length - 16
+          - expression: isotp.pci_type == 2
+            decoding:
+              name: Consecutive Frame
+              tag: consecutive_frame
+              type: group
+              fields:
+                - name: Sequence Number
+                  tag: sequence
+                  length: 4
+                - name: Payload Bytes
+                  tag: raw_payload_bytes
+                  type: hook
+                  length: can.data:length - 8
+          - expression: isotp.pci_type == 3
+            decoding:
+              name: Flow Control
+              tag: flow_control
+              type: group
+              fields:
+                - name: Flow Status
+                  tag: flow_status
+                  length: 4
+                - name: Block Size
+                  tag: block_size
+                  length: 8
+                - name: Separation Time Minimum
+                  tag: st_min
+                  length: 8

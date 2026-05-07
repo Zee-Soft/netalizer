@@ -25,7 +25,66 @@ pub fn extend_processing(
     Vec::new()
   };
 
-  Ok(protocol_to_hook::Protocol { hooks })
+  let derived_messages: Vec<protocol_to_hook::DerivedMessageLister> =
+    if let Some(derived_messages) = schema.derived_messages.as_ref() {
+      derived_messages
+        .iter()
+        .map(|x| process_derived_message(x, &schema.decodings))
+        .collect::<Result<Vec<protocol_to_hook::DerivedMessageLister>>>()?
+    } else {
+      Vec::new()
+    };
+
+  Ok(protocol_to_hook::Protocol {
+    hooks,
+    derived_messages,
+  })
+}
+
+fn process_derived_message(
+  derived_message: &crate::serde_decoding::DerivedMessageLister,
+  decodings: &Option<HashMap<String, Arc<DecodingSchema>>>,
+) -> Result<protocol_to_hook::DerivedMessageLister> {
+  Ok(protocol_to_hook::DerivedMessageLister {
+    expression: derived_message.expression.clone(),
+    location: derived_message.location.clone(),
+    init: derived_message.init.clone(),
+    lua: derived_message.lua.clone(),
+    entry_decoding: resolve_init_decoding(&derived_message.init, decodings)?,
+  })
+}
+
+fn resolve_init_decoding(
+  init: &str,
+  decodings: &Option<HashMap<String, Arc<DecodingSchema>>>,
+) -> Result<Option<Arc<protocol_to_hook::DecodingSchema>>> {
+  let Some(decodings) = decodings else {
+    return Ok(None);
+  };
+
+  let target_tag = init.strip_suffix(".main").unwrap_or(init);
+
+  for decoding in decodings.values() {
+    let processed = process_decoding(&crate::serde_decoding::Decoding::Inline(decoding.clone()), &Some(decodings.clone()))?;
+    if decoding_root_tag(&processed).as_deref() == Some(target_tag) {
+      return Ok(Some(Arc::new(processed)));
+    }
+  }
+
+  Ok(None)
+}
+
+fn decoding_root_tag(decoding: &protocol_to_hook::DecodingSchema) -> Option<String> {
+  match decoding {
+    protocol_to_hook::DecodingSchema::Field(field) => match field {
+      protocol_to_hook::Field::Group(group) => group.tag.clone(),
+      protocol_to_hook::Field::Hook(hook) => hook.tag.clone(),
+      protocol_to_hook::Field::Lua(lua) => lua.tag.clone(),
+      protocol_to_hook::Field::DerivedMessage(derived_message) => derived_message.tag.clone(),
+      _ => None,
+    },
+    protocol_to_hook::DecodingSchema::Variable(variable) => variable.tag.clone(),
+  }
 }
 
 fn process_decoding(

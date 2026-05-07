@@ -28,6 +28,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/captures/{capture_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a persisted capture
+         * @description Deletes a persisted capture owned by the authenticated caller, including its raw object, cached decoded sectors, and metadata records.
+         */
+        delete: operations["delete_capture"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/captures/{capture_id}/messages": {
         parameters: {
             query?: never;
@@ -88,6 +108,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/captures/{capture_id}/signals/evaluate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Evaluate a derived signal across a persisted capture
+         * @description Loads decoded sectors for a persisted capture, evaluates the supplied value and include expressions on the server, and returns timestamped signal points for the entire accessible capture.
+         */
+        post: operations["evaluate_capture_signal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/databases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List protocol databases
+         * @description Returns the authenticated caller's uploaded protocol databases, currently focused on DBC files used during capture decode.
+         */
+        get: operations["list_databases"];
+        put?: never;
+        /**
+         * Upload a protocol database
+         * @description Stores a protocol database file, currently DBC-focused, so future capture decodes for the authenticated caller can use it automatically.
+         */
+        post: operations["upload_database"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/evaluate-expression": {
         parameters: {
             query?: never;
@@ -102,6 +166,43 @@ export interface paths {
          * @description Runs a boolean-like expression against the flattened signal map of each provided message and returns the ids of the messages that matched. The endpoint does not fetch captures from storage; it only evaluates the request payload supplied by the caller.
          */
         post: operations["evaluate_expression"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/evaluate-signal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Evaluate a signal against decoded messages
+         * @description Runs a value expression and an include-expression against the flattened signal map of each provided message and returns the resulting signal points.
+         */
+        post: operations["evaluate_signal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/fleets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a fleet */
+        post: operations["create_fleet"];
         delete?: never;
         options?: never;
         head?: never;
@@ -166,6 +267,60 @@ export interface paths {
         get: operations["health"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vehicle-context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List fleets, vehicles, and vehicle instances
+         * @description Returns the authenticated caller's persisted fleet hierarchy so protocol overlays and decode selection can target a whole fleet, a vehicle, or a specific instance.
+         */
+        get: operations["list_vehicle_context"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vehicle-instances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a vehicle instance */
+        post: operations["create_vehicle_instance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vehicles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a vehicle */
+        post: operations["create_vehicle"];
         delete?: never;
         options?: never;
         head?: never;
@@ -254,6 +409,9 @@ export interface components {
              * @example 24576
              */
             fileSize: number;
+            /** @description Optional fleet resolved from the selected vehicle instance when the capture was ingested. */
+            fleetId?: string | null;
+            fleetName?: string | null;
             /**
              * @description Persistent capture id used for subsequent read, paging, and sharing operations.
              * @example 20f6a030-c353-45ca-8dfa-f35fa8351dc5
@@ -277,6 +435,19 @@ export interface components {
              * @example 2026-03-23T11:44:18.000000000+00:00
              */
             uploadedAt: string;
+            /** @description Optional vehicle resolved from the selected vehicle instance when the capture was ingested. */
+            vehicleId?: string | null;
+            /** @description Optional concrete vehicle instance that scoped protocol loading for this capture. */
+            vehicleInstanceId?: string | null;
+            vehicleInstanceName?: string | null;
+            vehicleName?: string | null;
+        };
+        CreateFleetRequestDto: {
+            description?: string | null;
+            /** @example Validation Fleet */
+            name: string;
+            /** @example validation-fleet */
+            slug: string;
         };
         CreateGroupRequestDto: {
             /**
@@ -295,12 +466,70 @@ export interface components {
              */
             slug?: string | null;
         };
+        CreateVehicleInstanceRequestDto: {
+            description?: string | null;
+            /** @example mule-07 */
+            instanceKey: string;
+            /** @example Prototype Mule */
+            name: string;
+            /** @example 966b2aaf-61d6-49f0-bd89-c71cb1e0ab31 */
+            vehicleId: string;
+        };
+        CreateVehicleRequestDto: {
+            description?: string | null;
+            /** @example 1123d6e3-981b-4e53-af19-b3ae95db52c7 */
+            fleetId: string;
+            /** @example Prototype Platform */
+            name: string;
+            /** @example prototype-platform */
+            slug: string;
+        };
         ErrorResponseDto: {
             /**
              * @description Human-readable error message describing why the request failed.
              * @example multipart field `file` is required
              */
             error: string;
+        };
+        EvaluateCaptureSignalPointDto: {
+            /**
+             * @description Zero-based message index within the decoded capture.
+             * @example 42
+             */
+            index: number;
+            /**
+             * @description Message identifier used by the client to associate the returned point with an existing decoded message.
+             * @example msg-42
+             */
+            messageId: string;
+            /**
+             * @description Timestamp associated with the message that produced the point.
+             * @example 2026-03-23T09:14:52.123456789+00:00
+             */
+            timestamp: string;
+            /** @description Signal value produced by evaluating `valueExpression` for this message. */
+            value: components["schemas"]["SignalValueDto"];
+        };
+        EvaluateCaptureSignalRequestDto: {
+            /**
+             * @description Boolean-like expression used to decide whether a persisted message participates in the signal.
+             * @example dhcp || udp.dstport == 67
+             */
+            includeExpression: string;
+            /**
+             * @description Expression evaluated for each included persisted message to compute the signal value.
+             * @example udp.length * 8
+             */
+            valueExpression: string;
+        };
+        EvaluateCaptureSignalResponseDto: {
+            /**
+             * @description Number of returned signal points.
+             * @example 3
+             */
+            matchedCount: number;
+            /** @description Timestamped points returned for the persisted capture. */
+            points: components["schemas"]["EvaluateCaptureSignalPointDto"][];
         };
         EvaluateExpressionRequestDto: {
             /**
@@ -320,6 +549,38 @@ export interface components {
             /** @description Ids of the messages that matched the expression, in the same logical message id space used by the client. */
             matchingIds: string[];
         };
+        EvaluateSignalPointDto: {
+            /**
+             * @description Message identifier used by the client to associate the returned point with an existing decoded message.
+             * @example msg-42
+             */
+            messageId: string;
+            /** @description Signal value produced by evaluating `valueExpression` for this message. */
+            value: components["schemas"]["SignalValueDto"];
+        };
+        EvaluateSignalRequestDto: {
+            /**
+             * @description Boolean-like expression used to decide whether a message participates in the signal.
+             * @example dhcp || udp.dstport == 67
+             */
+            includeExpression: string;
+            /** @description Messages to evaluate. Only the supplied messages participate in matching. */
+            messages: components["schemas"]["ExpressionFilterMessageDto"][];
+            /**
+             * @description Expression evaluated for each included message to compute the signal value.
+             * @example udp.length * 8
+             */
+            valueExpression: string;
+        };
+        EvaluateSignalResponseDto: {
+            /**
+             * @description Number of returned signal points.
+             * @example 3
+             */
+            matchedCount: number;
+            /** @description Points returned in the same logical message id space used by the client. */
+            points: components["schemas"]["EvaluateSignalPointDto"][];
+        };
         ExpressionFilterMessageDto: {
             /** @description Flat signal map made available to the expression evaluator for this message. */
             flattenedSignals: {
@@ -330,6 +591,18 @@ export interface components {
              * @example msg-42
              */
             id: string;
+        };
+        FleetRecordDto: {
+            /** @example 2026-03-23T11:44:18.000000000+00:00 */
+            createdAt: string;
+            description?: string | null;
+            /** @example 1123d6e3-981b-4e53-af19-b3ae95db52c7 */
+            id: string;
+            /** @example Validation Fleet */
+            name: string;
+            /** @example validation-fleet */
+            slug: string;
+            vehicles?: components["schemas"]["VehicleRecordDto"][];
         };
         GroupDto: {
             /**
@@ -389,10 +662,16 @@ export interface components {
             service: string;
         };
         MessagePageFiltersDto: {
+            /** @description Destination endpoint values applied server-side when building the current page. */
+            destination?: string[];
+            /** @description Expression filter applied server-side when building the current page, if any. */
+            expression?: string | null;
             /** @description Protocol filter applied server-side when building the current page, if any. */
             protocol?: string | null;
             /** @description Free-text query applied server-side when building the current page, if any. */
             query?: string | null;
+            /** @description Source endpoint values applied server-side when building the current page. */
+            source?: string[];
         };
         ParseCaptureRequestDto: {
             /**
@@ -400,6 +679,8 @@ export interface components {
              * @description Binary packet capture file included in a multipart form upload.
              */
             file: string;
+            /** @description Optional concrete vehicle instance used to load fleet, vehicle, and instance-specific protocol overlays during decode. */
+            vehicle_instance_id?: string | null;
         };
         ParsedCaptureDto: {
             /**
@@ -527,6 +808,35 @@ export interface components {
         };
         /** @enum {string} */
         PermissionLevelDto: "read" | "write" | "admin";
+        ProtocolDatabaseRecordDto: {
+            /** @example b0f52a8e7f3fb14a7ebd44b32f0f6c3d5097f68c22f91d3f6d8cb4db14b86f44 */
+            checksumSha256: string;
+            contentType?: string | null;
+            /** @example andf */
+            fileKind: string;
+            /**
+             * Format: int64
+             * @example 48192
+             */
+            fileSize: number;
+            fleetId?: string | null;
+            fleetName?: string | null;
+            /** @example 20f6a030-c353-45ca-8dfa-f35fa8351dc5 */
+            id: string;
+            /** @example vehicle-powertrain.dbc */
+            name: string;
+            ownerDisplayName?: string | null;
+            /** @example 5ac0f3db-bad0-4e60-a2eb-5e899ce5296f */
+            ownerSubject: string;
+            /** @example vehicle_instance */
+            scopeKind: string;
+            /** @example 2026-03-25T09:15:02.000000000+00:00 */
+            uploadedAt: string;
+            vehicleId?: string | null;
+            vehicleInstanceId?: string | null;
+            vehicleInstanceName?: string | null;
+            vehicleName?: string | null;
+        };
         ProtocolSummaryDto: {
             /**
              * @description Number of messages in the current response scope attributed to this protocol.
@@ -569,6 +879,44 @@ export interface components {
             capture: components["schemas"]["CaptureRecordDto"];
             /** @description First page of decoded messages returned immediately so the client can render without an extra round trip. */
             firstPage: components["schemas"]["ParsedCaptureMessagesPageDto"];
+        };
+        UploadProtocolDatabaseRequestDto: {
+            /** Format: binary */
+            file: string;
+            fleet_id?: string | null;
+            scope_kind?: string | null;
+            vehicle_id?: string | null;
+            vehicle_instance_id?: string | null;
+        };
+        UploadProtocolDatabaseResponseDto: {
+            database: components["schemas"]["ProtocolDatabaseRecordDto"];
+        };
+        VehicleInstanceRecordDto: {
+            /** @example 2026-03-23T11:44:18.000000000+00:00 */
+            createdAt: string;
+            description?: string | null;
+            /** @example 20f6a030-c353-45ca-8dfa-f35fa8351dc5 */
+            id: string;
+            /** @example mule-07 */
+            instanceKey: string;
+            /** @example Prototype Mule */
+            name: string;
+            /** @example 966b2aaf-61d6-49f0-bd89-c71cb1e0ab31 */
+            vehicleId: string;
+        };
+        VehicleRecordDto: {
+            /** @example 2026-03-23T11:44:18.000000000+00:00 */
+            createdAt: string;
+            description?: string | null;
+            /** @example 1123d6e3-981b-4e53-af19-b3ae95db52c7 */
+            fleetId: string;
+            /** @example 966b2aaf-61d6-49f0-bd89-c71cb1e0ab31 */
+            id: string;
+            instances?: components["schemas"]["VehicleInstanceRecordDto"][];
+            /** @example Prototype Platform */
+            name: string;
+            /** @example prototype-platform */
+            slug: string;
         };
     };
     responses: never;
@@ -669,6 +1017,63 @@ export interface operations {
             };
         };
     };
+    delete_capture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Persistent capture id to delete. */
+                capture_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The capture was deleted successfully. No response body is returned. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The caller was not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Only the capture owner may delete the capture. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description No persisted capture matching the supplied id was found for the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The service failed while deleting raw objects, decoded sectors, or metadata. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
     list_capture_messages: {
         parameters: {
             query?: {
@@ -680,6 +1085,12 @@ export interface operations {
                 query?: string;
                 /** @description Optional top-level protocol filter such as TCP, UDP, or IPV4. */
                 protocol?: string;
+                /** @description Optional comma-separated source endpoint values such as 192.168.0.1 or aa:bb:cc:dd:ee:ff. */
+                source?: string;
+                /** @description Optional comma-separated destination endpoint values such as 192.168.0.10 or ff:ff:ff:ff:ff:ff. */
+                destination?: string;
+                /** @description Optional boolean-like expression evaluated server-side against each message's flattened signals. */
+                expression?: string;
             };
             header?: never;
             path: {
@@ -851,6 +1262,159 @@ export interface operations {
             };
         };
     };
+    evaluate_capture_signal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Persistent capture id to evaluate the derived signal against. */
+                capture_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvaluateCaptureSignalRequestDto"];
+            };
+        };
+        responses: {
+            /** @description Signal evaluation completed successfully across the persisted capture. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluateCaptureSignalResponseDto"];
+                };
+            };
+            /** @description The signal request was invalid, for example because the value expression was blank or malformed. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The caller was not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description No persisted capture matching the supplied id was found for the caller, or the caller lacks permission to access it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The service failed while loading decoded sectors or evaluating the signal. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    list_databases: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Protocol databases were listed successfully. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProtocolDatabaseRecordDto"][];
+                };
+            };
+            /** @description The caller was not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The service failed while loading protocol databases. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    upload_database: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Multipart form-data payload containing the database file in the `file` field. */
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["UploadProtocolDatabaseRequestDto"];
+            };
+        };
+        responses: {
+            /** @description The protocol database was uploaded successfully. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadProtocolDatabaseResponseDto"];
+                };
+            };
+            /** @description The upload request was invalid or the file type is unsupported. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The caller was not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The service failed while persisting the protocol database. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
     evaluate_expression: {
         parameters: {
             query?: never;
@@ -875,6 +1439,90 @@ export interface operations {
             };
             /** @description The expression request was invalid, for example because the payload structure was malformed or the expression could not be interpreted. */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    evaluate_signal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvaluateSignalRequestDto"];
+            };
+        };
+        responses: {
+            /** @description Signal evaluation completed successfully. The response contains one point per included message for which the value expression produced a result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluateSignalResponseDto"];
+                };
+            };
+            /** @description The signal request was invalid, for example because the value expression was blank or the payload could not be interpreted. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    create_fleet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateFleetRequestDto"];
+            };
+        };
+        responses: {
+            /** @description The fleet was created successfully. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FleetRecordDto"];
+                };
+            };
+            /** @description The request was invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The caller was not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The service failed while creating the fleet. */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1052,6 +1700,146 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthResponseDto"];
+                };
+            };
+        };
+    };
+    list_vehicle_context: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The fleet hierarchy was loaded successfully. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FleetRecordDto"][];
+                };
+            };
+            /** @description The caller was not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The service failed while loading the fleet hierarchy. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    create_vehicle_instance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateVehicleInstanceRequestDto"];
+            };
+        };
+        responses: {
+            /** @description The vehicle instance was created successfully. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleInstanceRecordDto"];
+                };
+            };
+            /** @description The request was invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The caller was not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The service failed while creating the vehicle instance. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    create_vehicle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateVehicleRequestDto"];
+            };
+        };
+        responses: {
+            /** @description The vehicle was created successfully. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleRecordDto"];
+                };
+            };
+            /** @description The request was invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The caller was not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The service failed while creating the vehicle. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
                 };
             };
         };

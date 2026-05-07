@@ -25,7 +25,7 @@ type AnalysisShellProps = {
 const navItems = [
   { key: "messages", to: "/messages", label: "Messages", icon: Rows3 },
   { key: "signals", to: "/signals", label: "Signals", icon: Waves },
-  { key: "databases", to: "/databases", label: "Databases", icon: Database },
+  { key: "databases", to: "/databases", label: "Protocols", icon: Database },
 ] as const;
 
 export function AnalysisShell({

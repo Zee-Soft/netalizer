@@ -1,9 +1,11 @@
 use std::sync::Arc;
 use std::sync::RwLock;
+use std::collections::HashMap;
 
 use super::SchemaInstance;
 use super::VariableInstance;
 use crate::Hook;
+use crate::RuntimeContext;
 use crate::buffer::Buffer;
 use crate::expression::Expression;
 use crate::expression::Number;
@@ -20,12 +22,15 @@ pub trait State: Send + Sync + ProcessedState + PreprocessedState {
 
   fn get_hook(&self, tag: &Arc<Tag>) -> Option<Arc<Hook>>;
 
+  fn get_runtime_context(&self) -> Option<Arc<dyn RuntimeContext>>;
+
   fn clean_state(&mut self);
 }
 
 pub trait PreprocessedState {
   fn get_state_value(&self, tag: &Arc<Tag>) -> Option<Number>;
   fn set_state_value(&mut self, tag: &Arc<Tag>, value: Number);
+  fn get_state_values(&self) -> HashMap<Arc<Tag>, Number>;
 
   fn add_schema_instance(&mut self, inst: Arc<RwLock<dyn SchemaInstance>>);
   fn get_schema_instances(&self) -> Vec<Arc<RwLock<dyn SchemaInstance>>>;

@@ -1,9 +1,9 @@
-mod auth;
-mod config;
-mod repository;
-mod response;
-mod source;
-mod storage;
+pub(crate) mod auth;
+pub(crate) mod config;
+pub(crate) mod repository;
+pub(crate) mod response;
+pub(crate) mod source;
+pub(crate) mod storage;
 
 use std::{
     collections::BTreeMap,
@@ -31,19 +31,22 @@ use indexmap::IndexMap;
 use message_parser::MessageParser;
 use protocol_to_hook::{ExpressionValue, gen_expression, validate_expression};
 use repository::{
-    CaptureDecodeSectorWrite, DbCapture, DbCaptureDecodeSector, DbGroupMember, DbGroupMembership,
-    DbProtocolDatabase, DbUser, Repository,
+    CaptureDecodeSectorWrite, DbCapture, DbCaptureDecodeSector, DbFleet, DbGroupMember,
+    DbGroupMembership, DbProtocolDatabase, DbUser, DbVehicle, DbVehicleInstance, Repository,
 };
 use response::{
     AddGroupMemberRequestDto, CaptureGroupGrantDto, CaptureRecordDto, CreateGroupRequestDto,
+    CreateFleetRequestDto, CreateVehicleInstanceRequestDto, CreateVehicleRequestDto,
     ErrorResponseDto, EvaluateCaptureSignalPointDto, EvaluateCaptureSignalRequestDto,
     EvaluateCaptureSignalResponseDto, EvaluateExpressionRequestDto, EvaluateExpressionResponseDto,
     EvaluateSignalPointDto, EvaluateSignalRequestDto, EvaluateSignalResponseDto,
-    ExpressionFilterMessageDto, GroupDto, GroupMemberDto, GroupRoleDto, HealthResponseDto,
-    MessagePageFiltersDto, ParseCaptureRequestDto, ParsedCaptureDto, ParsedCaptureMessagesPageDto,
-    ParsedMessageDto, PermissionLevelDto, ProtocolDatabaseRecordDto, ProtocolSummaryDto,
-    ShareCaptureWithGroupRequestDto, SignalNodeDto, SignalValueDto, UploadCaptureResponseDto,
-    UploadProtocolDatabaseRequestDto, UploadProtocolDatabaseResponseDto,
+    ExpressionFilterMessageDto, FleetRecordDto, GroupDto, GroupMemberDto, GroupRoleDto,
+    HealthResponseDto, MessagePageFiltersDto, ParseCaptureRequestDto, ParsedCaptureDto,
+    ParsedCaptureMessagesPageDto, ParsedMessageDto, PermissionLevelDto,
+    ProtocolDatabaseRecordDto, ProtocolSummaryDto, ShareCaptureWithGroupRequestDto,
+    SignalNodeDto, SignalValueDto, UploadCaptureResponseDto,
+    UploadProtocolDatabaseRequestDto, UploadProtocolDatabaseResponseDto, VehicleInstanceRecordDto,
+    VehicleRecordDto,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -75,6 +78,10 @@ struct AppState {
         upload_capture,
         list_databases,
         upload_database,
+        list_vehicle_context,
+        create_fleet,
+        create_vehicle,
+        create_vehicle_instance,
         list_captures,
         delete_capture,
         parse_saved_capture,
@@ -89,6 +96,9 @@ struct AppState {
         ErrorResponseDto,
         ParseCaptureRequestDto,
         UploadProtocolDatabaseRequestDto,
+        CreateFleetRequestDto,
+        CreateVehicleRequestDto,
+        CreateVehicleInstanceRequestDto,
         ParsedCaptureDto,
         ParsedMessageDto,
         ProtocolSummaryDto,
@@ -107,6 +117,9 @@ struct AppState {
         GroupRoleDto,
         CaptureRecordDto,
         ProtocolDatabaseRecordDto,
+        FleetRecordDto,
+        VehicleRecordDto,
+        VehicleInstanceRecordDto,
         UploadCaptureResponseDto,
         UploadProtocolDatabaseResponseDto,
         MessagePageFiltersDto,
@@ -125,7 +138,7 @@ struct AppState {
         )
     )
 )]
-struct ApiDoc;
+pub(crate) struct ApiDoc;
 
 #[derive(Debug, Clone)]
 struct CurrentUser {
@@ -136,6 +149,28 @@ struct UploadedFile {
     file_name: String,
     content_type: Option<String>,
     bytes: Vec<u8>,
+}
+
+struct UploadedMultipartPayload {
+    file: UploadedFile,
+    fields: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct VehicleScopeContext {
+    fleet_id: Option<Uuid>,
+    vehicle_id: Option<Uuid>,
+    vehicle_instance_id: Option<Uuid>,
+}
+
+impl VehicleScopeContext {
+    fn from_instance(instance: &DbVehicleInstance) -> Self {
+        Self {
+            fleet_id: Some(instance.fleet_id),
+            vehicle_id: Some(instance.vehicle_id),
+            vehicle_instance_id: Some(instance.id),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -213,6 +248,10 @@ async fn main() -> Result<()> {
             axum::routing::post(evaluate_capture_signal),
         )
         .route("/databases", get(list_databases).post(upload_database))
+        .route("/vehicle-context", get(list_vehicle_context))
+        .route("/fleets", axum::routing::post(create_fleet))
+        .route("/vehicles", axum::routing::post(create_vehicle))
+        .route("/vehicle-instances", axum::routing::post(create_vehicle_instance))
         .route("/captures", get(list_captures).post(upload_capture))
         .route("/captures/:capture_id/parsed", get(parse_saved_capture))
         .route("/captures/:capture_id/messages", get(list_capture_messages))
@@ -540,20 +579,33 @@ async fn upload_capture(
     multipart: Multipart,
 ) -> ApiResult<impl IntoResponse> {
     let current_user = require_authenticated_user(&headers, &state).await?;
-    let upload = read_uploaded_file(multipart).await?;
-    let parser = build_message_parser_for_user(&state, current_user.record.id)
+    let upload = read_multipart_upload(multipart).await?;
+    let vehicle_scope = if let Some(vehicle_instance_id) =
+        parse_optional_uuid_field(&upload.fields, "vehicleInstanceId")?
+    {
+        let instance = state
+            .repository
+            .get_vehicle_instance(vehicle_instance_id, current_user.record.id)
+            .await
+            .map_err(internal_error)?
+            .ok_or_else(|| bad_request_error("Selected vehicle instance was not found"))?;
+        VehicleScopeContext::from_instance(&instance)
+    } else {
+        VehicleScopeContext::default()
+    };
+    let parser = build_message_parser_for_scope(&state, current_user.record.id, vehicle_scope)
         .await
         .map_err(internal_error)?;
 
     let object_id = Uuid::new_v4();
-    let checksum_sha256 = sha256_hex(&upload.bytes);
+    let checksum_sha256 = sha256_hex(&upload.file.bytes);
     let s3_key = state
         .storage
         .put_capture(
             &current_user.record.external_subject,
             object_id,
-            &upload.file_name,
-            &upload.bytes,
+            &upload.file.file_name,
+            &upload.file.bytes,
         )
         .await
         .map_err(internal_error)?;
@@ -562,18 +614,19 @@ async fn upload_capture(
         .repository
         .create_capture(
             current_user.record.id,
-            &upload.file_name,
-            upload.content_type.as_deref(),
-            upload.bytes.len() as i64,
+            &upload.file.file_name,
+            upload.file.content_type.as_deref(),
+            upload.file.bytes.len() as i64,
             state.storage.bucket(),
             &s3_key,
             &checksum_sha256,
+            vehicle_scope.vehicle_instance_id,
         )
         .await
         .map_err(internal_error)?;
 
-    let decoded =
-        decode_capture(&parser, &upload.file_name, &upload.bytes).map_err(internal_error)?;
+    let decoded = decode_capture(&parser, &upload.file.file_name, &upload.file.bytes)
+        .map_err(internal_error)?;
 
     cache_decoded_capture(&state, capture.id, &decoded)
         .await
@@ -610,6 +663,197 @@ async fn upload_capture(
             capture: map_capture_record(&capture),
             first_page,
         }),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/vehicle-context",
+    tag = "netalizer_server",
+    summary = "List fleets, vehicles, and vehicle instances",
+    description = "Returns the authenticated caller's persisted fleet hierarchy so protocol overlays and decode selection can target a whole fleet, a vehicle, or a specific instance.",
+    responses(
+        (status = 200, description = "The fleet hierarchy was loaded successfully.", body = [FleetRecordDto]),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while loading the fleet hierarchy.", body = ErrorResponseDto)
+    )
+)]
+async fn list_vehicle_context(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let fleets = state
+        .repository
+        .list_fleets_for_user(current_user.record.id)
+        .await
+        .map_err(internal_error)?;
+    let vehicles = state
+        .repository
+        .list_vehicles_for_user(current_user.record.id)
+        .await
+        .map_err(internal_error)?;
+    let instances = state
+        .repository
+        .list_vehicle_instances_for_user(current_user.record.id)
+        .await
+        .map_err(internal_error)?;
+
+    let mut instances_by_vehicle: HashMap<Uuid, Vec<VehicleInstanceRecordDto>> = HashMap::new();
+    for instance in instances {
+        instances_by_vehicle
+            .entry(instance.vehicle_id)
+            .or_default()
+            .push(map_vehicle_instance_record(&instance));
+    }
+
+    let mut vehicles_by_fleet: HashMap<Uuid, Vec<VehicleRecordDto>> = HashMap::new();
+    for vehicle in vehicles {
+        let vehicle_instances = instances_by_vehicle.remove(&vehicle.id).unwrap_or_default();
+        vehicles_by_fleet
+            .entry(vehicle.fleet_id)
+            .or_default()
+            .push(map_vehicle_record(&vehicle, vehicle_instances));
+    }
+
+    let hierarchy = fleets
+        .into_iter()
+        .map(|fleet| {
+            let vehicles = vehicles_by_fleet.remove(&fleet.id).unwrap_or_default();
+            map_fleet_record(&fleet, vehicles)
+        })
+        .collect::<Vec<_>>();
+
+    Ok((StatusCode::OK, Json(hierarchy)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/fleets",
+    tag = "netalizer_server",
+    summary = "Create a fleet",
+    request_body = CreateFleetRequestDto,
+    responses(
+        (status = 201, description = "The fleet was created successfully.", body = FleetRecordDto),
+        (status = 400, description = "The request was invalid.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while creating the fleet.", body = ErrorResponseDto)
+    )
+)]
+async fn create_fleet(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<CreateFleetRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let name = require_non_empty_text(&request.name, "name")?;
+    let slug = require_non_empty_text(&request.slug, "slug")?;
+    let fleet = state
+        .repository
+        .create_fleet(
+            current_user.record.id,
+            name,
+            slug,
+            request
+                .description
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty()),
+        )
+        .await
+        .map_err(internal_error)?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(map_fleet_record(&fleet, Vec::new())),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/vehicles",
+    tag = "netalizer_server",
+    summary = "Create a vehicle",
+    request_body = CreateVehicleRequestDto,
+    responses(
+        (status = 201, description = "The vehicle was created successfully.", body = VehicleRecordDto),
+        (status = 400, description = "The request was invalid.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while creating the vehicle.", body = ErrorResponseDto)
+    )
+)]
+async fn create_vehicle(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<CreateVehicleRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let fleet_id = parse_uuid_value(&request.fleet_id, "fleetId")?;
+    let name = require_non_empty_text(&request.name, "name")?;
+    let slug = require_non_empty_text(&request.slug, "slug")?;
+    let vehicle = state
+        .repository
+        .create_vehicle(
+            current_user.record.id,
+            fleet_id,
+            name,
+            slug,
+            request
+                .description
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty()),
+        )
+        .await
+        .map_err(internal_error)?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(map_vehicle_record(&vehicle, Vec::new())),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/vehicle-instances",
+    tag = "netalizer_server",
+    summary = "Create a vehicle instance",
+    request_body = CreateVehicleInstanceRequestDto,
+    responses(
+        (status = 201, description = "The vehicle instance was created successfully.", body = VehicleInstanceRecordDto),
+        (status = 400, description = "The request was invalid.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while creating the vehicle instance.", body = ErrorResponseDto)
+    )
+)]
+async fn create_vehicle_instance(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<CreateVehicleInstanceRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let vehicle_id = parse_uuid_value(&request.vehicle_id, "vehicleId")?;
+    let name = require_non_empty_text(&request.name, "name")?;
+    let instance_key = require_non_empty_text(&request.instance_key, "instanceKey")?;
+    let instance = state
+        .repository
+        .create_vehicle_instance(
+            current_user.record.id,
+            vehicle_id,
+            name,
+            instance_key,
+            request
+                .description
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty()),
+        )
+        .await
+        .map_err(internal_error)?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(map_vehicle_instance_record(&instance)),
     ))
 }
 
@@ -671,27 +915,34 @@ async fn upload_database(
     multipart: Multipart,
 ) -> ApiResult<impl IntoResponse> {
     let current_user = require_authenticated_user(&headers, &state).await?;
-    let upload = read_uploaded_file(multipart).await?;
+    let upload = read_multipart_upload(multipart).await?;
 
-    let extension = Path::new(&upload.file_name)
+    let extension = Path::new(&upload.file.file_name)
         .extension()
         .and_then(|ext| ext.to_str())
         .map(|ext| ext.to_ascii_lowercase());
-    if extension.as_deref() != Some("dbc") {
-        return Err(bad_request_error(
-            "Only .dbc database files are supported right now",
-        ));
-    }
+    let file_kind = match extension.as_deref() {
+        Some("dbc") => "dbc",
+        Some("vsdb") => "vsdb",
+        Some("yml") | Some("yaml") => "andf",
+        _ => {
+            return Err(bad_request_error(
+                "Only .dbc, .vsdb, .yml, and .yaml protocol files are supported right now",
+            ));
+        }
+    };
+    let protocol_scope =
+        resolve_protocol_scope(&state, current_user.record.id, &upload.fields).await?;
 
     let object_id = Uuid::new_v4();
-    let checksum_sha256 = sha256_hex(&upload.bytes);
+    let checksum_sha256 = sha256_hex(&upload.file.bytes);
     let s3_key = state
         .storage
         .put_protocol_database(
             &current_user.record.external_subject,
             object_id,
-            &upload.file_name,
-            &upload.bytes,
+            &upload.file.file_name,
+            &upload.file.bytes,
         )
         .await
         .map_err(internal_error)?;
@@ -700,12 +951,17 @@ async fn upload_database(
         .repository
         .create_protocol_database(
             current_user.record.id,
-            &upload.file_name,
-            upload.content_type.as_deref(),
-            upload.bytes.len() as i64,
+            &upload.file.file_name,
+            upload.file.content_type.as_deref(),
+            upload.file.bytes.len() as i64,
             state.storage.bucket(),
             &s3_key,
             &checksum_sha256,
+            file_kind,
+            &protocol_scope.scope_kind,
+            protocol_scope.fleet_id,
+            protocol_scope.vehicle_id,
+            protocol_scope.vehicle_instance_id,
         )
         .await
         .map_err(internal_error)?;
@@ -1172,22 +1428,85 @@ fn build_message_parser(protocol_root: &Path) -> Result<MessageParser> {
 }
 
 async fn build_message_parser_for_user(state: &AppState, user_id: Uuid) -> Result<MessageParser> {
+    build_message_parser_for_scope(state, user_id, VehicleScopeContext::default()).await
+}
+
+async fn build_message_parser_for_scope(
+    state: &AppState,
+    user_id: Uuid,
+    scope: VehicleScopeContext,
+) -> Result<MessageParser> {
     let mut parser = build_message_parser(state.protocol_root.as_ref().as_path())?;
-    let databases = state.repository.list_protocol_databases(user_id).await?;
+    let databases = select_effective_protocol_databases(
+        state.repository.list_protocol_databases(user_id).await?,
+        scope,
+    );
 
     for database in databases {
         let bytes = state
             .storage
             .get_protocol_database(&database.s3_key)
             .await?;
-        let suffix = format!("-{}", database.name);
-        let mut file = TempFileBuilder::new().suffix(&suffix).tempfile()?;
+        let suffix = match database.file_kind.as_str() {
+            "dbc" => ".dbc",
+            "vsdb" => ".vsdb",
+            _ => ".yml",
+        };
+        let mut file = TempFileBuilder::new()
+            .prefix("netalizer-protocol-")
+            .suffix(suffix)
+            .tempfile()?;
         file.write_all(bytes.as_ref())?;
         file.flush()?;
         parser.load_file(file.path().to_path_buf())?;
     }
 
     Ok(parser)
+}
+
+fn select_effective_protocol_databases(
+    databases: Vec<DbProtocolDatabase>,
+    scope: VehicleScopeContext,
+) -> Vec<DbProtocolDatabase> {
+    let mut matched = databases
+        .into_iter()
+        .filter(|database| protocol_database_matches_scope(database, scope))
+        .collect::<Vec<_>>();
+
+    matched.sort_by(|left, right| {
+        protocol_scope_rank(left.scope_kind.as_str())
+            .cmp(&protocol_scope_rank(right.scope_kind.as_str()))
+            .then(left.uploaded_at.cmp(&right.uploaded_at))
+    });
+
+    matched
+}
+
+fn protocol_database_matches_scope(
+    database: &DbProtocolDatabase,
+    scope: VehicleScopeContext,
+) -> bool {
+    match database.scope_kind.as_str() {
+        "user" => true,
+        "fleet" => scope.fleet_id.is_some_and(|fleet_id| database.fleet_id == Some(fleet_id)),
+        "vehicle" => scope
+            .vehicle_id
+            .is_some_and(|vehicle_id| database.vehicle_id == Some(vehicle_id)),
+        "vehicle_instance" => scope.vehicle_instance_id.is_some_and(|vehicle_instance_id| {
+            database.vehicle_instance_id == Some(vehicle_instance_id)
+        }),
+        _ => false,
+    }
+}
+
+fn protocol_scope_rank(scope_kind: &str) -> u8 {
+    match scope_kind {
+        "user" => 0,
+        "fleet" => 1,
+        "vehicle" => 2,
+        "vehicle_instance" => 3,
+        _ => u8::MAX,
+    }
 }
 
 fn evaluate_message_expression(
@@ -1506,27 +1825,166 @@ fn bearer_token(headers: &HeaderMap) -> Option<String> {
     Some(token.to_string())
 }
 
-async fn read_uploaded_file(mut multipart: Multipart) -> ApiResult<UploadedFile> {
+struct ProtocolScopeSelection {
+    scope_kind: String,
+    fleet_id: Option<Uuid>,
+    vehicle_id: Option<Uuid>,
+    vehicle_instance_id: Option<Uuid>,
+}
+
+async fn read_multipart_upload(mut multipart: Multipart) -> ApiResult<UploadedMultipartPayload> {
+    let mut file = None;
+    let mut fields = HashMap::new();
+
     while let Some(field) = multipart.next_field().await.map_err(internal_error)? {
-        if field.name() != Some("file") {
+        let name = field.name().map(ToOwned::to_owned).unwrap_or_default();
+        if name == "file" {
+            let file_name = field
+                .file_name()
+                .map(|file_name| file_name.to_string())
+                .unwrap_or_else(|| "capture.pcap".to_string());
+            let content_type = field.content_type().map(|value| value.to_string());
+            let bytes = field.bytes().await.map_err(internal_error)?.to_vec();
+            file = Some(UploadedFile {
+                file_name,
+                content_type,
+                bytes,
+            });
             continue;
         }
 
-        let file_name = field
-            .file_name()
-            .map(|name| name.to_string())
-            .unwrap_or_else(|| "capture.pcap".to_string());
-        let content_type = field.content_type().map(|value| value.to_string());
-        let bytes = field.bytes().await.map_err(internal_error)?.to_vec();
-
-        return Ok(UploadedFile {
-            file_name,
-            content_type,
-            bytes,
-        });
+        let value = field.text().await.map_err(internal_error)?;
+        let trimmed = value.trim();
+        if !trimmed.is_empty() {
+            fields.insert(name, trimmed.to_string());
+        }
     }
 
-    Err(bad_request_error("multipart field `file` is required"))
+    let file = file.ok_or_else(|| bad_request_error("multipart field `file` is required"))?;
+    Ok(UploadedMultipartPayload { file, fields })
+}
+
+async fn resolve_protocol_scope(
+    state: &AppState,
+    user_id: Uuid,
+    fields: &HashMap<String, String>,
+) -> ApiResult<ProtocolScopeSelection> {
+    let scope_kind = normalize_scope_kind(fields.get("scopeKind").map(String::as_str))?;
+    let fleet_id = parse_optional_uuid_field(fields, "fleetId")?;
+    let vehicle_id = parse_optional_uuid_field(fields, "vehicleId")?;
+    let vehicle_instance_id = parse_optional_uuid_field(fields, "vehicleInstanceId")?;
+
+    match scope_kind.as_str() {
+        "user" => Ok(ProtocolScopeSelection {
+            scope_kind,
+            fleet_id: None,
+            vehicle_id: None,
+            vehicle_instance_id: None,
+        }),
+        "fleet" => {
+            let fleet_id = fleet_id
+                .ok_or_else(|| bad_request_error("`fleetId` is required for fleet-scoped protocols"))?;
+            if vehicle_id.is_some() || vehicle_instance_id.is_some() {
+                return Err(bad_request_error(
+                    "Fleet-scoped protocols can only target `fleetId`",
+                ));
+            }
+            state
+                .repository
+                .get_fleet(fleet_id, user_id)
+                .await
+                .map_err(internal_error)?
+                .ok_or_else(|| bad_request_error("Selected fleet was not found"))?;
+            Ok(ProtocolScopeSelection {
+                scope_kind,
+                fleet_id: Some(fleet_id),
+                vehicle_id: None,
+                vehicle_instance_id: None,
+            })
+        }
+        "vehicle" => {
+            let vehicle_id = vehicle_id
+                .ok_or_else(|| bad_request_error("`vehicleId` is required for vehicle-scoped protocols"))?;
+            if fleet_id.is_some() || vehicle_instance_id.is_some() {
+                return Err(bad_request_error(
+                    "Vehicle-scoped protocols can only target `vehicleId`",
+                ));
+            }
+            state
+                .repository
+                .get_vehicle(vehicle_id, user_id)
+                .await
+                .map_err(internal_error)?
+                .ok_or_else(|| bad_request_error("Selected vehicle was not found"))?;
+            Ok(ProtocolScopeSelection {
+                scope_kind,
+                fleet_id: None,
+                vehicle_id: Some(vehicle_id),
+                vehicle_instance_id: None,
+            })
+        }
+        "vehicle_instance" => {
+            let vehicle_instance_id = vehicle_instance_id.ok_or_else(|| {
+                bad_request_error("`vehicleInstanceId` is required for vehicle-instance-scoped protocols")
+            })?;
+            if fleet_id.is_some() || vehicle_id.is_some() {
+                return Err(bad_request_error(
+                    "Vehicle-instance-scoped protocols can only target `vehicleInstanceId`",
+                ));
+            }
+            state
+                .repository
+                .get_vehicle_instance(vehicle_instance_id, user_id)
+                .await
+                .map_err(internal_error)?
+                .ok_or_else(|| bad_request_error("Selected vehicle instance was not found"))?;
+            Ok(ProtocolScopeSelection {
+                scope_kind,
+                fleet_id: None,
+                vehicle_id: None,
+                vehicle_instance_id: Some(vehicle_instance_id),
+            })
+        }
+        _ => Err(bad_request_error("Unsupported scope kind")),
+    }
+}
+
+fn normalize_scope_kind(value: Option<&str>) -> ApiResult<String> {
+    let normalized = value
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "user".to_string());
+
+    match normalized.as_str() {
+        "user" | "fleet" | "vehicle" | "vehicle_instance" => Ok(normalized),
+        _ => Err(bad_request_error(
+            "`scopeKind` must be one of user, fleet, vehicle, or vehicle_instance",
+        )),
+    }
+}
+
+fn parse_optional_uuid_field(
+    fields: &HashMap<String, String>,
+    field_name: &str,
+) -> ApiResult<Option<Uuid>> {
+    fields
+        .get(field_name)
+        .map(|value| parse_uuid_value(value, field_name))
+        .transpose()
+}
+
+fn parse_uuid_value(value: &str, field_name: &str) -> ApiResult<Uuid> {
+    Uuid::parse_str(value.trim())
+        .map_err(|_| bad_request_error(format!("`{field_name}` must be a valid UUID")))
+}
+
+fn require_non_empty_text<'a>(value: &'a str, field_name: &str) -> ApiResult<&'a str> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        Err(bad_request_error(format!("`{field_name}` is required")))
+    } else {
+        Ok(trimmed)
+    }
 }
 
 fn map_capture_record(capture: &DbCapture) -> CaptureRecordDto {
@@ -1541,6 +1999,12 @@ fn map_capture_record(capture: &DbCapture) -> CaptureRecordDto {
         uploaded_at: capture.uploaded_at.to_rfc3339(),
         total_message_count: capture.total_message_count,
         decoded_sector_count: capture.decoded_sector_count,
+        fleet_id: capture.fleet_id.map(|value| value.to_string()),
+        fleet_name: capture.fleet_name.clone(),
+        vehicle_id: capture.vehicle_id.map(|value| value.to_string()),
+        vehicle_name: capture.vehicle_name.clone(),
+        vehicle_instance_id: capture.vehicle_instance_id.map(|value| value.to_string()),
+        vehicle_instance_name: capture.vehicle_instance_name.clone(),
         effective_permission: capture.effective_permission.clone(),
     }
 }
@@ -1554,7 +2018,49 @@ fn map_protocol_database_record(database: &DbProtocolDatabase) -> ProtocolDataba
         content_type: database.content_type.clone(),
         file_size: database.file_size,
         checksum_sha256: database.checksum_sha256.clone(),
+        file_kind: database.file_kind.clone(),
+        scope_kind: database.scope_kind.clone(),
+        fleet_id: database.fleet_id.map(|value| value.to_string()),
+        fleet_name: database.fleet_name.clone(),
+        vehicle_id: database.vehicle_id.map(|value| value.to_string()),
+        vehicle_name: database.vehicle_name.clone(),
+        vehicle_instance_id: database.vehicle_instance_id.map(|value| value.to_string()),
+        vehicle_instance_name: database.vehicle_instance_name.clone(),
         uploaded_at: database.uploaded_at.to_rfc3339(),
+    }
+}
+
+fn map_fleet_record(fleet: &DbFleet, vehicles: Vec<VehicleRecordDto>) -> FleetRecordDto {
+    FleetRecordDto {
+        id: fleet.id.to_string(),
+        name: fleet.name.clone(),
+        slug: fleet.slug.clone(),
+        description: fleet.description.clone(),
+        created_at: fleet.created_at.to_rfc3339(),
+        vehicles,
+    }
+}
+
+fn map_vehicle_record(vehicle: &DbVehicle, instances: Vec<VehicleInstanceRecordDto>) -> VehicleRecordDto {
+    VehicleRecordDto {
+        id: vehicle.id.to_string(),
+        fleet_id: vehicle.fleet_id.to_string(),
+        name: vehicle.name.clone(),
+        slug: vehicle.slug.clone(),
+        description: vehicle.description.clone(),
+        created_at: vehicle.created_at.to_rfc3339(),
+        instances,
+    }
+}
+
+fn map_vehicle_instance_record(instance: &DbVehicleInstance) -> VehicleInstanceRecordDto {
+    VehicleInstanceRecordDto {
+        id: instance.id.to_string(),
+        vehicle_id: instance.vehicle_id.to_string(),
+        name: instance.name.clone(),
+        instance_key: instance.instance_key.clone(),
+        description: instance.description.clone(),
+        created_at: instance.created_at.to_rfc3339(),
     }
 }
 
@@ -2062,6 +2568,7 @@ fn message_matches_filters(
 mod tests {
     use super::*;
     use binary_parser::{Buffer, Tag};
+    use chrono::{DateTime, Utc};
     use std::{collections::BTreeMap, env, fs, path::PathBuf};
 
     fn repo_root() -> PathBuf {
@@ -2235,6 +2742,134 @@ mod tests {
             destination: Vec::new(),
             expression: None,
         }
+    }
+
+    fn sample_database(
+        name: &str,
+        scope_kind: &str,
+        uploaded_at: &str,
+        fleet_id: Option<Uuid>,
+        vehicle_id: Option<Uuid>,
+        vehicle_instance_id: Option<Uuid>,
+    ) -> DbProtocolDatabase {
+        DbProtocolDatabase {
+            id: Uuid::new_v4(),
+            owner_subject: "user-1".to_string(),
+            owner_display_name: Some("User One".to_string()),
+            name: name.to_string(),
+            content_type: Some("text/plain".to_string()),
+            file_size: 128,
+            checksum_sha256: format!("checksum-{name}"),
+            s3_key: format!("protocols/{name}"),
+            file_kind: "dbc".to_string(),
+            scope_kind: scope_kind.to_string(),
+            fleet_id,
+            fleet_name: None,
+            vehicle_id,
+            vehicle_name: None,
+            vehicle_instance_id,
+            vehicle_instance_name: None,
+            uploaded_at: DateTime::parse_from_rfc3339(uploaded_at)
+                .expect("valid timestamp")
+                .with_timezone(&Utc),
+        }
+    }
+
+    #[test]
+    fn effective_protocol_selection_layers_matching_scope_order() {
+        let fleet_id = Uuid::new_v4();
+        let vehicle_id = Uuid::new_v4();
+        let vehicle_instance_id = Uuid::new_v4();
+
+        let selected = select_effective_protocol_databases(
+            vec![
+                sample_database(
+                    "instance-override",
+                    "vehicle_instance",
+                    "2026-05-01T10:05:00Z",
+                    None,
+                    None,
+                    Some(vehicle_instance_id),
+                ),
+                sample_database(
+                    "fleet-override",
+                    "fleet",
+                    "2026-05-01T10:03:00Z",
+                    Some(fleet_id),
+                    None,
+                    None,
+                ),
+                sample_database(
+                    "vehicle-override",
+                    "vehicle",
+                    "2026-05-01T10:04:00Z",
+                    None,
+                    Some(vehicle_id),
+                    None,
+                ),
+                sample_database(
+                    "user-base",
+                    "user",
+                    "2026-05-01T10:01:00Z",
+                    None,
+                    None,
+                    None,
+                ),
+                sample_database(
+                    "user-patch",
+                    "user",
+                    "2026-05-01T10:02:00Z",
+                    None,
+                    None,
+                    None,
+                ),
+                sample_database(
+                    "other-fleet",
+                    "fleet",
+                    "2026-05-01T10:00:00Z",
+                    Some(Uuid::new_v4()),
+                    None,
+                    None,
+                ),
+                sample_database(
+                    "other-vehicle",
+                    "vehicle",
+                    "2026-05-01T10:00:00Z",
+                    None,
+                    Some(Uuid::new_v4()),
+                    None,
+                ),
+                sample_database(
+                    "other-instance",
+                    "vehicle_instance",
+                    "2026-05-01T10:00:00Z",
+                    None,
+                    None,
+                    Some(Uuid::new_v4()),
+                ),
+            ],
+            VehicleScopeContext {
+                fleet_id: Some(fleet_id),
+                vehicle_id: Some(vehicle_id),
+                vehicle_instance_id: Some(vehicle_instance_id),
+            },
+        );
+
+        let ordered_names = selected
+            .iter()
+            .map(|database| database.name.as_str())
+            .collect::<Vec<_>>();
+
+        assert_eq!(
+            ordered_names,
+            vec![
+                "user-base",
+                "user-patch",
+                "fleet-override",
+                "vehicle-override",
+                "instance-override",
+            ]
+        );
     }
 
     #[test]

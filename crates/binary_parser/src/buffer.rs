@@ -78,6 +78,20 @@ impl Buffer {
     }
   }
 
+  pub fn get_bytes_range(&self, bit_start: u64, bit_end: u64) -> Option<Vec<u8>> {
+    if bit_start > bit_end || !bit_start.is_multiple_of(8) || !bit_end.is_multiple_of(8) {
+      return None;
+    }
+
+    let start_byte = (bit_start / 8) as usize;
+    let end_byte = (bit_end / 8) as usize;
+    self.data.get(start_byte..end_byte).map(|bytes| bytes.to_vec())
+  }
+
+  pub fn to_vec(&self) -> Vec<u8> {
+    self.data.as_ref().clone()
+  }
+
   pub fn get_buffer_byte_size(&self) -> u64 {
     self.data.len() as u64
   }

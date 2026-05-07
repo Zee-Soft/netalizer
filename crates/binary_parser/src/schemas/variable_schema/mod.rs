@@ -193,6 +193,16 @@ fn process_schema(
       next_segment: next,
     } => {
       let current_location = state.read().unwrap().get_buffer_position();
+      let length = state.read().unwrap().solve(&variable.get_length());
+      let length = length
+        .and_then(|value| number_to_u64(&value))
+        .ok_or_else(|| Error::msg("hook variable length did not resolve to an integer"))?;
+
+      state
+        .write()
+        .unwrap()
+        .push_hook_instance(variable, current_location, length);
+
       debug!(
         "[Hook] @ bit {} looking up hook {:?}",
         current_location, hook
@@ -219,20 +229,14 @@ fn process_schema(
           debug!("[Hook] {:?} => no matching hook found", hook);
         }
       }
-
-      let length = state.read().unwrap().solve(&variable.get_length());
       trace!(
-        "[Hook] {:?} variable length => {:?}, advancing from bit {}",
+        "[Hook] {:?} variable length => {}, advancing from bit {}",
         hook, length, current_location
       );
-      if let Some(length) = length {
-        let length = number_to_u64(&length)
-          .ok_or_else(|| Error::msg("hook variable length did not resolve to an integer"))?;
-        state
-          .write()
-          .unwrap()
-          .set_buffer_position(current_location + length);
-      }
+      state
+        .write()
+        .unwrap()
+        .set_buffer_position(current_location + length);
 
       Ok(next.clone())
     }

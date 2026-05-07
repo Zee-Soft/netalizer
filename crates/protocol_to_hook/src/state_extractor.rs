@@ -13,9 +13,21 @@ use crate::serde_decoding::{DecodingSchema, Field, Protocol};
 pub fn extract_state_from_file(yml: &Protocol) -> HashMap<String, u64> {
   let states = HashMap::new();
 
-  yml.hooks.iter().fold(states, |acc, hook| {
-    extract_state_from_decoding(acc, &hook.decoding)
-  })
+  let states = yml
+    .hooks
+    .iter()
+    .fold(states, |acc, hook| extract_state_from_decoding(acc, &hook.decoding));
+
+  yml
+    .derived_messages
+    .iter()
+    .fold(states, |acc, derived_message| {
+      if let Some(decoding) = derived_message.entry_decoding.as_ref() {
+        extract_state_from_decoding(acc, decoding)
+      } else {
+        acc
+      }
+    })
 }
 
 /// Recursively traverse the DecodingSchema tree, collecting state tag→value pairs.
@@ -31,6 +43,11 @@ fn extract_state_from_decoding(
           states = extract_state_from_decoding(states, field.as_ref());
         }
       }
+      Field::DerivedMessage(derived_message) => {
+        for field in derived_message.fields.iter() {
+          states = extract_state_from_decoding(states, field.as_ref());
+        }
+      }
       Field::Switch(switch) => {
         for case in switch.cases.iter() {
           states = extract_state_from_decoding(states, case.1.as_ref());
@@ -43,6 +60,11 @@ fn extract_state_from_decoding(
       }
       Field::Hook(hook) => {
         for field in hook.fields.iter() {
+          states = extract_state_from_decoding(states, field.as_ref());
+        }
+      }
+      Field::Lua(lua) => {
+        for field in lua.fields.iter() {
           states = extract_state_from_decoding(states, field.as_ref());
         }
       }

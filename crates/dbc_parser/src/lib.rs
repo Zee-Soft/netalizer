@@ -92,7 +92,10 @@ pub fn gen_hook_from_dbc_string(dbc_string: &str) -> Result<Protocol> {
     }
   }).collect::<Vec<HookLister>>();
 
-  Ok(Protocol { hooks: messages })
+  Ok(Protocol {
+    hooks: messages,
+    derived_messages: Vec::new(),
+  })
 }
 
 #[cfg(test)]

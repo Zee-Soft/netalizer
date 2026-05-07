@@ -15,12 +15,12 @@
 
 use std::sync::Arc;
 
-use binary_parser::{Hook, Tag, VariableSchemaInitializer};
+use binary_parser::{DerivedMessageSchema, Hook, Schema, SchemaInitializer, Tag, VariableSchemaInitializer};
 pub use expression_parser::{gen_expression, validate_expression};
 use segment_gen::gen_schema_from_protocol;
 pub use serde_decoding::{
-  DecodingSchema, Endianess, ExpressionValue, Field, Group, HookLister, Loop, LoopState, Protocol,
-  State, Variable,
+  DecodingSchema, DerivedMessageLister, Endianess, ExpressionValue, Field, Group, HookLister,
+  Loop, LoopState, LuaField, Protocol, State, Variable,
 };
 use state_extractor::extract_state_from_file;
 
@@ -34,6 +34,22 @@ mod variables;
 
 use anyhow::{Context, Result};
 
+struct ExistingSchemaInitializer {
+  schema: Arc<dyn Schema>,
+}
+
+impl ExistingSchemaInitializer {
+  fn new(schema: Arc<dyn Schema>) -> ExistingSchemaInitializer {
+    ExistingSchemaInitializer { schema }
+  }
+}
+
+impl SchemaInitializer for ExistingSchemaInitializer {
+  fn init(&self) -> Arc<dyn Schema> {
+    self.schema.clone()
+  }
+}
+
 /// Converts an ANDF `Protocol` (deserialized from YAML) into a list of `binary_parser::Hook`s.
 ///
 /// Each hook in the protocol gets:
@@ -44,7 +60,7 @@ pub fn gen_hook_from_protocol(protocol: Protocol) -> Result<Vec<Hook>> {
   // Phase 1: Walk the entire protocol tree to collect state tag→value mappings.
   // These are used to resolve #StateName references in expressions (e.g. #Ethercat_CMD_APRD → 1).
   let states = extract_state_from_file(&protocol);
-  protocol
+  let hooks = protocol
     .hooks
     .iter()
     .map(|x| -> Result<Hook> {
@@ -61,7 +77,43 @@ pub fn gen_hook_from_protocol(protocol: Protocol) -> Result<Vec<Hook>> {
       );
       Ok(hook)
     })
-    .collect::<Result<Vec<Hook>>>()
+    .collect::<Result<Vec<Hook>>>()?;
+
+  let derived_message_hooks = protocol
+    .derived_messages
+    .iter()
+    .map(|x| -> Result<Vec<Hook>> {
+      let source_hook = Hook::new(
+        Arc::new(ExistingSchemaInitializer::new(Arc::new(DerivedMessageSchema::new(
+          x.lua.clone(),
+          Tag::get_tag(&x.init),
+          Tag::get_tag(&x.init),
+        )))),
+        Arc::new(gen_expression(&x.expression, &states, "")),
+        Tag::get_tag(x.location.as_str()),
+      );
+
+      let mut hooks = vec![source_hook];
+
+      if let Some(entry_decoding) = x.entry_decoding.as_ref() {
+        let entry_segment = gen_schema_from_protocol(entry_decoding, &states)
+          .context("No derived message entry segment found")?;
+
+        hooks.push(Hook::new(
+          Arc::new(VariableSchemaInitializer::new(entry_segment)?),
+          Arc::new(gen_expression(&ExpressionValue::String("1".to_string()), &states, "")),
+          Tag::get_tag(&x.init),
+        ));
+      }
+
+      Ok(hooks)
+    })
+    .collect::<Result<Vec<Vec<Hook>>>>()?;
+
+  Ok(hooks
+    .into_iter()
+    .chain(derived_message_hooks.into_iter().flatten())
+    .collect())
 }
 
 #[cfg(test)]
@@ -148,6 +200,44 @@ hooks:
     assert_eq!(trailer.get_end(), 19);
     assert_eq!(inner.get_start(), 19);
     assert_eq!(inner.get_end(), 27);
+  }
+
+  #[test]
+  fn lua_field_can_execute_and_parse_child_fields() {
+    let parsed = parse_with_protocol(
+      r#"
+version: 1.0.0
+hooks:
+  - expression: "1"
+    location: parser.main
+    decoding:
+      tag: root
+      type: group
+      fields:
+        - name: Length
+          tag: length
+          length: 8
+        - name: Script
+          tag: script
+          type: lua
+          lua: |
+            function on_message(state, fields)
+              fields:set("payload", 0xAABB)
+            end
+          fields:
+            - name: Payload
+              tag: payload
+              format: hex
+"#,
+      vec![0x02, 0xAA, 0xBB],
+    );
+
+    let parsed = parsed.read().expect("state readable");
+    let payload = parsed
+      .get_variable_instance(&Tag::get_tag("root.script.payload"))
+      .expect("payload exists");
+
+    assert_eq!(payload.get_value(), Some(binary_parser::number_from_u64(0xAABB)));
   }
 
   #[test]

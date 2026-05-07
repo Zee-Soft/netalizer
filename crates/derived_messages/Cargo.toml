@@ -1,0 +1,23 @@
+[package]
+name = "derived_messages"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow.workspace = true
+serde_yaml = "0.9.34"
+
+[dependencies.binary_parser]
+path = "../binary_parser"
+
+[dependencies.yml_parser]
+path = "../yml_parser"
+
+[dependencies.dbc_parser]
+path = "../dbc_parser"
+
+[dependencies.protocol_to_hook]
+path = "../protocol_to_hook"
+
+[dependencies.vsdb_parser]
+path = "../vsdb_parser"

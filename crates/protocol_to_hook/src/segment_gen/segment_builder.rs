@@ -2,7 +2,7 @@ use std::sync::{Arc, RwLock};
 
 use crate::traits::EditableVariable;
 use binary_parser::{
-  Expression, LoopState, NextSegment, SchemaInitializer, StaticSchemaBuilder, Tag,
+  Expression, LoopState, NextSegment, Schema, SchemaInitializer, StaticSchemaBuilder, Tag,
   number_from_u64, number_to_u64, number_zero,
 };
 
@@ -57,6 +57,10 @@ pub enum BuildNextSegment {
     variable: Arc<dyn EditableVariable>,
     next_segment: Option<Arc<RwLock<BuildNextSegment>>>,
   },
+  CustomSchema {
+    schema: Arc<dyn Schema>,
+    next_segment: Option<Arc<RwLock<BuildNextSegment>>>,
+  },
   Schema {
     schema: Vec<SchemaVar>,
     next_segment: Option<Arc<RwLock<BuildNextSegment>>>,
@@ -90,6 +94,13 @@ pub fn build_segment_to_next_segment(schema: &Arc<RwLock<BuildNextSegment>>) -> 
       hook: hook.clone(),
       aliases: aliases.clone(),
       variable: variable.clone().as_arc_variable(Expression::Constant(number_zero())),
+      next_segment: next_segment.as_ref().map(build_segment_to_next_segment),
+    },
+    BuildNextSegment::CustomSchema {
+      schema,
+      next_segment,
+    } => NextSegment::Schema {
+      schema: schema.clone(),
       next_segment: next_segment.as_ref().map(build_segment_to_next_segment),
     },
     BuildNextSegment::Switch {

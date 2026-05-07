@@ -29,8 +29,9 @@ use crate::{
   variables::RawEditableVariable,
 };
 use binary_parser::{
-  Endianess, Expression, LoopState, NextSegment, Number, OperatorType, SignalFormat, Tag, Token,
-  VariableType, number_one, number_zero,
+  DerivedMessageSchema, Endianess, Expression, LoopState, LuaFieldDefinition, LuaSchema,
+  NextSegment, Number, OperatorType,
+  SignalFormat, Tag, Token, VariableType, number_one, number_zero,
 };
 use segment_builder::{
   BuildNextSegment, SchemaVar, build_segment_to_next_segment, get_length_of_schema,
@@ -151,6 +152,22 @@ pub fn get_segment_recur_single(
           gen_group(group, next_segment, states, tag_path)
         }
       }
+      Field::DerivedMessage(derived_message) => {
+        let tag = get_full_path_tag_from_name_as_string(
+          &derived_message.tag,
+          &derived_message.name,
+          tag_path,
+        );
+
+        Some(Arc::new(RwLock::new(BuildNextSegment::CustomSchema {
+          schema: Arc::new(DerivedMessageSchema::new(
+            derived_message.lua.clone(),
+            Tag::get_tag(&tag),
+            Tag::get_tag(&format!("{}.main", tag)),
+          )),
+          next_segment: next_segment.clone(),
+        })))
+      }
       Field::ElseIf(else_if) => {
         // Build if/else-if chain in reverse so the last condition is the innermost.
         // Each iteration wraps the previous result as the false branch.
@@ -190,6 +207,15 @@ pub fn get_segment_recur_single(
             Arc::new(gen_expression_option(&hook.length, states, &tag)),
             None,
           )),
+          next_segment: next_segment.clone(),
+        })))
+      }
+      Field::Lua(lua) => {
+        let tag = get_full_path_tag_from_name_as_string(&lua.tag, &lua.name, tag_path);
+        let fields = collect_lua_field_definitions(&lua.fields, states, &tag, "");
+
+        Some(Arc::new(RwLock::new(BuildNextSegment::CustomSchema {
+          schema: Arc::new(LuaSchema::new(lua.lua.clone(), fields)),
           next_segment: next_segment.clone(),
         })))
       }
@@ -233,6 +259,51 @@ pub fn get_segment_recur_single(
       }
     }
   }
+}
+
+fn collect_lua_field_definitions(
+  decodings: &[Arc<DecodingSchema>],
+  states: &HashMap<String, u64>,
+  absolute_tag_path: &str,
+  relative_tag_path: &str,
+) -> Vec<LuaFieldDefinition> {
+  let mut fields = Vec::new();
+
+  for decoding in decodings {
+    match decoding.as_ref() {
+      DecodingSchema::Variable(variable) => {
+        let relative_tag = get_full_path_tag_from_name_as_string(
+          &variable.tag,
+          &variable.name,
+          relative_tag_path,
+        );
+        let variable = get_variable(variable, states, absolute_tag_path)
+          .as_arc_variable(Expression::Constant(number_zero()));
+        fields.push(LuaFieldDefinition::new(relative_tag, variable));
+      }
+      DecodingSchema::Field(Field::Group(group)) => {
+        let next_absolute = get_full_path_tag_from_name_as_string(
+          &group.tag,
+          &group.name,
+          absolute_tag_path,
+        );
+        let next_relative = get_full_path_tag_from_name_as_string(
+          &group.tag,
+          &group.name,
+          relative_tag_path,
+        );
+        fields.extend(collect_lua_field_definitions(
+          &group.fields,
+          states,
+          &next_absolute,
+          &next_relative,
+        ));
+      }
+      _ => {}
+    }
+  }
+
+  fields
 }
 
 /// Processes a list of fields in **reverse order** to build a linked list from tail to head.
