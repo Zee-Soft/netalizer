@@ -1,5 +1,5 @@
 import { type ReactNode } from "react";
-import { Shield, SlidersHorizontal, Users } from "lucide-react";
+import { Shield, ShieldCheck, SlidersHorizontal, Users } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { AnalysisShell } from "@/features/analysis/components/analysis-shell";
 import {
@@ -36,6 +36,12 @@ const settingsLinks = [
     label: "Teams",
     description: "Create teams and manage shared membership.",
     icon: Shield,
+  },
+  {
+    to: "/settings/access",
+    label: "Access",
+    description: "Grant user and team permissions on fleets and vehicles.",
+    icon: ShieldCheck,
   },
 ];
 

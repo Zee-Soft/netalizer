@@ -8,8 +8,8 @@ import {
   listVehicleContext,
 } from "@/features/analysis/lib/parser-client";
 import type {
-  FleetRecord,
   ProtocolDatabaseRecord,
+  VehicleTypeRecord,
 } from "@/features/analysis/types/analysis";
 
 function formatBytes(bytes: number) {
@@ -20,12 +20,8 @@ function formatBytes(bytes: number) {
 
 function scopeLabel(scopeKind: string) {
   switch (scopeKind) {
-    case "fleet":
-      return "Legacy Fleet";
-    case "vehicle":
-      return "Vehicle";
-    case "vehicle_instance":
-      return "Version";
+    case "vehicle_type":
+      return "Vehicle Type";
     default:
       return "User";
   }
@@ -43,38 +39,14 @@ function fileKindLabel(fileKind: string) {
 }
 
 function matchesProtocolSelection(
-  database: Pick<ProtocolDatabaseRecord, "scopeKind" | "fleetId" | "vehicleId" | "vehicleInstanceId">,
-  selection: {
-    fleetId: string;
-    vehicleId: string;
-    vehicleInstanceId: string;
-  },
+  database: Pick<ProtocolDatabaseRecord, "scopeKind" | "vehicleTypeId">,
+  selection: { vehicleTypeId: string },
 ) {
-  if (!selection.fleetId && !selection.vehicleId && !selection.vehicleInstanceId) {
-    return true;
+  if (!selection.vehicleTypeId) return true;
+  if (database.scopeKind === "user") return true;
+  if (database.scopeKind === "vehicle_type") {
+    return database.vehicleTypeId === selection.vehicleTypeId;
   }
-
-  if (database.scopeKind === "user") {
-    return true;
-  }
-
-  if (selection.vehicleInstanceId) {
-    if (database.scopeKind === "vehicle") return database.vehicleId === selection.vehicleId;
-    if (database.scopeKind === "vehicle_instance") return database.vehicleInstanceId === selection.vehicleInstanceId;
-    return false;
-  }
-
-  if (selection.vehicleId) {
-    if (database.scopeKind === "vehicle") return database.vehicleId === selection.vehicleId;
-    if (database.scopeKind === "vehicle_instance") return database.vehicleId === selection.vehicleId;
-    return false;
-  }
-
-  if (selection.fleetId) {
-    if (database.scopeKind === "vehicle") return database.fleetId === selection.fleetId;
-    if (database.scopeKind === "vehicle_instance") return database.fleetId === selection.fleetId;
-  }
-
   return false;
 }
 
@@ -84,48 +56,20 @@ export default function ProtocolsPage() {
   const [contextPending, setContextPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [databases, setDatabases] = useState<ProtocolDatabaseRecord[]>([]);
-  const [fleets, setFleets] = useState<FleetRecord[]>([]);
-  const [selectedFleetId, setSelectedFleetId] = useState("");
-  const [selectedVehicleId, setSelectedVehicleId] = useState("");
-  const [selectedVehicleInstanceId, setSelectedVehicleInstanceId] = useState("");
-
-  const vehicleOptions = useMemo(() => {
-    const fleet = fleets.find((item) => item.id === selectedFleetId);
-    return fleet ? fleet.vehicles : fleets.flatMap((item) => item.vehicles);
-  }, [fleets, selectedFleetId]);
-
-  const instanceOptions = useMemo(() => {
-    if (selectedVehicleId) {
-      const vehicle = vehicleOptions.find((item) => item.id === selectedVehicleId);
-      return vehicle ? vehicle.instances : [];
-    }
-    return vehicleOptions.flatMap((item) => item.instances);
-  }, [selectedVehicleId, vehicleOptions]);
-
-  useEffect(() => {
-    if (selectedVehicleId && !vehicleOptions.some((vehicle) => vehicle.id === selectedVehicleId)) {
-      setSelectedVehicleId("");
-      setSelectedVehicleInstanceId("");
-    }
-  }, [selectedVehicleId, vehicleOptions]);
-
-  useEffect(() => {
-    if (selectedVehicleInstanceId && !instanceOptions.some((instance) => instance.id === selectedVehicleInstanceId)) {
-      setSelectedVehicleInstanceId("");
-    }
-  }, [instanceOptions, selectedVehicleInstanceId]);
+  const [vehicleTypes, setVehicleTypes] = useState<VehicleTypeRecord[]>([]);
+  const [selectedVehicleTypeId, setSelectedVehicleTypeId] = useState("");
 
   const refresh = useCallback(async () => {
     setDatabasesPending(true);
     setContextPending(true);
     setError(null);
     try {
-      const [databaseList, hierarchy] = await Promise.all([
+      const [databaseList, context] = await Promise.all([
         listProtocolDatabases(),
         listVehicleContext(),
       ]);
       setDatabases(databaseList);
-      setFleets(hierarchy);
+      setVehicleTypes(context.vehicleTypes);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to load protocols");
     } finally {
@@ -138,48 +82,27 @@ export default function ProtocolsPage() {
     void refresh();
   }, [refresh]);
 
-  const selectedFleet = useMemo(
-    () => fleets.find((fleet) => fleet.id === selectedFleetId) ?? null,
-    [fleets, selectedFleetId],
-  );
-  const selectedVehicle = useMemo(
-    () => vehicleOptions.find((vehicle) => vehicle.id === selectedVehicleId) ?? null,
-    [selectedVehicleId, vehicleOptions],
-  );
-  const selectedVehicleVersion = useMemo(
-    () => instanceOptions.find((instance) => instance.id === selectedVehicleInstanceId) ?? null,
-    [instanceOptions, selectedVehicleInstanceId],
+  const selectedVehicleType = useMemo(
+    () => vehicleTypes.find((vt) => vt.id === selectedVehicleTypeId) ?? null,
+    [vehicleTypes, selectedVehicleTypeId],
   );
 
   const filteredDatabases = useMemo(
-    () => databases.filter((database) => matchesProtocolSelection(database, {
-      fleetId: selectedFleetId,
-      vehicleId: selectedVehicleId,
-      vehicleInstanceId: selectedVehicleInstanceId,
-    })),
-    [databases, selectedFleetId, selectedVehicleId, selectedVehicleInstanceId],
+    () =>
+      databases.filter((database) =>
+        matchesProtocolSelection(database, { vehicleTypeId: selectedVehicleTypeId }),
+      ),
+    [databases, selectedVehicleTypeId],
   );
 
-  const selectionSummary = selectedVehicleVersion?.name
-    ?? selectedVehicle?.name
-    ?? (selectedFleet ? `${selectedFleet.name} vehicles` : null)
-    ?? "Protocol library";
+  const selectionSummary = selectedVehicleType?.name ?? "Protocol library";
 
   const editorHref = useMemo(() => {
     const params = new URLSearchParams();
-    params.set(
-      "scopeKind",
-      selectedVehicleInstanceId
-        ? "vehicle_instance"
-        : selectedVehicleId
-          ? "vehicle"
-          : "user",
-    );
-    if (selectedFleetId) params.set("fleetId", selectedFleetId);
-    if (selectedVehicleId) params.set("vehicleId", selectedVehicleId);
-    if (selectedVehicleInstanceId) params.set("vehicleInstanceId", selectedVehicleInstanceId);
+    params.set("scopeKind", selectedVehicleTypeId ? "vehicle_type" : "user");
+    if (selectedVehicleTypeId) params.set("vehicleTypeId", selectedVehicleTypeId);
     return `/protocols/editor${params.size > 0 ? `?${params.toString()}` : ""}`;
-  }, [selectedFleetId, selectedVehicleId, selectedVehicleInstanceId]);
+  }, [selectedVehicleTypeId]);
 
   return (
     <AnalysisShell active="protocols" selectionSummary={selectionSummary}>
@@ -216,48 +139,15 @@ export default function ProtocolsPage() {
             </div>
             <div className="flex flex-col gap-2 px-4 py-3">
               <label className="flex flex-col gap-1">
-                <span className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Fleet</span>
+                <span className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Vehicle Type</span>
                 <select
-                  value={selectedFleetId}
-                  onChange={(event) => {
-                    setSelectedFleetId(event.target.value);
-                    setSelectedVehicleId("");
-                    setSelectedVehicleInstanceId("");
-                  }}
+                  value={selectedVehicleTypeId}
+                  onChange={(event) => setSelectedVehicleTypeId(event.target.value)}
                   className="h-8 w-full border border-border bg-background/70 px-2 text-[11px] outline-none transition-colors focus:border-primary/40"
                 >
-                  <option value="">All fleets</option>
-                  {fleets.map((fleet) => (
-                    <option key={fleet.id} value={fleet.id}>{fleet.name}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Vehicle</span>
-                <select
-                  value={selectedVehicleId}
-                  onChange={(event) => {
-                    setSelectedVehicleId(event.target.value);
-                    setSelectedVehicleInstanceId("");
-                  }}
-                  className="h-8 w-full border border-border bg-background/70 px-2 text-[11px] outline-none transition-colors focus:border-primary/40"
-                >
-                  <option value="">All vehicles</option>
-                  {vehicleOptions.map((vehicle) => (
-                    <option key={vehicle.id} value={vehicle.id}>{vehicle.name}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Version</span>
-                <select
-                  value={selectedVehicleInstanceId}
-                  onChange={(event) => setSelectedVehicleInstanceId(event.target.value)}
-                  className="h-8 w-full border border-border bg-background/70 px-2 text-[11px] outline-none transition-colors focus:border-primary/40"
-                >
-                  <option value="">All versions</option>
-                  {instanceOptions.map((instance) => (
-                    <option key={instance.id} value={instance.id}>{instance.name}</option>
+                  <option value="">All vehicle types</option>
+                  {vehicleTypes.map((vt) => (
+                    <option key={vt.id} value={vt.id}>{vt.name}</option>
                   ))}
                 </select>
               </label>
@@ -291,9 +181,7 @@ export default function ProtocolsPage() {
                 const openProtocol = () => {
                   const params = new URLSearchParams();
                   params.set("databaseId", database.id);
-                  if (selectedFleetId) params.set("fleetId", selectedFleetId);
-                  if (selectedVehicleId) params.set("vehicleId", selectedVehicleId);
-                  if (selectedVehicleInstanceId) params.set("vehicleInstanceId", selectedVehicleInstanceId);
+                  if (database.vehicleTypeId) params.set("vehicleTypeId", database.vehicleTypeId);
                   params.set("scopeKind", database.scopeKind || "user");
                   navigate(`/protocols/editor?${params.toString()}`);
                 };
@@ -310,7 +198,7 @@ export default function ProtocolsPage() {
                       <span className="truncate text-[12px] font-medium text-foreground">{database.name}</span>
                     </div>
                     <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
-                      {fileKindLabel(database.fileKind)} · {scopeLabel(database.scopeKind)} · {database.vehicleInstanceName || database.vehicleName || database.fleetName || "User baseline"} · {formatBytes(database.fileSize)} · {new Date(database.uploadedAt).toLocaleString()}
+                      {fileKindLabel(database.fileKind)} · {scopeLabel(database.scopeKind)} · {database.vehicleTypeName || "User baseline"} · {formatBytes(database.fileSize)} · {new Date(database.uploadedAt).toLocaleString()}
                     </div>
                   </div>
                   <span className="h-7 shrink-0 rounded border border-border px-2.5 text-[10px] leading-7 text-foreground">

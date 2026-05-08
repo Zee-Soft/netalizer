@@ -276,15 +276,13 @@ impl GroupRoleDto {
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct VehicleInstanceRecordDto {
+pub struct VehicleTypeRecordDto {
     #[schema(example = "20f6a030-c353-45ca-8dfa-f35fa8351dc5")]
     pub id: String,
-    #[schema(example = "966b2aaf-61d6-49f0-bd89-c71cb1e0ab31")]
-    pub vehicle_id: String,
-    #[schema(example = "Prototype Mule")]
+    #[schema(example = "Prototype Platform v2")]
     pub name: String,
-    #[schema(example = "mule-07")]
-    pub instance_key: String,
+    #[schema(example = "prototype-platform-v2")]
+    pub slug: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[schema(example = "2026-03-23T11:44:18.000000000+00:00")]
@@ -298,6 +296,8 @@ pub struct VehicleRecordDto {
     pub id: String,
     #[schema(example = "1123d6e3-981b-4e53-af19-b3ae95db52c7")]
     pub fleet_id: String,
+    #[schema(example = "20f6a030-c353-45ca-8dfa-f35fa8351dc5")]
+    pub vehicle_type_id: String,
     #[schema(example = "Prototype Platform")]
     pub name: String,
     #[schema(example = "prototype-platform")]
@@ -306,8 +306,6 @@ pub struct VehicleRecordDto {
     pub description: Option<String>,
     #[schema(example = "2026-03-23T11:44:18.000000000+00:00")]
     pub created_at: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub instances: Vec<VehicleInstanceRecordDto>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -325,6 +323,13 @@ pub struct FleetRecordDto {
     pub created_at: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub vehicles: Vec<VehicleRecordDto>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct VehicleContextResponseDto {
+    pub fleets: Vec<FleetRecordDto>,
+    pub vehicle_types: Vec<VehicleTypeRecordDto>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -404,21 +409,21 @@ pub struct CaptureRecordDto {
     /// Number of cached decoded sectors/pages currently materialized for this capture.
     #[schema(example = 74)]
     pub decoded_sector_count: i32,
-    /// Optional fleet resolved from the selected vehicle instance when the capture was ingested.
+    /// Optional fleet resolved from the selected vehicle when the capture was ingested.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fleet_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fleet_name: Option<String>,
-    /// Optional vehicle resolved from the selected vehicle instance when the capture was ingested.
+    /// Optional vehicle that the capture was attached to.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vehicle_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vehicle_name: Option<String>,
-    /// Optional concrete vehicle instance that scoped protocol loading for this capture.
+    /// Optional vehicle type resolved from the attached vehicle.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub vehicle_instance_id: Option<String>,
+    pub vehicle_type_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub vehicle_instance_name: Option<String>,
+    pub vehicle_type_name: Option<String>,
     /// Effective permission of the current caller with respect to this capture.
     #[schema(example = "owner")]
     pub effective_permission: String,
@@ -443,20 +448,12 @@ pub struct ProtocolDatabaseRecordDto {
     pub checksum_sha256: String,
     #[schema(example = "andf")]
     pub file_kind: String,
-    #[schema(example = "vehicle_instance")]
+    #[schema(example = "vehicle_type")]
     pub scope_kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub fleet_id: Option<String>,
+    pub vehicle_type_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub fleet_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub vehicle_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub vehicle_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub vehicle_instance_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub vehicle_instance_name: Option<String>,
+    pub vehicle_type_name: Option<String>,
     #[schema(example = "2026-03-25T09:15:02.000000000+00:00")]
     pub uploaded_at: String,
 }
@@ -475,11 +472,7 @@ pub struct UploadProtocolDatabaseRequestDto {
     #[allow(dead_code)]
     pub scope_kind: Option<String>,
     #[allow(dead_code)]
-    pub fleet_id: Option<String>,
-    #[allow(dead_code)]
-    pub vehicle_id: Option<String>,
-    #[allow(dead_code)]
-    pub vehicle_instance_id: Option<String>,
+    pub vehicle_type_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -803,9 +796,9 @@ pub struct ParseCaptureRequestDto {
     #[schema(value_type = String, format = Binary)]
     #[allow(dead_code)]
     pub file: String,
-    /// Optional concrete vehicle instance used to load fleet, vehicle, and instance-specific protocol overlays during decode.
+    /// Optional vehicle the capture should be attached to. Determines protocol overlays used during decode.
     #[allow(dead_code)]
-    pub vehicle_instance_id: Option<String>,
+    pub vehicle_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]
@@ -824,6 +817,8 @@ pub struct CreateFleetRequestDto {
 pub struct CreateVehicleRequestDto {
     #[schema(example = "1123d6e3-981b-4e53-af19-b3ae95db52c7")]
     pub fleet_id: String,
+    #[schema(example = "20f6a030-c353-45ca-8dfa-f35fa8351dc5")]
+    pub vehicle_type_id: String,
     #[schema(example = "Prototype Platform")]
     pub name: String,
     #[schema(example = "prototype-platform")]
@@ -834,13 +829,11 @@ pub struct CreateVehicleRequestDto {
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct CreateVehicleInstanceRequestDto {
-    #[schema(example = "966b2aaf-61d6-49f0-bd89-c71cb1e0ab31")]
-    pub vehicle_id: String,
-    #[schema(example = "Prototype Mule")]
+pub struct CreateVehicleTypeRequestDto {
+    #[schema(example = "Prototype Platform v2")]
     pub name: String,
-    #[schema(example = "mule-07")]
-    pub instance_key: String,
+    #[schema(example = "prototype-platform-v2")]
+    pub slug: String,
     #[serde(default)]
     pub description: Option<String>,
 }

@@ -1,4 +1,16 @@
-import { Copy, Database, Download, FileArchive, FileCode2, Plus, ShieldCheck, Sparkles, UploadCloud, Users } from "lucide-react";
+import {
+  Copy,
+  Database,
+  Download,
+  FileArchive,
+  FileCode2,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  UploadCloud,
+  Users,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AnalysisShell } from "@/features/analysis/components/analysis-shell";
@@ -18,7 +30,7 @@ import {
   createTeam,
   createFleet,
   createVehicle,
-  createVehicleInstance,
+  createVehicleType,
   fetchCaptureMessages,
   grantFleetTeamAccess,
   grantFleetUserAccess,
@@ -34,6 +46,7 @@ import {
   listVehicleContext,
   loadCaptureSession,
   saveCaptureSession,
+  uploadCapture,
   uploadProtocolDatabase,
 } from "@/features/analysis/lib/parser-client";
 import type {
@@ -43,7 +56,7 @@ import type {
   CreateTeamInput,
   CreateFleetInput,
   CreateVehicleInput,
-  CreateVehicleInstanceInput,
+  CreateVehicleTypeInput,
   FleetRecord,
   GrantScopedTeamAccessInput,
   GrantScopedUserAccessInput,
@@ -53,8 +66,10 @@ import type {
   ScopedUserAccessRecord,
   TeamRecord,
   TeamRole,
-  VehicleRecord,
+  VehicleTypeRecord,
 } from "@/features/analysis/types/analysis";
+
+// ─── Constants & helpers ─────────────────────────────────────────────────
 
 const ANDF_DRAFT_STORAGE_KEY = "netalizer.andfStudioDraft";
 const ANDF_NAME_STORAGE_KEY = "netalizer.andfStudioName";
@@ -73,45 +88,10 @@ hooks:
           length: 8
 `;
 
-type HookDraft = {
-  expression: string;
-  location: string;
-  decodingName: string;
-  decodingTag: string;
-  fieldsYaml: string;
-};
-
-type ScopeKind = "user" | "fleet" | "vehicle" | "vehicle_instance";
-type WorkspaceMode = "fleet" | "vehicle";
-type WorkspaceTab = "catalog" | "access" | "protocols" | "captures" | "studio";
-
-const DEFAULT_HOOK_DRAFT: HookDraft = {
-  expression: '"1"',
-  location: "parser.main",
-  decodingName: "New Hook",
-  decodingTag: "new_hook",
-  fieldsYaml: `- name: Value\n  tag: value\n  length: 8`,
-};
-
-const DEFAULT_FLEET_FORM: CreateFleetInput = {
-  name: "",
-  slug: "",
-  description: "",
-};
-
-const DEFAULT_VEHICLE_FORM: CreateVehicleInput = {
-  fleetId: "",
-  name: "",
-  slug: "",
-  description: "",
-};
-
-const DEFAULT_INSTANCE_FORM: CreateVehicleInstanceInput = {
-  vehicleId: "",
-  name: "",
-  instanceKey: "",
-  description: "",
-};
+type ScopeKind = "user" | "vehicle_type";
+type MainTab = "databases" | "captures" | "fleet" | "access" | "studio";
+type FleetSubTab = "fleets" | "vehicles" | "types";
+type AccessTarget = "fleet" | "vehicle";
 
 const DEFAULT_ACCESS_POLICY: AccessPolicy = {
   canView: true,
@@ -120,6 +100,19 @@ const DEFAULT_ACCESS_POLICY: AccessPolicy = {
   canDelete: false,
 };
 
+const DEFAULT_FLEET_FORM: CreateFleetInput = { name: "", slug: "", description: "" };
+const DEFAULT_VEHICLE_FORM: CreateVehicleInput = {
+  fleetId: "",
+  vehicleTypeId: "",
+  name: "",
+  slug: "",
+  description: "",
+};
+const DEFAULT_VEHICLE_TYPE_FORM: CreateVehicleTypeInput = {
+  name: "",
+  slug: "",
+  description: "",
+};
 const DEFAULT_ACCESS_FORM: GrantScopedUserAccessInput = {
   subject: "",
   email: "",
@@ -127,13 +120,7 @@ const DEFAULT_ACCESS_FORM: GrantScopedUserAccessInput = {
   displayName: "",
   permissions: DEFAULT_ACCESS_POLICY,
 };
-
-const DEFAULT_TEAM_FORM: CreateTeamInput = {
-  name: "",
-  slug: "",
-  description: "",
-};
-
+const DEFAULT_TEAM_FORM: CreateTeamInput = { name: "", slug: "", description: "" };
 const DEFAULT_TEAM_MEMBER_FORM: AddTeamMemberInput & { teamId: string } = {
   teamId: "",
   subject: "",
@@ -142,11 +129,18 @@ const DEFAULT_TEAM_MEMBER_FORM: AddTeamMemberInput & { teamId: string } = {
   displayName: "",
   role: "member",
 };
-
 const DEFAULT_TEAM_ACCESS_FORM: GrantScopedTeamAccessInput = {
   teamId: "",
   permissions: DEFAULT_ACCESS_POLICY,
 };
+
+function slugify(value: string) {
+  return value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
 
 function normalizeAccessPolicy(policy: AccessPolicy): AccessPolicy {
   return {
@@ -156,12 +150,12 @@ function normalizeAccessPolicy(policy: AccessPolicy): AccessPolicy {
 }
 
 function accessPolicyLabels(policy: AccessPolicy) {
-  const normalized = normalizeAccessPolicy(policy);
+  const n = normalizeAccessPolicy(policy);
   return [
-    normalized.canView ? "View" : null,
-    normalized.canCreate ? "Create" : null,
-    normalized.canEdit ? "Edit" : null,
-    normalized.canDelete ? "Delete" : null,
+    n.canView ? "View" : null,
+    n.canCreate ? "Create" : null,
+    n.canEdit ? "Edit" : null,
+    n.canDelete ? "Delete" : null,
   ].filter((label): label is string => Boolean(label));
 }
 
@@ -172,246 +166,373 @@ function formatBytes(bytes: number) {
 }
 
 function scopeLabel(scopeKind: string) {
-  switch (scopeKind) {
-    case "fleet":
-      return "Fleet";
-    case "vehicle":
-      return "Vehicle";
-    case "vehicle_instance":
-      return "Version";
-    default:
-      return "User";
-  }
+  return scopeKind === "vehicle_type" ? "Vehicle type" : "User";
 }
 
 function fileKindLabel(fileKind: string) {
-  switch (fileKind) {
-    case "andf":
-      return "ANDF";
-    case "vsdb":
-      return "VSDB";
-    default:
-      return "DBC";
-  }
+  if (fileKind === "andf") return "ANDF";
+  if (fileKind === "vsdb") return "VSDB";
+  return "DBC";
 }
 
-function matchesCaptureSelection(
-  capture: Pick<CaptureRecord, "fleetId" | "vehicleId" | "vehicleInstanceId">,
-  selection: {
-    fleetId: string;
-    vehicleId: string;
-    vehicleInstanceId: string;
-  },
-) {
-  if (selection.vehicleInstanceId) {
-    return capture.vehicleInstanceId === selection.vehicleInstanceId;
-  }
-  if (selection.vehicleId) {
-    return capture.vehicleId === selection.vehicleId;
-  }
-  if (selection.fleetId) {
-    return capture.fleetId === selection.fleetId;
-  }
-  return true;
+const inputClass =
+  "h-8 w-full border border-border bg-background/70 px-2 text-[12px] outline-none transition-colors focus:border-primary/40";
+const textareaClass =
+  "min-h-20 w-full border border-border bg-background/70 px-2 py-1.5 text-[12px] leading-5 outline-none transition-colors focus:border-primary/40";
+const sectionLabelClass =
+  "text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground";
+
+const PERMISSION_FIELDS: Array<{ key: keyof AccessPolicy; label: string }> = [
+  { key: "canView", label: "View" },
+  { key: "canCreate", label: "Create" },
+  { key: "canEdit", label: "Edit" },
+  { key: "canDelete", label: "Delete" },
+];
+
+// ─── Reusable subcomponents ──────────────────────────────────────────────
+
+type TextInputProps = {
+  value: string | null | undefined;
+  onValue: (next: string) => void;
+  placeholder?: string;
+  className?: string;
+};
+
+function TextInput({ value, onValue, placeholder, className }: TextInputProps) {
+  return (
+    <input
+      value={value ?? ""}
+      onChange={(e) => onValue(e.target.value)}
+      placeholder={placeholder}
+      className={className ?? inputClass}
+    />
+  );
 }
 
-function matchesProtocolSelection(
-  database: Pick<ProtocolDatabaseRecord, "scopeKind" | "fleetId" | "vehicleId" | "vehicleInstanceId">,
-  selection: {
-    fleetId: string;
-    vehicleId: string;
-    vehicleInstanceId: string;
-  },
-) {
-  if (!selection.fleetId && !selection.vehicleId && !selection.vehicleInstanceId) {
-    return true;
-  }
-
-  if (database.scopeKind === "user") {
-    return true;
-  }
-
-  if (selection.vehicleInstanceId) {
-    if (database.scopeKind === "vehicle") return database.vehicleId === selection.vehicleId;
-    if (database.scopeKind === "vehicle_instance") return database.vehicleInstanceId === selection.vehicleInstanceId;
-    return false;
-  }
-
-  if (selection.vehicleId) {
-    if (database.scopeKind === "vehicle") return database.vehicleId === selection.vehicleId;
-    if (database.scopeKind === "vehicle_instance") return database.vehicleId === selection.vehicleId;
-    return false;
-  }
-
-  if (selection.fleetId) {
-    if (database.scopeKind === "vehicle") return database.fleetId === selection.fleetId;
-    if (database.scopeKind === "vehicle_instance") return database.fleetId === selection.fleetId;
-  }
-
-  return false;
+function TextArea({ value, onValue, placeholder }: TextInputProps) {
+  return (
+    <textarea
+      value={value ?? ""}
+      onChange={(e) => onValue(e.target.value)}
+      placeholder={placeholder}
+      className={textareaClass}
+    />
+  );
 }
 
-export default function DatabasesPage(_props: { mode?: WorkspaceMode } = {}) {
+type SelectOption = { value: string; label: string };
+
+function Select({
+  value,
+  onValue,
+  options,
+  placeholder,
+  className,
+}: {
+  value: string;
+  onValue: (next: string) => void;
+  options: SelectOption[];
+  placeholder?: string;
+  className?: string;
+}) {
+  return (
+    <select
+      value={value}
+      onChange={(e) => onValue(e.target.value)}
+      className={className ?? inputClass}
+    >
+      {placeholder ? <option value="">{placeholder}</option> : null}
+      {options.map((opt) => (
+        <option key={opt.value} value={opt.value}>
+          {opt.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+const compactSelect =
+  "h-7 border border-border bg-background/70 px-2 text-[11px] outline-none focus:border-primary/40";
+
+function PermissionsGrid({
+  permissions,
+  onChange,
+}: {
+  permissions: AccessPolicy;
+  onChange: (next: AccessPolicy) => void;
+}) {
+  return (
+    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+      {PERMISSION_FIELDS.map(({ key, label }) => (
+        <label
+          key={key}
+          className="flex items-center gap-2 border border-border bg-background/55 px-2 py-1.5 text-[11px] text-foreground"
+        >
+          <input
+            type="checkbox"
+            checked={permissions[key]}
+            onChange={(e) =>
+              onChange(normalizeAccessPolicy({ ...permissions, [key]: e.target.checked }))
+            }
+            className="h-3.5 w-3.5 border-border bg-background"
+          />
+          {label}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+function StatusBanner({ error, notice }: { error?: string | null; notice?: string | null }) {
+  if (!error && !notice) return null;
+  return (
+    <>
+      {error ? (
+        <div className="border border-destructive/30 bg-destructive/10 px-3 py-2 text-[11px] text-red-300">
+          {error}
+        </div>
+      ) : null}
+      {notice ? (
+        <div className="border border-primary/25 bg-primary/10 px-3 py-2 text-[11px] text-primary">
+          {notice}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function SectionHeader({
+  label,
+  count,
+  action,
+}: {
+  label: string;
+  count?: number | string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="flex h-9 shrink-0 items-center justify-between border-b border-border bg-card/20 px-4">
+      <div className="flex items-center gap-2">
+        <span className={sectionLabelClass}>{label}</span>
+        {count !== undefined ? (
+          <span className="text-[12px] font-semibold tabular-nums text-foreground">{count}</span>
+        ) : null}
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function DatabaseRow({ database }: { database: ProtocolDatabaseRecord }) {
+  return (
+    <div className="flex items-center justify-between gap-4 border-b border-border px-4 py-2 last:border-b-0 hover:bg-accent/20">
+      <div className="min-w-0">
+        <div className="flex items-center gap-2">
+          <FileArchive className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          <span className="truncate text-[12px] font-medium text-foreground">
+            {database.name}
+          </span>
+        </div>
+        <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
+          {fileKindLabel(database.fileKind)} · {scopeLabel(database.scopeKind)} ·{" "}
+          {database.vehicleTypeName || "User baseline"} · {formatBytes(database.fileSize)} ·{" "}
+          {new Date(database.uploadedAt).toLocaleDateString()}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CaptureRow({
+  capture,
+  loadingId,
+  onOpen,
+}: {
+  capture: CaptureRecord;
+  loadingId: string | null;
+  onOpen: (capture: CaptureRecord) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4 border-b border-border px-4 py-2 last:border-b-0 hover:bg-accent/20">
+      <div className="min-w-0">
+        <div className="truncate text-[12px] font-medium text-foreground">
+          {capture.fileName}
+        </div>
+        <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
+          {capture.vehicleName ?? capture.fleetName ?? "—"} · {formatBytes(capture.fileSize)} ·{" "}
+          {new Date(capture.uploadedAt).toLocaleString()}
+        </div>
+      </div>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="h-7 px-3 text-[11px]"
+        disabled={loadingId === capture.id}
+        onClick={() => onOpen(capture)}
+      >
+        {loadingId === capture.id ? "Opening…" : "Open"}
+      </Button>
+    </div>
+  );
+}
+
+// ─── Page ────────────────────────────────────────────────────────────────
+
+export default function DatabasesPage() {
   const navigate = useNavigate();
   const session = loadCaptureSession();
-  const isFleetMode = false;
-  const hasVehicleDataSelection = Boolean(
-    session?.capture.vehicleId || session?.capture.vehicleInstanceId,
-  );
+  const hasVehicleDataSelection = Boolean(session?.capture.vehicleId);
+
   const databaseInputRef = useRef<HTMLInputElement>(null);
+  const captureInputRef = useRef<HTMLInputElement>(null);
   const andfInputRef = useRef<HTMLInputElement>(null);
   const andfEditorRef = useRef<HTMLTextAreaElement>(null);
-  const [databaseLoading, setDatabaseLoading] = useState(false);
-  const [andfSaving, setAndfSaving] = useState(false);
-  const [databasesPending, setDatabasesPending] = useState(false);
-  const [contextPending, setContextPending] = useState(false);
-  const [databaseError, setDatabaseError] = useState<string | null>(null);
-  const [contextError, setContextError] = useState<string | null>(null);
-  const [capturesPending, setCapturesPending] = useState(false);
-  const [capturesError, setCapturesError] = useState<string | null>(null);
-  const [captureLoadingId, setCaptureLoadingId] = useState<string | null>(null);
+
+  // Data state
   const [captures, setCaptures] = useState<CaptureRecord[]>([]);
   const [databases, setDatabases] = useState<ProtocolDatabaseRecord[]>([]);
   const [fleets, setFleets] = useState<FleetRecord[]>([]);
-  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("catalog");
-  const [studioTab, setStudioTab] = useState("andf");
-  const [fleetDialogOpen, setFleetDialogOpen] = useState(false);
-  const [vehicleDialogOpen, setVehicleDialogOpen] = useState(false);
-  const [versionDialogOpen, setVersionDialogOpen] = useState(false);
-  const [scopeKind, setScopeKind] = useState<ScopeKind>("user");
-  const [selectedFleetId, setSelectedFleetId] = useState("");
-  const [selectedVehicleId, setSelectedVehicleId] = useState("");
-  const [selectedVehicleInstanceId, setSelectedVehicleInstanceId] = useState("");
-  const [andfName, setAndfName] = useState("custom-protocol.yml");
-  const [andfDraft, setAndfDraft] = useState(DEFAULT_ANDF_DRAFT);
-  const [andfError, setAndfError] = useState<string | null>(null);
-  const [andfNotice, setAndfNotice] = useState<string | null>(null);
-  const [hookDraft, setHookDraft] = useState<HookDraft>(DEFAULT_HOOK_DRAFT);
-  const [fleetForm, setFleetForm] = useState<CreateFleetInput>(DEFAULT_FLEET_FORM);
-  const [vehicleForm, setVehicleForm] = useState<CreateVehicleInput>(DEFAULT_VEHICLE_FORM);
-  const [instanceForm, setInstanceForm] = useState<CreateVehicleInstanceInput>(DEFAULT_INSTANCE_FORM);
-  const [fleetSaving, setFleetSaving] = useState(false);
-  const [vehicleSaving, setVehicleSaving] = useState(false);
-  const [instanceSaving, setInstanceSaving] = useState(false);
-  const [fleetAccessPending, setFleetAccessPending] = useState(false);
-  const [vehicleAccessPending, setVehicleAccessPending] = useState(false);
-  const [teamsPending, setTeamsPending] = useState(false);
-  const [fleetTeamAccessPending, setFleetTeamAccessPending] = useState(false);
-  const [vehicleTeamAccessPending, setVehicleTeamAccessPending] = useState(false);
-  const [fleetGrantSaving, setFleetGrantSaving] = useState(false);
-  const [vehicleGrantSaving, setVehicleGrantSaving] = useState(false);
-  const [fleetTeamGrantSaving, setFleetTeamGrantSaving] = useState(false);
-  const [vehicleTeamGrantSaving, setVehicleTeamGrantSaving] = useState(false);
-  const [teamSaving, setTeamSaving] = useState(false);
-  const [teamMemberSaving, setTeamMemberSaving] = useState(false);
-  const [accessError, setAccessError] = useState<string | null>(null);
-  const [accessNotice, setAccessNotice] = useState<string | null>(null);
-  const [accessForm, setAccessForm] = useState<GrantScopedUserAccessInput>(DEFAULT_ACCESS_FORM);
-  const [teamForm, setTeamForm] = useState<CreateTeamInput>(DEFAULT_TEAM_FORM);
-  const [teamMemberForm, setTeamMemberForm] = useState<AddTeamMemberInput & { teamId: string }>(DEFAULT_TEAM_MEMBER_FORM);
-  const [teamAccessForm, setTeamAccessForm] = useState<GrantScopedTeamAccessInput>(DEFAULT_TEAM_ACCESS_FORM);
+  const [vehicleTypes, setVehicleTypes] = useState<VehicleTypeRecord[]>([]);
+  const [teams, setTeams] = useState<TeamRecord[]>([]);
   const [fleetAccess, setFleetAccess] = useState<ScopedUserAccessRecord[]>([]);
   const [vehicleAccess, setVehicleAccess] = useState<ScopedUserAccessRecord[]>([]);
-  const [teams, setTeams] = useState<TeamRecord[]>([]);
   const [fleetTeamAccess, setFleetTeamAccess] = useState<ScopedTeamAccessRecord[]>([]);
   const [vehicleTeamAccess, setVehicleTeamAccess] = useState<ScopedTeamAccessRecord[]>([]);
 
-  const selectedFleet = useMemo(
-    () => fleets.find((fleet) => fleet.id === selectedFleetId) ?? null,
-    [fleets, selectedFleetId],
+  // Loading / error state
+  const [databasesPending, setDatabasesPending] = useState(false);
+  const [capturesPending, setCapturesPending] = useState(false);
+  const [contextPending, setContextPending] = useState(false);
+  const [teamsPending, setTeamsPending] = useState(false);
+  const [databaseLoading, setDatabaseLoading] = useState(false);
+  const [captureLoading, setCaptureLoading] = useState(false);
+  const [andfSaving, setAndfSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [captureLoadingId, setCaptureLoadingId] = useState<string | null>(null);
+
+  // UI state
+  const [mainTab, setMainTab] = useState<MainTab>("databases");
+  const [fleetSubTab, setFleetSubTab] = useState<FleetSubTab>("fleets");
+  const [accessTarget, setAccessTarget] = useState<AccessTarget>("fleet");
+  const [searchQuery, setSearchQuery] = useState("");
+
+  // Centralized selection
+  const [selection, setSelection] = useState({
+    fleetId: "",
+    vehicleId: "",
+    vehicleTypeId: "",
+  });
+
+  // Filters for databases panel
+  const [scopeKind, setScopeKind] = useState<ScopeKind>("user");
+
+  // Capture upload target
+  const [captureUploadVehicleId, setCaptureUploadVehicleId] = useState("");
+
+  // Dialogs
+  const [fleetDialogOpen, setFleetDialogOpen] = useState(false);
+  const [vehicleDialogOpen, setVehicleDialogOpen] = useState(false);
+  const [vehicleTypeDialogOpen, setVehicleTypeDialogOpen] = useState(false);
+
+  // Forms
+  const [fleetForm, setFleetForm] = useState<CreateFleetInput>(DEFAULT_FLEET_FORM);
+  const [vehicleForm, setVehicleForm] = useState<CreateVehicleInput>(DEFAULT_VEHICLE_FORM);
+  const [vehicleTypeForm, setVehicleTypeForm] =
+    useState<CreateVehicleTypeInput>(DEFAULT_VEHICLE_TYPE_FORM);
+  const [accessForm, setAccessForm] = useState<GrantScopedUserAccessInput>(DEFAULT_ACCESS_FORM);
+  const [teamForm, setTeamForm] = useState<CreateTeamInput>(DEFAULT_TEAM_FORM);
+  const [teamMemberForm, setTeamMemberForm] = useState<
+    AddTeamMemberInput & { teamId: string }
+  >(DEFAULT_TEAM_MEMBER_FORM);
+  const [teamAccessForm, setTeamAccessForm] =
+    useState<GrantScopedTeamAccessInput>(DEFAULT_TEAM_ACCESS_FORM);
+
+  const [fleetSaving, setFleetSaving] = useState(false);
+  const [vehicleSaving, setVehicleSaving] = useState(false);
+  const [vehicleTypeSaving, setVehicleTypeSaving] = useState(false);
+  const [userGrantSaving, setUserGrantSaving] = useState(false);
+  const [teamGrantSaving, setTeamGrantSaving] = useState(false);
+  const [teamSaving, setTeamSaving] = useState(false);
+  const [teamMemberSaving, setTeamMemberSaving] = useState(false);
+
+  // ANDF studio
+  const [andfName, setAndfName] = useState("custom-protocol.yml");
+  const [andfDraft, setAndfDraft] = useState(DEFAULT_ANDF_DRAFT);
+
+  // ─── Derived ────────────────────────────────────────────────────────
+
+  const allVehicles = useMemo(
+    () => fleets.flatMap((f) => f.vehicles.map((v) => ({ fleet: f, vehicle: v }))),
+    [fleets],
   );
 
-  const vehicleOptions = useMemo(() => {
-    if (selectedFleet) return selectedFleet.vehicles;
-    return fleets.flatMap((fleet) => fleet.vehicles);
-  }, [fleets, selectedFleet]);
+  const selectedFleet = useMemo(
+    () => fleets.find((f) => f.id === selection.fleetId) ?? null,
+    [fleets, selection.fleetId],
+  );
 
   const selectedVehicle = useMemo(
-    () => vehicleOptions.find((vehicle) => vehicle.id === selectedVehicleId) ?? null,
-    [selectedVehicleId, vehicleOptions],
+    () => allVehicles.find((entry) => entry.vehicle.id === selection.vehicleId)?.vehicle ?? null,
+    [allVehicles, selection.vehicleId],
   );
 
-  const selectedManagedTeam = useMemo(
-    () => teams.find((team) => team.id === teamMemberForm.teamId) ?? null,
-    [teamMemberForm.teamId, teams],
+  const selectedVehicleType = useMemo(
+    () => vehicleTypes.find((vt) => vt.id === selection.vehicleTypeId) ?? null,
+    [vehicleTypes, selection.vehicleTypeId],
   );
 
-  const instanceOptions = useMemo(() => {
-    if (selectedVehicle) return selectedVehicle.instances;
-    return vehicleOptions.flatMap((vehicle) => vehicle.instances);
-  }, [selectedVehicle, vehicleOptions]);
-
-  const selectedVehicleVersion = useMemo(
-    () => instanceOptions.find((instance) => instance.id === selectedVehicleInstanceId) ?? null,
-    [instanceOptions, selectedVehicleInstanceId],
-  );
-
-  const visibleVehicleOptions = useMemo(() => {
-    if (selectedFleet) return selectedFleet.vehicles;
-    return fleets.flatMap((fleet) => fleet.vehicles);
-  }, [fleets, selectedFleet]);
-
-  const currentSelection = useMemo(
-    () => ({
-      fleetId: selectedFleetId,
-      vehicleId: isFleetMode ? "" : selectedVehicleId,
-      vehicleInstanceId: isFleetMode ? "" : selectedVehicleInstanceId,
-    }),
-    [isFleetMode, selectedFleetId, selectedVehicleId, selectedVehicleInstanceId],
-  );
-
-  const filteredCaptures = useMemo(
-    () => captures
-      .filter((capture) => matchesCaptureSelection(capture, currentSelection))
+  const filteredDatabases = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return databases
+      .filter((db) => {
+        if (selection.vehicleTypeId) {
+          if (db.scopeKind === "vehicle_type" && db.vehicleTypeId !== selection.vehicleTypeId) {
+            return false;
+          }
+        }
+        if (q && !db.name.toLowerCase().includes(q)) return false;
+        return true;
+      })
       .slice()
-      .sort((left, right) => right.uploadedAt.localeCompare(left.uploadedAt)),
-    [captures, currentSelection],
-  );
+      .sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
+  }, [databases, searchQuery, selection.vehicleTypeId]);
 
-  const filteredDatabases = useMemo(
-    () => databases
-      .filter((database) => matchesProtocolSelection(database, currentSelection))
+  const filteredCaptures = useMemo(() => {
+    return captures
+      .filter((c) => {
+        if (selection.vehicleId) return c.vehicleId === selection.vehicleId;
+        if (selection.fleetId) return c.fleetId === selection.fleetId;
+        return true;
+      })
       .slice()
-      .sort((left, right) => right.uploadedAt.localeCompare(left.uploadedAt)),
-    [currentSelection, databases],
-  );
+      .sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
+  }, [captures, selection.fleetId, selection.vehicleId]);
 
   const selectionSummary = useMemo(() => {
-    if (isFleetMode) {
-      return selectedFleet?.name ?? null;
-    }
-
-    if (selectedVehicleVersion) {
-      return `${selectedFleet?.name ?? "Fleet"} / ${selectedVehicle?.name ?? "Vehicle"} / ${selectedVehicleVersion.name}`;
-    }
     if (selectedVehicle) {
       return `${selectedFleet?.name ?? "Fleet"} / ${selectedVehicle.name}`;
     }
-    if (selectedFleet) {
-      return selectedFleet.name;
-    }
-    return null;
-  }, [isFleetMode, selectedFleet, selectedVehicle, selectedVehicleVersion]);
+    if (selectedFleet) return selectedFleet.name;
+    if (selectedVehicleType) return selectedVehicleType.name;
+    return "Databases & Captures";
+  }, [selectedFleet, selectedVehicle, selectedVehicleType]);
 
-  const vehicleWorkspaceTitle = selectedVehicleVersion?.name
-    ?? selectedVehicle?.name
-    ?? selectedFleet?.name
-    ?? "Entire fleet catalog";
-  const workspaceTitle = isFleetMode ? "Fleet Workspace" : "Vehicle Workspace";
-  const tertiaryStatLabel = isFleetMode ? "Vehicles" : "Versions";
-  const tertiaryStatValue = isFleetMode
-    ? (selectedFleet?.vehicles.length ?? fleets.reduce((count, fleet) => count + fleet.vehicles.length, 0))
-    : instanceOptions.length;
+  const selectedManagedTeam = useMemo(
+    () => teams.find((t) => t.id === teamMemberForm.teamId) ?? null,
+    [teams, teamMemberForm.teamId],
+  );
+
+  // ─── Refresh callbacks ──────────────────────────────────────────────
 
   const refreshDatabases = useCallback(async () => {
     setDatabasesPending(true);
-    setDatabaseError(null);
+    setError(null);
     try {
       setDatabases(await listProtocolDatabases());
-    } catch (caught) {
-      setDatabaseError(
-        caught instanceof Error ? caught.message : "Unable to load databases",
-      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to load databases");
     } finally {
       setDatabasesPending(false);
     }
@@ -419,243 +540,132 @@ export default function DatabasesPage(_props: { mode?: WorkspaceMode } = {}) {
 
   const refreshCaptures = useCallback(async () => {
     setCapturesPending(true);
-    setCapturesError(null);
+    setError(null);
     try {
       setCaptures(await listCaptures());
-    } catch (caught) {
-      setCapturesError(
-        caught instanceof Error ? caught.message : "Unable to load captures",
-      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to load captures");
     } finally {
       setCapturesPending(false);
     }
   }, []);
 
-  const refreshVehicleHierarchy = useCallback(async () => {
+  const refreshHierarchy = useCallback(async () => {
     setContextPending(true);
-    setContextError(null);
+    setError(null);
     try {
-      const hierarchy = await listVehicleContext();
-      setFleets(hierarchy);
-      setSelectedFleetId((current) => {
-        if (current && hierarchy.some((fleet) => fleet.id === current)) {
-          return current;
-        }
-        return hierarchy[0]?.id ?? "";
-      });
-      setSelectedVehicleId((current) => {
-        if (isFleetMode) {
-          return "";
-        }
-        const vehicles = hierarchy.flatMap((fleet) => fleet.vehicles);
-        if (current && vehicles.some((vehicle) => vehicle.id === current)) {
-          return current;
-        }
-        return hierarchy[0]?.vehicles[0]?.id ?? "";
-      });
-      setSelectedVehicleInstanceId((current) => {
-        if (isFleetMode) {
-          return "";
-        }
-        const instances = hierarchy.flatMap((fleet) => fleet.vehicles.flatMap((vehicle) => vehicle.instances));
-        if (current && instances.some((instance) => instance.id === current)) {
-          return current;
-        }
-        return "";
-      });
-      setVehicleForm((current) => ({
-        ...current,
-        fleetId: current.fleetId || hierarchy[0]?.id || "",
-      }));
-      setInstanceForm((current) => ({
-        ...current,
-        vehicleId: current.vehicleId || hierarchy[0]?.vehicles[0]?.id || "",
-      }));
-    } catch (caught) {
-      setContextError(
-        caught instanceof Error ? caught.message : "Unable to load fleet hierarchy",
-      );
+      const ctx = await listVehicleContext();
+      setFleets(ctx.fleets);
+      setVehicleTypes(ctx.vehicleTypes);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to load fleet hierarchy");
     } finally {
       setContextPending(false);
-    }
-  }, [isFleetMode]);
-
-  const refreshFleetAccess = useCallback(async (fleetId: string) => {
-    if (!fleetId) {
-      setFleetAccess([]);
-      return;
-    }
-
-    setFleetAccessPending(true);
-    setAccessError(null);
-    try {
-      setFleetAccess(await listFleetUserAccess(fleetId));
-    } catch (caught) {
-      setAccessError(
-        caught instanceof Error ? caught.message : "Unable to load fleet access",
-      );
-      setFleetAccess([]);
-    } finally {
-      setFleetAccessPending(false);
-    }
-  }, []);
-
-  const refreshVehicleAccess = useCallback(async (vehicleId: string) => {
-    if (!vehicleId) {
-      setVehicleAccess([]);
-      return;
-    }
-
-    setVehicleAccessPending(true);
-    setAccessError(null);
-    try {
-      setVehicleAccess(await listVehicleUserAccess(vehicleId));
-    } catch (caught) {
-      setAccessError(
-        caught instanceof Error ? caught.message : "Unable to load vehicle access",
-      );
-      setVehicleAccess([]);
-    } finally {
-      setVehicleAccessPending(false);
     }
   }, []);
 
   const refreshTeams = useCallback(async (preferredTeamId?: string) => {
     setTeamsPending(true);
-    setAccessError(null);
     try {
-      const nextTeams = await listTeams();
-      setTeams(nextTeams);
-
-      const fallbackTeamId = preferredTeamId && nextTeams.some((team) => team.id === preferredTeamId)
-        ? preferredTeamId
-        : nextTeams[0]?.id ?? "";
-
-      setTeamMemberForm((current) => ({
-        ...current,
-        teamId: current.teamId && nextTeams.some((team) => team.id === current.teamId)
-          ? current.teamId
-          : fallbackTeamId,
+      const next = await listTeams();
+      setTeams(next);
+      const fallback =
+        preferredTeamId && next.some((t) => t.id === preferredTeamId)
+          ? preferredTeamId
+          : next[0]?.id ?? "";
+      setTeamMemberForm((c) => ({
+        ...c,
+        teamId: c.teamId && next.some((t) => t.id === c.teamId) ? c.teamId : fallback,
       }));
-      setTeamAccessForm((current) => ({
-        ...current,
-        teamId: current.teamId && nextTeams.some((team) => team.id === current.teamId)
-          ? current.teamId
-          : fallbackTeamId,
+      setTeamAccessForm((c) => ({
+        ...c,
+        teamId: c.teamId && next.some((t) => t.id === c.teamId) ? c.teamId : fallback,
       }));
-    } catch (caught) {
-      setAccessError(caught instanceof Error ? caught.message : "Unable to load teams");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to load teams");
       setTeams([]);
     } finally {
       setTeamsPending(false);
     }
   }, []);
 
-  const refreshFleetTeamAccess = useCallback(async (fleetId: string) => {
+  const refreshFleetAccess = useCallback(async (fleetId: string) => {
     if (!fleetId) {
+      setFleetAccess([]);
       setFleetTeamAccess([]);
       return;
     }
-
-    setFleetTeamAccessPending(true);
-    setAccessError(null);
     try {
-      setFleetTeamAccess(await listFleetTeamAccess(fleetId));
-    } catch (caught) {
-      setAccessError(caught instanceof Error ? caught.message : "Unable to load fleet team access");
-      setFleetTeamAccess([]);
-    } finally {
-      setFleetTeamAccessPending(false);
+      const [users, teamGrants] = await Promise.all([
+        listFleetUserAccess(fleetId),
+        listFleetTeamAccess(fleetId),
+      ]);
+      setFleetAccess(users);
+      setFleetTeamAccess(teamGrants);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to load fleet access");
     }
   }, []);
 
-  const refreshVehicleTeamAccess = useCallback(async (vehicleId: string) => {
+  const refreshVehicleAccess = useCallback(async (vehicleId: string) => {
     if (!vehicleId) {
+      setVehicleAccess([]);
       setVehicleTeamAccess([]);
       return;
     }
-
-    setVehicleTeamAccessPending(true);
-    setAccessError(null);
     try {
-      setVehicleTeamAccess(await listVehicleTeamAccess(vehicleId));
-    } catch (caught) {
-      setAccessError(caught instanceof Error ? caught.message : "Unable to load vehicle team access");
-      setVehicleTeamAccess([]);
-    } finally {
-      setVehicleTeamAccessPending(false);
+      const [users, teamGrants] = await Promise.all([
+        listVehicleUserAccess(vehicleId),
+        listVehicleTeamAccess(vehicleId),
+      ]);
+      setVehicleAccess(users);
+      setVehicleTeamAccess(teamGrants);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to load vehicle access");
     }
   }, []);
 
-  useEffect(() => {
+  const refreshAll = useCallback(() => {
     void refreshDatabases();
     void refreshCaptures();
-    void refreshVehicleHierarchy();
+    void refreshHierarchy();
     void refreshTeams();
-  }, [refreshCaptures, refreshDatabases, refreshTeams, refreshVehicleHierarchy]);
+  }, [refreshCaptures, refreshDatabases, refreshHierarchy, refreshTeams]);
+
+  // ─── Effects ────────────────────────────────────────────────────────
 
   useEffect(() => {
-    void refreshFleetAccess(selectedFleetId);
-  }, [refreshFleetAccess, selectedFleetId]);
+    refreshAll();
+  }, [refreshAll]);
 
   useEffect(() => {
-    void refreshVehicleAccess(selectedVehicleId);
-  }, [refreshVehicleAccess, selectedVehicleId]);
+    void refreshFleetAccess(selection.fleetId);
+  }, [refreshFleetAccess, selection.fleetId]);
 
   useEffect(() => {
-    void refreshFleetTeamAccess(selectedFleetId);
-  }, [refreshFleetTeamAccess, selectedFleetId]);
+    void refreshVehicleAccess(selection.vehicleId);
+  }, [refreshVehicleAccess, selection.vehicleId]);
 
+  // Clear vehicle when not in selected fleet
   useEffect(() => {
-    void refreshVehicleTeamAccess(selectedVehicleId);
-  }, [refreshVehicleTeamAccess, selectedVehicleId]);
+    if (!selection.vehicleId) return;
+    if (allVehicles.some((v) => v.vehicle.id === selection.vehicleId)) return;
+    setSelection((s) => ({ ...s, vehicleId: "" }));
+  }, [allVehicles, selection.vehicleId]);
 
+  // Default capture upload vehicle
   useEffect(() => {
-    if (!selectedFleetId) return;
-    if (selectedFleet) return;
-    setSelectedFleetId("");
-  }, [selectedFleet, selectedFleetId]);
+    if (captureUploadVehicleId) return;
+    const first = allVehicles[0]?.vehicle.id;
+    if (first) setCaptureUploadVehicleId(first);
+  }, [allVehicles, captureUploadVehicleId]);
 
+  // ANDF studio persistence
   useEffect(() => {
-    if (!isFleetMode) return;
-    if (!selectedVehicleId && !selectedVehicleInstanceId) return;
-    setSelectedVehicleId("");
-    setSelectedVehicleInstanceId("");
-  }, [isFleetMode, selectedVehicleId, selectedVehicleInstanceId]);
-
-  useEffect(() => {
-    if (!selectedFleetId) return;
-    if (isFleetMode) {
-      if (selectedVehicleId) setSelectedVehicleId("");
-      if (selectedVehicleInstanceId) setSelectedVehicleInstanceId("");
-      return;
-    }
-    if (selectedVehicleId && vehicleOptions.some((vehicle) => vehicle.id === selectedVehicleId)) {
-      return;
-    }
-    setSelectedVehicleId(vehicleOptions[0]?.id ?? "");
-    setSelectedVehicleInstanceId("");
-  }, [isFleetMode, selectedFleetId, selectedVehicleId, selectedVehicleInstanceId, vehicleOptions]);
-
-  useEffect(() => {
-    if (!selectedVehicleInstanceId) return;
-    if (instanceOptions.some((instance) => instance.id === selectedVehicleInstanceId)) {
-      return;
-    }
-    setSelectedVehicleInstanceId("");
-  }, [instanceOptions, selectedVehicleInstanceId]);
-
-  useEffect(() => {
-    const savedDraft = window.localStorage.getItem(ANDF_DRAFT_STORAGE_KEY);
-    const savedName = window.localStorage.getItem(ANDF_NAME_STORAGE_KEY);
-
-    if (savedDraft) {
-      setAndfDraft(savedDraft);
-    }
-
-    if (savedName) {
-      setAndfName(savedName);
-    }
+    const d = window.localStorage.getItem(ANDF_DRAFT_STORAGE_KEY);
+    const n = window.localStorage.getItem(ANDF_NAME_STORAGE_KEY);
+    if (d) setAndfDraft(d);
+    if (n) setAndfName(n);
   }, []);
 
   useEffect(() => {
@@ -666,76 +676,70 @@ export default function DatabasesPage(_props: { mode?: WorkspaceMode } = {}) {
     window.localStorage.setItem(ANDF_NAME_STORAGE_KEY, andfName);
   }, [andfName]);
 
+  // ─── Handlers ───────────────────────────────────────────────────────
+
   const buildScopeOptions = useCallback((): ProtocolDatabaseUploadOptions => {
-    if (scopeKind === "fleet") {
-      return { scopeKind, fleetId: selectedFleetId || undefined };
-    }
-    if (scopeKind === "vehicle") {
-      return { scopeKind, vehicleId: selectedVehicleId || undefined };
-    }
-    if (scopeKind === "vehicle_instance") {
-      return { scopeKind, vehicleInstanceId: selectedVehicleInstanceId || undefined };
+    if (scopeKind === "vehicle_type") {
+      return { scopeKind, vehicleTypeId: selection.vehicleTypeId || undefined };
     }
     return { scopeKind: "user" };
-  }, [scopeKind, selectedFleetId, selectedVehicleId, selectedVehicleInstanceId]);
+  }, [scopeKind, selection.vehicleTypeId]);
 
-  const processDatabaseFile = useCallback(async (file: File) => {
-    setDatabaseLoading(true);
-    setDatabaseError(null);
-    try {
-      const uploaded = await uploadProtocolDatabase(file, buildScopeOptions());
-      setDatabases((current) => [uploaded, ...current.filter((item) => item.id !== uploaded.id)]);
-    } catch (caught) {
-      setDatabaseError(
-        caught instanceof Error ? caught.message : "Unable to upload database",
-      );
-    } finally {
-      setDatabaseLoading(false);
-    }
-  }, [buildScopeOptions]);
+  const processDatabaseFile = useCallback(
+    async (file: File) => {
+      setDatabaseLoading(true);
+      setError(null);
+      try {
+        const uploaded = await uploadProtocolDatabase(file, buildScopeOptions());
+        setDatabases((cur) => [uploaded, ...cur.filter((x) => x.id !== uploaded.id)]);
+        setNotice(`Uploaded ${uploaded.name}`);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Unable to upload database");
+      } finally {
+        setDatabaseLoading(false);
+      }
+    },
+    [buildScopeOptions],
+  );
+
+  const processCaptureFile = useCallback(
+    async (file: File) => {
+      setCaptureLoading(true);
+      setError(null);
+      try {
+        await uploadCapture(file, {
+          vehicleId: captureUploadVehicleId || null,
+        });
+        await refreshCaptures();
+        setNotice(`Uploaded ${file.name}`);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Unable to upload capture");
+      } finally {
+        setCaptureLoading(false);
+      }
+    },
+    [captureUploadVehicleId, refreshCaptures],
+  );
 
   const processAndfFile = useCallback(async (file: File) => {
-    setAndfError(null);
-    setAndfNotice(null);
+    setError(null);
     try {
       const text = await file.text();
       setAndfDraft(text);
       setAndfName(file.name || "custom-protocol.yml");
-      setAndfNotice("Loaded ANDF file into the studio editor.");
-    } catch (caught) {
-      setAndfError(caught instanceof Error ? caught.message : "Unable to read ANDF file");
+      setNotice("Loaded ANDF file into the editor.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to read ANDF file");
     }
   }, []);
 
-  const insertHookAtCursor = useCallback(() => {
-    const fields = hookDraft.fieldsYaml
-      .split("\n")
-      .map((line, index) => `${index === 0 ? "        " : "          "}${line}`)
-      .join("\n");
-
-    const snippet = `  - expression: ${hookDraft.expression}\n    location: ${hookDraft.location}\n    decoding:\n      name: ${hookDraft.decodingName}\n      tag: ${hookDraft.decodingTag}\n      type: group\n      fields:\n${fields}\n`;
-
-    const editor = andfEditorRef.current;
-    if (!editor) {
-      setAndfDraft((current) => `${current.trimEnd()}\n${snippet}`);
-      setAndfNotice("Inserted hook scaffold at the end of the draft.");
-      return;
-    }
-
-    const start = editor.selectionStart ?? andfDraft.length;
-    const end = editor.selectionEnd ?? andfDraft.length;
-    const nextDraft = `${andfDraft.slice(0, start)}${snippet}${andfDraft.slice(end)}`;
-    setAndfDraft(nextDraft);
-    setAndfNotice("Inserted hook scaffold at the editor cursor.");
-  }, [andfDraft, hookDraft]);
-
   const copyDraft = useCallback(async () => {
-    setAndfError(null);
+    setError(null);
     try {
       await navigator.clipboard.writeText(andfDraft);
-      setAndfNotice("Copied ANDF draft to clipboard.");
-    } catch (caught) {
-      setAndfError(caught instanceof Error ? caught.message : "Unable to copy ANDF draft");
+      setNotice("Copied ANDF draft to clipboard.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to copy ANDF draft");
     }
   }, [andfDraft]);
 
@@ -747,153 +751,188 @@ export default function DatabasesPage(_props: { mode?: WorkspaceMode } = {}) {
     anchor.download = andfName || "custom-protocol.yml";
     anchor.click();
     URL.revokeObjectURL(url);
-    setAndfNotice("Downloaded ANDF draft.");
+    setNotice("Downloaded ANDF draft.");
   }, [andfDraft, andfName]);
 
   const resetDraft = useCallback(() => {
     setAndfDraft(DEFAULT_ANDF_DRAFT);
     setAndfName("custom-protocol.yml");
-    setHookDraft(DEFAULT_HOOK_DRAFT);
-    setAndfError(null);
-    setAndfNotice("Started a fresh ANDF draft.");
+    setError(null);
+    setNotice("Started a fresh ANDF draft.");
   }, []);
 
   const saveAndfDraft = useCallback(async () => {
     setAndfSaving(true);
-    setAndfError(null);
-    setAndfNotice(null);
+    setError(null);
     try {
       const file = new File([andfDraft], andfName || "custom-protocol.yml", {
         type: "text/yaml",
       });
       const uploaded = await uploadProtocolDatabase(file, buildScopeOptions());
-      setDatabases((current) => [uploaded, ...current.filter((item) => item.id !== uploaded.id)]);
-      setAndfNotice("Persisted ANDF protocol successfully.");
-    } catch (caught) {
-      setAndfError(caught instanceof Error ? caught.message : "Unable to persist ANDF draft");
+      setDatabases((cur) => [uploaded, ...cur.filter((x) => x.id !== uploaded.id)]);
+      setNotice("Persisted ANDF protocol.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to persist ANDF draft");
     } finally {
       setAndfSaving(false);
     }
   }, [andfDraft, andfName, buildScopeOptions]);
 
   const submitFleet = useCallback(async () => {
+    if (!fleetForm.name.trim()) {
+      setError("Fleet name is required.");
+      return;
+    }
     setFleetSaving(true);
-    setContextError(null);
+    setError(null);
     try {
-      await createFleet(fleetForm);
+      await createFleet({
+        ...fleetForm,
+        name: fleetForm.name.trim(),
+        slug: (fleetForm.slug?.trim() || slugify(fleetForm.name)) as string,
+      });
       setFleetForm(DEFAULT_FLEET_FORM);
       setFleetDialogOpen(false);
-      await refreshVehicleHierarchy();
-    } catch (caught) {
-      setContextError(caught instanceof Error ? caught.message : "Unable to create fleet");
+      await refreshHierarchy();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to create fleet");
     } finally {
       setFleetSaving(false);
     }
-  }, [fleetForm, refreshVehicleHierarchy]);
+  }, [fleetForm, refreshHierarchy]);
 
   const submitVehicle = useCallback(async () => {
+    if (!vehicleForm.fleetId || !vehicleForm.vehicleTypeId || !vehicleForm.name.trim()) {
+      setError("Fleet, vehicle type, and vehicle name are required.");
+      return;
+    }
     setVehicleSaving(true);
-    setContextError(null);
+    setError(null);
     try {
-      await createVehicle(vehicleForm);
-      setVehicleForm((current) => ({ ...DEFAULT_VEHICLE_FORM, fleetId: current.fleetId }));
+      await createVehicle({
+        ...vehicleForm,
+        name: vehicleForm.name.trim(),
+        slug: (vehicleForm.slug?.trim() || slugify(vehicleForm.name)) as string,
+      });
+      setVehicleForm((c) => ({
+        ...DEFAULT_VEHICLE_FORM,
+        fleetId: c.fleetId,
+        vehicleTypeId: c.vehicleTypeId,
+      }));
       setVehicleDialogOpen(false);
-      await refreshVehicleHierarchy();
-    } catch (caught) {
-      setContextError(caught instanceof Error ? caught.message : "Unable to create vehicle");
+      await refreshHierarchy();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to create vehicle");
     } finally {
       setVehicleSaving(false);
     }
-  }, [refreshVehicleHierarchy, vehicleForm]);
+  }, [refreshHierarchy, vehicleForm]);
 
-  const submitInstance = useCallback(async () => {
-    setInstanceSaving(true);
-    setContextError(null);
-    try {
-      await createVehicleInstance(instanceForm);
-      setInstanceForm((current) => ({ ...DEFAULT_INSTANCE_FORM, vehicleId: current.vehicleId }));
-      setVersionDialogOpen(false);
-      await refreshVehicleHierarchy();
-    } catch (caught) {
-      setContextError(caught instanceof Error ? caught.message : "Unable to create vehicle instance");
-    } finally {
-      setInstanceSaving(false);
+  const submitVehicleType = useCallback(async () => {
+    if (!vehicleTypeForm.name.trim()) {
+      setError("Vehicle type name is required.");
+      return;
     }
-  }, [instanceForm, refreshVehicleHierarchy]);
+    setVehicleTypeSaving(true);
+    setError(null);
+    try {
+      await createVehicleType({
+        ...vehicleTypeForm,
+        name: vehicleTypeForm.name.trim(),
+        slug: (vehicleTypeForm.slug?.trim() || slugify(vehicleTypeForm.name)) as string,
+      });
+      setVehicleTypeForm(DEFAULT_VEHICLE_TYPE_FORM);
+      setVehicleTypeDialogOpen(false);
+      await refreshHierarchy();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to create vehicle type");
+    } finally {
+      setVehicleTypeSaving(false);
+    }
+  }, [refreshHierarchy, vehicleTypeForm]);
 
-  const submitFleetAccess = useCallback(async () => {
-    if (!selectedFleetId) {
-      setAccessError("Select a fleet before assigning users.");
+  const submitUserAccess = useCallback(async () => {
+    const targetId = accessTarget === "vehicle" ? selection.vehicleId : selection.fleetId;
+    if (!targetId) {
+      setError(`Select a ${accessTarget} before assigning users.`);
       return;
     }
     if (!accessForm.subject.trim()) {
-      setAccessError("User subject is required.");
+      setError("User subject is required.");
       return;
     }
-
-    setFleetGrantSaving(true);
-    setAccessError(null);
-    setAccessNotice(null);
+    setUserGrantSaving(true);
+    setError(null);
     try {
-      await grantFleetUserAccess(selectedFleetId, {
+      const payload = {
         ...accessForm,
         subject: accessForm.subject.trim(),
         email: accessForm.email?.trim() || undefined,
         preferredUsername: accessForm.preferredUsername?.trim() || undefined,
         displayName: accessForm.displayName?.trim() || undefined,
         permissions: normalizeAccessPolicy(accessForm.permissions),
-      });
-      await refreshFleetAccess(selectedFleetId);
-      setAccessNotice("Fleet access updated.");
-      setAccessForm((current) => ({ ...current, subject: "", email: "", preferredUsername: "", displayName: "" }));
-    } catch (caught) {
-      setAccessError(caught instanceof Error ? caught.message : "Unable to update fleet access");
+      };
+      if (accessTarget === "vehicle") {
+        await grantVehicleUserAccess(targetId, payload);
+        await refreshVehicleAccess(targetId);
+      } else {
+        await grantFleetUserAccess(targetId, payload);
+        await refreshFleetAccess(targetId);
+      }
+      setAccessForm((c) => ({
+        ...c,
+        subject: "",
+        email: "",
+        preferredUsername: "",
+        displayName: "",
+      }));
+      setNotice("User access updated.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to update access");
     } finally {
-      setFleetGrantSaving(false);
+      setUserGrantSaving(false);
     }
-  }, [accessForm, refreshFleetAccess, selectedFleetId]);
+  }, [accessForm, accessTarget, refreshFleetAccess, refreshVehicleAccess, selection]);
 
-  const submitVehicleAccess = useCallback(async () => {
-    if (!selectedVehicleId) {
-      setAccessError("Select a vehicle before assigning users.");
+  const submitTeamAccess = useCallback(async () => {
+    const targetId = accessTarget === "vehicle" ? selection.vehicleId : selection.fleetId;
+    if (!targetId) {
+      setError(`Select a ${accessTarget} before assigning teams.`);
       return;
     }
-    if (!accessForm.subject.trim()) {
-      setAccessError("User subject is required.");
+    if (!teamAccessForm.teamId) {
+      setError("Select a team.");
       return;
     }
-
-    setVehicleGrantSaving(true);
-    setAccessError(null);
-    setAccessNotice(null);
+    setTeamGrantSaving(true);
+    setError(null);
     try {
-      await grantVehicleUserAccess(selectedVehicleId, {
-        ...accessForm,
-        subject: accessForm.subject.trim(),
-        email: accessForm.email?.trim() || undefined,
-        preferredUsername: accessForm.preferredUsername?.trim() || undefined,
-        displayName: accessForm.displayName?.trim() || undefined,
-        permissions: normalizeAccessPolicy(accessForm.permissions),
-      });
-      await refreshVehicleAccess(selectedVehicleId);
-      setAccessNotice("Vehicle access updated.");
-      setAccessForm((current) => ({ ...current, subject: "", email: "", preferredUsername: "", displayName: "" }));
-    } catch (caught) {
-      setAccessError(caught instanceof Error ? caught.message : "Unable to update vehicle access");
+      const payload = {
+        teamId: teamAccessForm.teamId,
+        permissions: normalizeAccessPolicy(teamAccessForm.permissions),
+      };
+      if (accessTarget === "vehicle") {
+        await grantVehicleTeamAccess(targetId, payload);
+        await refreshVehicleAccess(targetId);
+      } else {
+        await grantFleetTeamAccess(targetId, payload);
+        await refreshFleetAccess(targetId);
+      }
+      setNotice("Team access updated.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to update team access");
     } finally {
-      setVehicleGrantSaving(false);
+      setTeamGrantSaving(false);
     }
-  }, [accessForm, refreshVehicleAccess, selectedVehicleId]);
+  }, [accessTarget, refreshFleetAccess, refreshVehicleAccess, selection, teamAccessForm]);
 
   const submitTeam = useCallback(async () => {
     if (!teamForm.name.trim()) {
-      setAccessError("Team name is required.");
+      setError("Team name is required.");
       return;
     }
-
     setTeamSaving(true);
-    setAccessError(null);
-    setAccessNotice(null);
+    setError(null);
     try {
       const created = await createTeam({
         name: teamForm.name.trim(),
@@ -902,27 +941,21 @@ export default function DatabasesPage(_props: { mode?: WorkspaceMode } = {}) {
       });
       setTeamForm(DEFAULT_TEAM_FORM);
       await refreshTeams(created.id);
-      setAccessNotice("Team created.");
-    } catch (caught) {
-      setAccessError(caught instanceof Error ? caught.message : "Unable to create team");
+      setNotice("Team created.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to create team");
     } finally {
       setTeamSaving(false);
     }
   }, [refreshTeams, teamForm]);
 
   const submitTeamMember = useCallback(async () => {
-    if (!teamMemberForm.teamId) {
-      setAccessError("Select a team before adding members.");
+    if (!teamMemberForm.teamId || !teamMemberForm.subject.trim()) {
+      setError("Select a team and provide a member subject.");
       return;
     }
-    if (!teamMemberForm.subject.trim()) {
-      setAccessError("Team member subject is required.");
-      return;
-    }
-
     setTeamMemberSaving(true);
-    setAccessError(null);
-    setAccessNotice(null);
+    setError(null);
     try {
       await addTeamMember(teamMemberForm.teamId, {
         subject: teamMemberForm.subject.trim(),
@@ -932,99 +965,49 @@ export default function DatabasesPage(_props: { mode?: WorkspaceMode } = {}) {
         role: teamMemberForm.role,
       });
       await refreshTeams(teamMemberForm.teamId);
-      setAccessNotice("Team membership updated.");
-      setTeamMemberForm((current) => ({
-        ...current,
+      setTeamMemberForm((c) => ({
+        ...c,
         subject: "",
         email: "",
         preferredUsername: "",
         displayName: "",
       }));
-    } catch (caught) {
-      setAccessError(caught instanceof Error ? caught.message : "Unable to update team membership");
+      setNotice("Team membership updated.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to update team membership");
     } finally {
       setTeamMemberSaving(false);
     }
   }, [refreshTeams, teamMemberForm]);
 
-  const submitFleetTeamAccess = useCallback(async () => {
-    if (!selectedFleetId) {
-      setAccessError("Select a fleet before assigning team access.");
-      return;
-    }
-    if (!teamAccessForm.teamId) {
-      setAccessError("Select a team before assigning fleet access.");
-      return;
-    }
+  const openCapture = useCallback(
+    async (capture: CaptureRecord) => {
+      setCaptureLoadingId(capture.id);
+      setError(null);
+      try {
+        const page = await fetchCaptureMessages(capture.id, { offset: 0, limit: 100 });
+        saveCaptureSession({ capture, page });
+        navigate("/messages");
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Unable to open capture");
+      } finally {
+        setCaptureLoadingId(null);
+      }
+    },
+    [navigate],
+  );
 
-    setFleetTeamGrantSaving(true);
-    setAccessError(null);
-    setAccessNotice(null);
-    try {
-      await grantFleetTeamAccess(selectedFleetId, {
-        teamId: teamAccessForm.teamId,
-        permissions: normalizeAccessPolicy(teamAccessForm.permissions),
-      });
-      await refreshFleetTeamAccess(selectedFleetId);
-      setAccessNotice("Fleet team access updated.");
-    } catch (caught) {
-      setAccessError(caught instanceof Error ? caught.message : "Unable to update fleet team access");
-    } finally {
-      setFleetTeamGrantSaving(false);
-    }
-  }, [refreshFleetTeamAccess, selectedFleetId, teamAccessForm]);
+  // ─── Render helpers ─────────────────────────────────────────────────
 
-  const submitVehicleTeamAccess = useCallback(async () => {
-    if (!selectedVehicleId) {
-      setAccessError("Select a vehicle before assigning team access.");
-      return;
-    }
-    if (!teamAccessForm.teamId) {
-      setAccessError("Select a team before assigning vehicle access.");
-      return;
-    }
+  const accessGrants = accessTarget === "vehicle" ? vehicleAccess : fleetAccess;
+  const accessTeamGrants = accessTarget === "vehicle" ? vehicleTeamAccess : fleetTeamAccess;
+  const accessTargetId = accessTarget === "vehicle" ? selection.vehicleId : selection.fleetId;
+  const accessTargetName =
+    accessTarget === "vehicle" ? selectedVehicle?.name : selectedFleet?.name;
 
-    setVehicleTeamGrantSaving(true);
-    setAccessError(null);
-    setAccessNotice(null);
-    try {
-      await grantVehicleTeamAccess(selectedVehicleId, {
-        teamId: teamAccessForm.teamId,
-        permissions: normalizeAccessPolicy(teamAccessForm.permissions),
-      });
-      await refreshVehicleTeamAccess(selectedVehicleId);
-      setAccessNotice("Vehicle team access updated.");
-    } catch (caught) {
-      setAccessError(caught instanceof Error ? caught.message : "Unable to update vehicle team access");
-    } finally {
-      setVehicleTeamGrantSaving(false);
-    }
-  }, [refreshVehicleTeamAccess, selectedVehicleId, teamAccessForm]);
+  const refreshing = capturesPending || databasesPending || contextPending || teamsPending;
 
-  const openCapture = useCallback(async (capture: CaptureRecord) => {
-    setCaptureLoadingId(capture.id);
-    setCapturesError(null);
-    try {
-      const page = await fetchCaptureMessages(capture.id, { offset: 0, limit: 100 });
-      saveCaptureSession({ capture, page });
-      navigate("/messages");
-    } catch (caught) {
-      setCapturesError(
-        caught instanceof Error ? caught.message : "Unable to open capture",
-      );
-    } finally {
-      setCaptureLoadingId(null);
-    }
-  }, [navigate]);
-
-  const renderedScopeSummary = (() => {
-    if (scopeKind === "fleet") return selectedFleet?.name ?? "Choose a fleet";
-    if (scopeKind === "vehicle") return selectedVehicle?.name ?? "Choose a vehicle";
-    if (scopeKind === "vehicle_instance") {
-      return selectedVehicleVersion?.name ?? "Choose a version";
-    }
-    return "Applies to your base protocol set";
-  })();
+  // ─── Render ─────────────────────────────────────────────────────────
 
   return (
     <AnalysisShell
@@ -1035,1394 +1018,1008 @@ export default function DatabasesPage(_props: { mode?: WorkspaceMode } = {}) {
           ? {
               fileName: session.capture.fileName,
               fileSize: session.capture.fileSize,
-              totalMessages: session.page.totalMatchingMessages ?? session.capture.totalMessageCount,
+              totalMessages:
+                session.page.totalMatchingMessages ?? session.capture.totalMessageCount,
             }
           : null
       }
       selectionSummary={selectionSummary}
-      onOpenDataSelect={() => navigate(isFleetMode ? "/fleets" : "/vehicles")}
+      onOpenDataSelect={() => navigate("/vehicles")}
     >
       <section className="flex h-full min-h-0 flex-col overflow-hidden">
         <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <Database className="h-3.5 w-3.5 shrink-0 text-primary" />
-            <div className="min-w-0">
-              <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                {workspaceTitle}
-              </div>
-              <div className="truncate text-[12px] font-medium text-foreground">
-                {vehicleWorkspaceTitle}
-              </div>
+          <div className="min-w-0">
+            <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+              Fleet Workspace
+            </div>
+            <div className="truncate text-[12px] font-medium text-foreground">
+              Databases &amp; Captures
+              <span className="ml-2 font-normal text-muted-foreground">{selectionSummary}</span>
             </div>
           </div>
-          <Button size="sm" variant="outline" className="h-8 px-3 text-[11px]" onClick={() => {
-            void refreshCaptures();
-            void refreshDatabases();
-            void refreshVehicleHierarchy();
-          }} disabled={capturesPending || databasesPending || contextPending}>
-            Refresh
-          </Button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 px-3 text-[11px]"
+              onClick={() => databaseInputRef.current?.click()}
+              disabled={databaseLoading}
+            >
+              <Database className="h-3.5 w-3.5" />
+              {databaseLoading ? "Uploading…" : "Upload database"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 px-3 text-[11px]"
+              onClick={() => captureInputRef.current?.click()}
+              disabled={captureLoading || !captureUploadVehicleId}
+            >
+              <UploadCloud className="h-3.5 w-3.5" />
+              {captureLoading ? "Uploading…" : "Upload capture"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 px-3 text-[11px]"
+              onClick={refreshAll}
+              disabled={refreshing}
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              {refreshing ? "Refreshing…" : "Refresh"}
+            </Button>
+          </div>
         </div>
 
-        <div className="flex h-10 shrink-0 items-stretch border-b border-border bg-card/20 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
-          <div className="flex flex-1 items-center gap-2 border-r border-border px-4">
-            <span>{isFleetMode ? "Vehicles" : "Protocols"}</span>
-            <span className="tabular-nums text-[12px] font-semibold text-foreground">{isFleetMode ? tertiaryStatValue : filteredDatabases.length}</span>
-          </div>
-          <div className="flex flex-1 items-center gap-2 border-r border-border px-4">
-            <span>Captures</span>
-            <span className="tabular-nums text-[12px] font-semibold text-foreground">{filteredCaptures.length}</span>
-          </div>
-          <div className="flex flex-1 items-center gap-2 border-r border-border px-4">
-            <span>{isFleetMode ? "Teams" : tertiaryStatLabel}</span>
-            <span className="tabular-nums text-[12px] font-semibold text-foreground">{isFleetMode ? teams.length : tertiaryStatValue}</span>
-          </div>
-          {!isFleetMode ? <div className="flex flex-1 items-center gap-2 px-4">
-            <span>Scope</span>
-            <span className="truncate text-[11px] normal-case tracking-normal text-foreground">{renderedScopeSummary}</span>
-          </div> : null}
-        </div>
+        <input
+          ref={databaseInputRef}
+          type="file"
+          accept=".dbc,.vsdb,.yml,.yaml,.andf"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) void processDatabaseFile(file);
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={captureInputRef}
+          type="file"
+          accept=".pcap,.pcapng,.mf4,.blf,.asc"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) void processCaptureFile(file);
+            e.target.value = "";
+          }}
+        />
 
-        <div className={`grid border-b border-border xl:grid-cols-[1.2fr_0.8fr]`}>
-          <div className={`border-b border-border xl:border-b-0 xl:border-r`}>
-            <div className="flex h-8 shrink-0 items-center border-b border-border bg-card/20 px-4 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-              {isFleetMode ? "Fleet Selector" : "Vehicle Tracker"}
-            </div>
-            <div className={`grid gap-2 px-4 py-2.5 ${isFleetMode ? "md:grid-cols-1" : "md:grid-cols-3"}`}>
-              <label className="flex flex-col gap-1">
-                <span className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Fleet</span>
-                <select
-                  value={selectedFleetId}
-                  onChange={(event) => {
-                    const fleetId = event.target.value;
-                    const nextFleet = fleets.find((fleet) => fleet.id === fleetId) ?? null;
-                    setSelectedFleetId(fleetId);
-                    setSelectedVehicleId(isFleetMode ? "" : nextFleet?.vehicles[0]?.id ?? "");
-                    setSelectedVehicleInstanceId("");
-                  }}
-                  className="h-8 w-full border border-border bg-background/70 px-2 text-[11px] outline-none transition-colors focus:border-primary/40"
-                >
-                  <option value="">All fleets</option>
-                  {fleets.map((fleet) => (
-                    <option key={fleet.id} value={fleet.id}>{fleet.name}</option>
-                  ))}
-                </select>
-              </label>
-
-              {!isFleetMode ? <label className="flex flex-col gap-1">
-                <span className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Vehicle</span>
-                <select
-                  value={selectedVehicleId}
-                  onChange={(event) => {
-                    setSelectedVehicleId(event.target.value);
-                    setSelectedVehicleInstanceId("");
-                  }}
-                  className="h-8 w-full border border-border bg-background/70 px-2 text-[11px] outline-none transition-colors focus:border-primary/40"
-                >
-                  <option value="">All vehicles</option>
-                  {visibleVehicleOptions.map((vehicle) => (
-                    <option key={vehicle.id} value={vehicle.id}>{vehicle.name}</option>
-                  ))}
-                </select>
-              </label> : null}
-
-              {!isFleetMode ? <label className="flex flex-col gap-1">
-                <span className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Version</span>
-                <select
-                  value={selectedVehicleInstanceId}
-                  onChange={(event) => setSelectedVehicleInstanceId(event.target.value)}
-                  className="h-8 w-full border border-border bg-background/70 px-2 text-[11px] outline-none transition-colors focus:border-primary/40"
-                >
-                  <option value="">All versions</option>
-                  {instanceOptions.map((instance) => (
-                    <option key={instance.id} value={instance.id}>{instance.name}</option>
-                  ))}
-                </select>
-              </label> : null}
-            </div>
+        <Tabs
+          value={mainTab}
+          onValueChange={(value) => setMainTab(value as MainTab)}
+          className="flex h-full min-h-0 flex-col"
+        >
+          <div className="flex h-10 shrink-0 items-center border-b border-border bg-card/20 px-2">
+            <TabsList className="h-8 bg-transparent p-0">
+              <TabsTrigger value="databases" className="px-3 text-[11px]">
+                Databases
+              </TabsTrigger>
+              <TabsTrigger value="captures" className="px-3 text-[11px]">
+                Captures
+              </TabsTrigger>
+              <TabsTrigger value="fleet" className="px-3 text-[11px]">
+                Fleets &amp; Vehicles
+              </TabsTrigger>
+              <TabsTrigger value="access" className="px-3 text-[11px]">
+                Access
+              </TabsTrigger>
+              <TabsTrigger value="studio" className="px-3 text-[11px]">
+                ANDF Studio
+              </TabsTrigger>
+            </TabsList>
           </div>
 
-          <div>
-            <div className="flex h-8 shrink-0 items-center border-b border-border bg-card/20 px-4 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-              Current Selection
-            </div>
-            <div className="px-4 py-2.5">
-              <div className="text-[12px] font-medium text-foreground">{vehicleWorkspaceTitle}</div>
-              <div className="mt-0.5 text-[10px] leading-4.5 text-muted-foreground">
-                {isFleetMode
-                  ? selectedFleet
-                    ? `Every vehicle, capture, and access rule attached to ${selectedFleet.name}.`
-                    : "Full fleet catalog across every vehicle and capture."
-                  : selectedVehicleVersion
-                  ? `Focused on the ${selectedVehicleVersion.name} version of ${selectedVehicle?.name ?? "the selected vehicle"}.`
-                  : selectedVehicle
-                    ? `Every capture for ${selectedVehicle.name} including version-specific entries.`
-                    : selectedFleet
-                      ? `All vehicles and capture activity inside ${selectedFleet.name}.`
-                      : "Full fleet catalog. Protocols are managed in the protocol library."}
-              </div>
+          <StatusBanner error={error} notice={notice} />
+
+          {/* ─── Databases tab ─────────────────────────────────── */}
+          <TabsContent value="databases" className="m-0 flex min-h-0 flex-1 flex-col">
+            <div className="flex h-10 shrink-0 items-center gap-3 border-b border-border px-4">
+              <span className={sectionLabelClass}>Scope</span>
+              <Select
+                value={scopeKind}
+                onValue={(v) => {
+                  setScopeKind(v as ScopeKind);
+                  if (v === "user") setSelection((s) => ({ ...s, vehicleTypeId: "" }));
+                }}
+                className={compactSelect}
+                options={[
+                  { value: "user", label: "User baseline" },
+                  { value: "vehicle_type", label: "Vehicle type" },
+                ]}
+              />
+              {scopeKind === "vehicle_type" ? (
+                <Select
+                  value={selection.vehicleTypeId}
+                  onValue={(v) => setSelection((s) => ({ ...s, vehicleTypeId: v }))}
+                  placeholder="All vehicle types"
+                  className={compactSelect}
+                  options={vehicleTypes.map((vt) => ({ value: vt.id, label: vt.name }))}
+                />
+              ) : null}
+              <span className={sectionLabelClass}>Search</span>
+              <TextInput
+                value={searchQuery}
+                onValue={setSearchQuery}
+                placeholder="Filter by name"
+                className="h-7 w-64 border border-border bg-background/70 px-2 text-[11px] outline-none focus:border-primary/40"
+              />
+              <span className="ml-auto text-[11px] text-muted-foreground">
+                {filteredDatabases.length} match{filteredDatabases.length === 1 ? "" : "es"}
+              </span>
             </div>
 
-            {!isFleetMode && instanceOptions.length > 0 ? (
-              <div className="border-t border-border">
-                <div className="flex h-8 items-center border-b border-border bg-card/20 px-4 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                  Vehicle Versions
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+              {databasesPending ? (
+                <div className="px-4 py-6 text-[11px] text-muted-foreground">Loading…</div>
+              ) : filteredDatabases.length === 0 ? (
+                <div className="px-4 py-10 text-center text-[11px] text-muted-foreground">
+                  No protocol databases match this selection.
                 </div>
-                <div className="max-h-32 overflow-auto">
-                  {instanceOptions.map((instance) => (
+              ) : (
+                filteredDatabases.map((db) => <DatabaseRow key={db.id} database={db} />)
+              )}
+            </div>
+          </TabsContent>
+
+          {/* ─── Captures tab ──────────────────────────────────── */}
+          <TabsContent value="captures" className="m-0 flex min-h-0 flex-1 flex-col">
+            <div className="flex h-10 shrink-0 items-center gap-3 border-b border-border px-4">
+              <span className={sectionLabelClass}>Fleet</span>
+              <Select
+                value={selection.fleetId}
+                onValue={(v) => setSelection((s) => ({ ...s, fleetId: v, vehicleId: "" }))}
+                placeholder="All fleets"
+                className={compactSelect}
+                options={fleets.map((f) => ({ value: f.id, label: f.name }))}
+              />
+              <span className={sectionLabelClass}>Vehicle</span>
+              <Select
+                value={selection.vehicleId}
+                onValue={(v) => setSelection((s) => ({ ...s, vehicleId: v }))}
+                placeholder="All vehicles"
+                className={compactSelect}
+                options={(selectedFleet ? selectedFleet.vehicles : allVehicles.map((v) => v.vehicle)).map((v) => ({ value: v.id, label: v.name }))}
+              />
+              <span className="ml-auto text-[11px] text-muted-foreground">
+                Upload to:
+                <Select
+                  value={captureUploadVehicleId}
+                  onValue={setCaptureUploadVehicleId}
+                  placeholder="— pick vehicle —"
+                  className={`${compactSelect} ml-2`}
+                  options={allVehicles.map(({ fleet, vehicle }) => ({
+                    value: vehicle.id,
+                    label: `${fleet.name} / ${vehicle.name}`,
+                  }))}
+                />
+              </span>
+            </div>
+
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+              {capturesPending ? (
+                <div className="px-4 py-6 text-[11px] text-muted-foreground">Loading…</div>
+              ) : filteredCaptures.length === 0 ? (
+                <div className="px-4 py-10 text-center text-[11px] text-muted-foreground">
+                  No captures match this selection.
+                </div>
+              ) : (
+                filteredCaptures.map((c) => (
+                  <CaptureRow
+                    key={c.id}
+                    capture={c}
+                    loadingId={captureLoadingId}
+                    onOpen={(cap) => void openCapture(cap)}
+                  />
+                ))
+              )}
+            </div>
+          </TabsContent>
+
+          {/* ─── Fleets & Vehicles tab ─────────────────────────── */}
+          <TabsContent value="fleet" className="m-0 flex min-h-0 flex-1 flex-col">
+            <div className="flex h-10 shrink-0 items-center justify-between border-b border-border bg-card/20 px-4">
+              <Tabs
+                value={fleetSubTab}
+                onValueChange={(v) => setFleetSubTab(v as FleetSubTab)}
+              >
+                <TabsList className="h-7 bg-transparent p-0">
+                  <TabsTrigger value="fleets" className="px-3 text-[11px]">
+                    Fleets
+                  </TabsTrigger>
+                  <TabsTrigger value="vehicles" className="px-3 text-[11px]">
+                    Vehicles
+                  </TabsTrigger>
+                  <TabsTrigger value="types" className="px-3 text-[11px]">
+                    Vehicle Types
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 gap-1.5 px-3 text-[11px]"
+                onClick={() => {
+                  if (fleetSubTab === "fleets") setFleetDialogOpen(true);
+                  else if (fleetSubTab === "vehicles") {
+                    setVehicleForm((c) => ({
+                      ...c,
+                      fleetId: c.fleetId || fleets[0]?.id || "",
+                      vehicleTypeId: c.vehicleTypeId || vehicleTypes[0]?.id || "",
+                    }));
+                    setVehicleDialogOpen(true);
+                  } else setVehicleTypeDialogOpen(true);
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {fleetSubTab === "fleets"
+                  ? "New fleet"
+                  : fleetSubTab === "vehicles"
+                    ? "New vehicle"
+                    : "New vehicle type"}
+              </Button>
+            </div>
+
+            {fleetSubTab === "fleets" ? (
+              <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+                {contextPending ? (
+                  <div className="px-4 py-6 text-[11px] text-muted-foreground">Loading…</div>
+                ) : fleets.length === 0 ? (
+                  <div className="px-4 py-10 text-center text-[11px] text-muted-foreground">
+                    No fleets yet.
+                  </div>
+                ) : (
+                  fleets.map((fleet) => (
                     <button
-                      key={instance.id}
+                      key={fleet.id}
                       type="button"
-                      onClick={() => setSelectedVehicleInstanceId(instance.id)}
-                      className={`flex w-full items-center justify-between gap-3 border-b border-border px-4 py-1.5 text-left transition-colors last:border-b-0 ${selectedVehicleInstanceId === instance.id ? "bg-primary/8 text-foreground" : "text-muted-foreground hover:bg-accent/20"}`}
+                      onClick={() =>
+                        setSelection((s) => ({
+                          ...s,
+                          fleetId: s.fleetId === fleet.id ? "" : fleet.id,
+                          vehicleId: "",
+                        }))
+                      }
+                      className={`flex items-center justify-between gap-4 border-b border-border px-4 py-2 text-left last:border-b-0 transition-colors hover:bg-accent/20 ${
+                        selection.fleetId === fleet.id ? "bg-primary/10" : ""
+                      }`}
                     >
                       <div className="min-w-0">
-                        <div className="truncate text-[11px] font-medium text-foreground">{instance.name}</div>
-                        <div className="text-[10px] text-muted-foreground">{instance.instanceKey}</div>
+                        <div className="truncate text-[12px] font-medium text-foreground">
+                          {fleet.name}
+                        </div>
+                        <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                          {fleet.slug} · {fleet.vehicles.length} vehicle
+                          {fleet.vehicles.length === 1 ? "" : "s"}
+                          {fleet.description ? ` · ${fleet.description}` : ""}
+                        </div>
                       </div>
-                      <span className="text-[9px] uppercase tracking-[0.14em] text-muted-foreground">Version</span>
                     </button>
-                  ))}
-                </div>
+                  ))
+                )}
               </div>
             ) : null}
 
-            <div className={`border-t border-border ${workspaceTab === "access" ? "" : "hidden"}`}>
-              <div className="flex h-8 items-center gap-2 border-b border-border bg-card/20 px-4 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                <ShieldCheck className="h-3 w-3" />
-                Access Control
-              </div>
-              <div className={`px-4 pt-3 leading-5 text-muted-foreground ${isFleetMode ? "text-[11px]" : "text-[12px]"}`}>
-                {isFleetMode
-                  ? "Grant fleet-level user and team access."
-                  : "Grant users and teams explicit view, create, edit, and delete rights on the selected fleet or vehicle."}
-              </div>
-
-              <div className={`grid gap-3 ${isFleetMode ? "mt-3" : "mt-4"}`}>
-                <input
-                  value={accessForm.subject}
-                  onChange={(event) => setAccessForm((current) => ({ ...current, subject: event.target.value }))}
-                  className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
-                  placeholder="User subject"
-                />
-                <input
-                  value={accessForm.displayName}
-                  onChange={(event) => setAccessForm((current) => ({ ...current, displayName: event.target.value }))}
-                  className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
-                  placeholder="Display name"
-                />
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <input
-                    value={accessForm.email}
-                    onChange={(event) => setAccessForm((current) => ({ ...current, email: event.target.value }))}
-                    className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
-                    placeholder="Email"
-                  />
-                  <input
-                    value={accessForm.preferredUsername}
-                    onChange={(event) => setAccessForm((current) => ({ ...current, preferredUsername: event.target.value }))}
-                    className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
-                    placeholder="Username"
-                  />
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="flex items-start gap-3 rounded-xl border border-border bg-background/55 px-3 py-3 text-sm text-foreground">
-                    <input
-                      type="checkbox"
-                      checked={accessForm.permissions.canView}
-                      onChange={(event) => setAccessForm((current) => ({
-                        ...current,
-                        permissions: normalizeAccessPolicy({
-                          ...current.permissions,
-                          canView: event.target.checked,
-                        }),
-                      }))}
-                      className="mt-0.5 h-4 w-4 rounded border-border bg-background"
-                    />
-                    <span>
-                      <span className="block font-medium">View</span>
-                      <span className="mt-1 block text-[11px] leading-4 text-muted-foreground">See the resource and its related uploads.</span>
-                    </span>
-                  </label>
-                  <label className="flex items-start gap-3 rounded-xl border border-border bg-background/55 px-3 py-3 text-sm text-foreground">
-                    <input
-                      type="checkbox"
-                      checked={accessForm.permissions.canCreate}
-                      onChange={(event) => setAccessForm((current) => ({
-                        ...current,
-                        permissions: normalizeAccessPolicy({
-                          ...current.permissions,
-                          canCreate: event.target.checked,
-                        }),
-                      }))}
-                      className="mt-0.5 h-4 w-4 rounded border-border bg-background"
-                    />
-                    <span>
-                      <span className="block font-medium">Create</span>
-                      <span className="mt-1 block text-[11px] leading-4 text-muted-foreground">Add vehicles, versions, or related decoder uploads.</span>
-                    </span>
-                  </label>
-                  <label className="flex items-start gap-3 rounded-xl border border-border bg-background/55 px-3 py-3 text-sm text-foreground">
-                    <input
-                      type="checkbox"
-                      checked={accessForm.permissions.canEdit}
-                      onChange={(event) => setAccessForm((current) => ({
-                        ...current,
-                        permissions: normalizeAccessPolicy({
-                          ...current.permissions,
-                          canEdit: event.target.checked,
-                        }),
-                      }))}
-                      className="mt-0.5 h-4 w-4 rounded border-border bg-background"
-                    />
-                    <span>
-                      <span className="block font-medium">Edit</span>
-                      <span className="mt-1 block text-[11px] leading-4 text-muted-foreground">Modify the resource and update existing data.</span>
-                    </span>
-                  </label>
-                  <label className="flex items-start gap-3 rounded-xl border border-border bg-background/55 px-3 py-3 text-sm text-foreground">
-                    <input
-                      type="checkbox"
-                      checked={accessForm.permissions.canDelete}
-                      onChange={(event) => setAccessForm((current) => ({
-                        ...current,
-                        permissions: normalizeAccessPolicy({
-                          ...current.permissions,
-                          canDelete: event.target.checked,
-                        }),
-                      }))}
-                      className="mt-0.5 h-4 w-4 rounded border-border bg-background"
-                    />
-                    <span>
-                      <span className="block font-medium">Delete</span>
-                      <span className="mt-1 block text-[11px] leading-4 text-muted-foreground">Remove the resource and manage high-impact access decisions.</span>
-                    </span>
-                  </label>
-                </div>
-              </div>
-
-              <div className={`mt-4 grid gap-3 ${isFleetMode ? "sm:grid-cols-1" : "sm:grid-cols-2"}`}>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full gap-2"
-                  disabled={!selectedFleetId || fleetGrantSaving}
-                  onClick={() => void submitFleetAccess()}
-                >
-                  <Users className="h-4 w-4" />
-                  {fleetGrantSaving ? "Saving…" : "Grant Fleet Access"}
-                </Button>
-                {!isFleetMode ? <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full gap-2"
-                  disabled={!selectedVehicleId || vehicleGrantSaving}
-                  onClick={() => void submitVehicleAccess()}
-                >
-                  <Users className="h-4 w-4" />
-                  {vehicleGrantSaving ? "Saving…" : "Grant Vehicle Access"}
-                </Button> : null}
-              </div>
-
-              {accessError ? (
-                <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-red-300">
-                  {accessError}
-                </div>
-              ) : null}
-              {accessNotice ? (
-                <div className="mt-4 rounded-lg border border-primary/25 bg-primary/8 px-3 py-2 text-xs text-primary">
-                  {accessNotice}
-                </div>
-              ) : null}
-
-              <div className={`grid gap-4 ${isFleetMode ? "mt-4 xl:grid-cols-1" : "mt-5 xl:grid-cols-2"}`}>
-                <div className="rounded-2xl border border-border bg-background/55 p-3">
-                  <div className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Fleet Users</div>
-                  <div className="mt-3 max-h-40 space-y-2 overflow-auto pr-1">
-                    {fleetAccessPending ? (
-                      <div className="text-[12px] text-muted-foreground">Loading fleet access…</div>
-                    ) : fleetAccess.length > 0 ? fleetAccess.map((grant) => (
-                      <div key={`fleet-${grant.subject}`} className="rounded-xl border border-border bg-card/35 px-3 py-2">
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="min-w-0 truncate text-[12px] font-medium text-foreground">
-                            {grant.displayName || grant.preferredUsername || grant.subject}
-                          </div>
-                          <div className="flex flex-wrap justify-end gap-1">
-                            {accessPolicyLabels(grant.permissions).map((label) => (
-                              <span key={`${grant.subject}-${label}`} className="rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                                {label}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                        <div className="mt-1 text-[11px] text-muted-foreground">
-                          {grant.email || grant.subject}
-                        </div>
-                      </div>
-                    )) : (
-                      <div className="rounded-2xl border border-dashed border-border px-4 py-6 text-center text-[12px] text-muted-foreground">
-                        {selectedFleetId ? "No explicit fleet users yet." : "Select a fleet to manage users."}
-                      </div>
-                    )}
+            {fleetSubTab === "vehicles" ? (
+              <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+                {contextPending ? (
+                  <div className="px-4 py-6 text-[11px] text-muted-foreground">Loading…</div>
+                ) : allVehicles.length === 0 ? (
+                  <div className="px-4 py-10 text-center text-[11px] text-muted-foreground">
+                    No vehicles yet.
                   </div>
-                </div>
-
-                {!isFleetMode ? <div className="rounded-2xl border border-border bg-background/55 p-3">
-                  <div className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Vehicle Users</div>
-                  <div className="mt-3 max-h-40 space-y-2 overflow-auto pr-1">
-                    {vehicleAccessPending ? (
-                      <div className="text-[12px] text-muted-foreground">Loading vehicle access…</div>
-                    ) : vehicleAccess.length > 0 ? vehicleAccess.map((grant) => (
-                      <div key={`vehicle-${grant.subject}`} className="rounded-xl border border-border bg-card/35 px-3 py-2">
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="min-w-0 truncate text-[12px] font-medium text-foreground">
-                            {grant.displayName || grant.preferredUsername || grant.subject}
-                          </div>
-                          <div className="flex flex-wrap justify-end gap-1">
-                            {accessPolicyLabels(grant.permissions).map((label) => (
-                              <span key={`${grant.subject}-${label}`} className="rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                                {label}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                        <div className="mt-1 text-[11px] text-muted-foreground">
-                          {grant.email || grant.subject}
-                        </div>
-                      </div>
-                    )) : (
-                      <div className="rounded-2xl border border-dashed border-border px-4 py-6 text-center text-[12px] text-muted-foreground">
-                        {selectedVehicleId ? "No explicit vehicle users yet." : "Select a vehicle to manage users."}
-                      </div>
-                    )}
-                  </div>
-                </div> : null}
-              </div>
-
-              <div className={`grid gap-4 ${isFleetMode ? "mt-4 xl:grid-cols-2" : "mt-5 xl:grid-cols-[0.95fr_1.05fr]"}`}>
-                <div className={`rounded-2xl border border-border bg-background/55 ${isFleetMode ? "p-2.5" : "p-3"}`}>
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <div className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Team Directory</div>
-                      {!isFleetMode ? <div className="mt-1 text-[12px] text-muted-foreground">
-                        Teams are the shared collaboration layer for fleets, vehicles, and protocol work.
-                      </div> : null}
-                    </div>
-                    <div className="text-[11px] text-muted-foreground">{teams.length} team{teams.length === 1 ? "" : "s"}</div>
-                  </div>
-
-                  <div className="mt-4 grid gap-3">
-                    <input
-                      value={teamForm.name}
-                      onChange={(event) => setTeamForm((current) => ({ ...current, name: event.target.value }))}
-                      className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
-                      placeholder="Team name"
-                    />
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <input
-                        value={teamForm.slug}
-                        onChange={(event) => setTeamForm((current) => ({ ...current, slug: event.target.value }))}
-                        className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
-                        placeholder="Slug"
-                      />
-                      <Button
+                ) : (
+                  allVehicles.map(({ fleet, vehicle }) => {
+                    const typeName =
+                      vehicleTypes.find((vt) => vt.id === vehicle.vehicleTypeId)?.name ?? "—";
+                    return (
+                      <button
+                        key={vehicle.id}
                         type="button"
-                        variant="outline"
-                        className="w-full gap-2"
-                        disabled={teamSaving}
-                        onClick={() => void submitTeam()}
+                        onClick={() =>
+                          setSelection((s) => ({
+                            ...s,
+                            fleetId: fleet.id,
+                            vehicleId: s.vehicleId === vehicle.id ? "" : vehicle.id,
+                          }))
+                        }
+                        className={`flex items-center justify-between gap-4 border-b border-border px-4 py-2 text-left last:border-b-0 transition-colors hover:bg-accent/20 ${
+                          selection.vehicleId === vehicle.id ? "bg-primary/10" : ""
+                        }`}
                       >
-                        <Users className="h-4 w-4" />
-                        {teamSaving ? "Creating…" : "Create Team"}
-                      </Button>
-                    </div>
-                    <textarea
-                      value={teamForm.description}
-                      onChange={(event) => setTeamForm((current) => ({ ...current, description: event.target.value }))}
-                      className={`w-full rounded-xl border border-border bg-background/70 px-3 py-3 text-sm outline-none transition-colors focus:border-primary/40 ${isFleetMode ? "min-h-[64px]" : "min-h-[88px]"}`}
-                      placeholder="Description"
-                    />
-                  </div>
-
-                  <div className="mt-4 rounded-2xl border border-border bg-card/35 p-3">
-                    <div className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Existing Teams</div>
-                    <div className="mt-3 max-h-48 space-y-2 overflow-auto pr-1">
-                      {teamsPending ? (
-                        <div className="text-[12px] text-muted-foreground">Loading teams…</div>
-                      ) : teams.length > 0 ? teams.map((team) => (
-                        <button
-                          key={team.id}
-                          type="button"
-                          onClick={() => {
-                            setTeamMemberForm((current) => ({ ...current, teamId: team.id }));
-                            setTeamAccessForm((current) => ({ ...current, teamId: team.id }));
-                          }}
-                          className={`w-full rounded-xl border px-3 py-3 text-left transition-colors ${teamMemberForm.teamId === team.id || teamAccessForm.teamId === team.id ? "border-primary/30 bg-primary/8" : "border-border bg-background/55 hover:border-primary/20 hover:bg-background/75"}`}
-                        >
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                              <div className="truncate text-[12px] font-medium text-foreground">{team.name}</div>
-                              <div className="mt-1 text-[11px] text-muted-foreground">{team.slug}</div>
-                            </div>
-                            <span className="rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                              {team.membershipRole}
-                            </span>
+                        <div className="min-w-0">
+                          <div className="truncate text-[12px] font-medium text-foreground">
+                            {vehicle.name}
                           </div>
-                          {team.description ? (
-                            <div className="mt-2 text-[11px] leading-4 text-muted-foreground">{team.description}</div>
-                          ) : null}
-                        </button>
-                      )) : (
-                        <div className="rounded-2xl border border-dashed border-border px-4 py-6 text-center text-[12px] text-muted-foreground">
-                          Create the first team to start sharing fleets and vehicles.
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="mt-4 rounded-2xl border border-border bg-card/35 p-3">
-                    <div className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Team Members</div>
-                    <div className="mt-3 grid gap-3">
-                      <select
-                        value={teamMemberForm.teamId}
-                        onChange={(event) => setTeamMemberForm((current) => ({ ...current, teamId: event.target.value }))}
-                        className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
-                      >
-                        <option value="">Select team</option>
-                        {teams.map((team) => (
-                          <option key={team.id} value={team.id}>{team.name}</option>
-                        ))}
-                      </select>
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <input
-                          value={teamMemberForm.subject}
-                          onChange={(event) => setTeamMemberForm((current) => ({ ...current, subject: event.target.value }))}
-                          className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
-                          placeholder="Member subject"
-                        />
-                        <select
-                          value={teamMemberForm.role}
-                          onChange={(event) => setTeamMemberForm((current) => ({ ...current, role: event.target.value as TeamRole }))}
-                          className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
-                        >
-                          <option value="member">Member</option>
-                          <option value="admin">Admin</option>
-                          <option value="owner">Owner</option>
-                        </select>
-                      </div>
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <input
-                          value={teamMemberForm.displayName}
-                          onChange={(event) => setTeamMemberForm((current) => ({ ...current, displayName: event.target.value }))}
-                          className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
-                          placeholder="Display name"
-                        />
-                        <input
-                          value={teamMemberForm.email}
-                          onChange={(event) => setTeamMemberForm((current) => ({ ...current, email: event.target.value }))}
-                          className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
-                          placeholder="Email"
-                        />
-                      </div>
-                      <input
-                        value={teamMemberForm.preferredUsername}
-                        onChange={(event) => setTeamMemberForm((current) => ({ ...current, preferredUsername: event.target.value }))}
-                        className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
-                        placeholder="Username"
-                      />
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="w-full gap-2"
-                        disabled={!teamMemberForm.teamId || teamMemberSaving}
-                        onClick={() => void submitTeamMember()}
-                      >
-                        <Users className="h-4 w-4" />
-                        {teamMemberSaving ? "Saving…" : "Add Team Member"}
-                      </Button>
-                    </div>
-
-                    <div className="mt-4 max-h-40 space-y-2 overflow-auto pr-1">
-                      {selectedManagedTeam ? selectedManagedTeam.members.map((member) => (
-                        <div key={`${selectedManagedTeam.id}-${member.subject}`} className="rounded-xl border border-border bg-background/55 px-3 py-2">
-                          <div className="flex items-center justify-between gap-3">
-                            <div className="min-w-0 truncate text-[12px] font-medium text-foreground">
-                              {member.displayName || member.preferredUsername || member.subject}
-                            </div>
-                            <span className="rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                              {member.role}
-                            </span>
+                          <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                            {fleet.name} · {typeName}
+                            {vehicle.description ? ` · ${vehicle.description}` : ""}
                           </div>
-                          <div className="mt-1 text-[11px] text-muted-foreground">{member.email || member.subject}</div>
                         </div>
-                      )) : (
-                        <div className="rounded-2xl border border-dashed border-border px-4 py-6 text-center text-[12px] text-muted-foreground">
-                          {teams.length > 0 ? "Select a team to view and edit its members." : "No teams available yet."}
-                        </div>
-                      )}
-                    </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            ) : null}
+
+            {fleetSubTab === "types" ? (
+              <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+                {contextPending ? (
+                  <div className="px-4 py-6 text-[11px] text-muted-foreground">Loading…</div>
+                ) : vehicleTypes.length === 0 ? (
+                  <div className="px-4 py-10 text-center text-[11px] text-muted-foreground">
+                    No vehicle types yet.
                   </div>
-                </div>
-
-                <div className={`rounded-2xl border border-border bg-background/55 ${isFleetMode ? "p-2.5" : "p-3"}`}>
-                  <div className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Team Resource Access</div>
-                  {!isFleetMode ? <div className="mt-1 text-[12px] text-muted-foreground">
-                    Grant the selected team the same action-based access model as individual users.
-                  </div> : null}
-
-                  <div className="mt-4 grid gap-3">
-                    <select
-                      value={teamAccessForm.teamId}
-                      onChange={(event) => setTeamAccessForm((current) => ({ ...current, teamId: event.target.value }))}
-                      className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
+                ) : (
+                  vehicleTypes.map((vt) => (
+                    <button
+                      key={vt.id}
+                      type="button"
+                      onClick={() =>
+                        setSelection((s) => ({
+                          ...s,
+                          vehicleTypeId: s.vehicleTypeId === vt.id ? "" : vt.id,
+                        }))
+                      }
+                      className={`flex items-center justify-between gap-4 border-b border-border px-4 py-2 text-left last:border-b-0 transition-colors hover:bg-accent/20 ${
+                        selection.vehicleTypeId === vt.id ? "bg-primary/10" : ""
+                      }`}
                     >
-                      <option value="">Select team</option>
-                      {teams.map((team) => (
-                        <option key={team.id} value={team.id}>{team.name}</option>
-                      ))}
-                    </select>
+                      <div className="min-w-0">
+                        <div className="truncate text-[12px] font-medium text-foreground">
+                          {vt.name}
+                        </div>
+                        <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                          {vt.slug}
+                          {vt.description ? ` · ${vt.description}` : ""}
+                        </div>
+                      </div>
+                    </button>
+                  ))
+                )}
+              </div>
+            ) : null}
+          </TabsContent>
 
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <label className="flex items-start gap-3 rounded-xl border border-border bg-background/55 px-3 py-3 text-sm text-foreground">
-                        <input
-                          type="checkbox"
-                          checked={teamAccessForm.permissions.canView}
-                          onChange={(event) => setTeamAccessForm((current) => ({
-                            ...current,
-                            permissions: normalizeAccessPolicy({
-                              ...current.permissions,
-                              canView: event.target.checked,
-                            }),
-                          }))}
-                          className="mt-0.5 h-4 w-4 rounded border-border bg-background"
-                        />
-                        <span>
-                          <span className="block font-medium">View</span>
-                          <span className="mt-1 block text-[11px] leading-4 text-muted-foreground">See the resource and its related uploads.</span>
-                        </span>
-                      </label>
-                      <label className="flex items-start gap-3 rounded-xl border border-border bg-background/55 px-3 py-3 text-sm text-foreground">
-                        <input
-                          type="checkbox"
-                          checked={teamAccessForm.permissions.canCreate}
-                          onChange={(event) => setTeamAccessForm((current) => ({
-                            ...current,
-                            permissions: normalizeAccessPolicy({
-                              ...current.permissions,
-                              canCreate: event.target.checked,
-                            }),
-                          }))}
-                          className="mt-0.5 h-4 w-4 rounded border-border bg-background"
-                        />
-                        <span>
-                          <span className="block font-medium">Create</span>
-                          <span className="mt-1 block text-[11px] leading-4 text-muted-foreground">Add vehicles, versions, or related decoder uploads.</span>
-                        </span>
-                      </label>
-                      <label className="flex items-start gap-3 rounded-xl border border-border bg-background/55 px-3 py-3 text-sm text-foreground">
-                        <input
-                          type="checkbox"
-                          checked={teamAccessForm.permissions.canEdit}
-                          onChange={(event) => setTeamAccessForm((current) => ({
-                            ...current,
-                            permissions: normalizeAccessPolicy({
-                              ...current.permissions,
-                              canEdit: event.target.checked,
-                            }),
-                          }))}
-                          className="mt-0.5 h-4 w-4 rounded border-border bg-background"
-                        />
-                        <span>
-                          <span className="block font-medium">Edit</span>
-                          <span className="mt-1 block text-[11px] leading-4 text-muted-foreground">Modify the resource and update existing data.</span>
-                        </span>
-                      </label>
-                      <label className="flex items-start gap-3 rounded-xl border border-border bg-background/55 px-3 py-3 text-sm text-foreground">
-                        <input
-                          type="checkbox"
-                          checked={teamAccessForm.permissions.canDelete}
-                          onChange={(event) => setTeamAccessForm((current) => ({
-                            ...current,
-                            permissions: normalizeAccessPolicy({
-                              ...current.permissions,
-                              canDelete: event.target.checked,
-                            }),
-                          }))}
-                          className="mt-0.5 h-4 w-4 rounded border-border bg-background"
-                        />
-                        <span>
-                          <span className="block font-medium">Delete</span>
-                          <span className="mt-1 block text-[11px] leading-4 text-muted-foreground">Remove the resource and manage high-impact access decisions.</span>
-                        </span>
-                      </label>
+          {/* ─── Access tab ────────────────────────────────────── */}
+          <TabsContent value="access" className="m-0 flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <div className="flex h-10 shrink-0 items-center gap-3 border-b border-border px-4">
+              <span className={sectionLabelClass}>Target</span>
+              <select
+                value={accessTarget}
+                onChange={(e) => setAccessTarget(e.target.value as AccessTarget)}
+                className="h-7 border border-border bg-background/70 px-2 text-[11px] outline-none focus:border-primary/40"
+              >
+                <option value="fleet">Fleet</option>
+                <option value="vehicle">Vehicle</option>
+              </select>
+              {accessTarget === "fleet" ? (
+                <select
+                  value={selection.fleetId}
+                  onChange={(e) =>
+                    setSelection((s) => ({ ...s, fleetId: e.target.value, vehicleId: "" }))
+                  }
+                  className="h-7 border border-border bg-background/70 px-2 text-[11px] outline-none focus:border-primary/40"
+                >
+                  <option value="">Select fleet</option>
+                  {fleets.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <select
+                  value={selection.vehicleId}
+                  onChange={(e) => setSelection((s) => ({ ...s, vehicleId: e.target.value }))}
+                  className="h-7 border border-border bg-background/70 px-2 text-[11px] outline-none focus:border-primary/40"
+                >
+                  <option value="">Select vehicle</option>
+                  {allVehicles.map(({ fleet, vehicle }) => (
+                    <option key={vehicle.id} value={vehicle.id}>
+                      {fleet.name} / {vehicle.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {accessTargetName ? (
+                <span className="ml-auto text-[11px] text-muted-foreground">
+                  Managing {accessTarget}: {accessTargetName}
+                </span>
+              ) : null}
+            </div>
+
+            {!accessTargetId ? (
+              <div className="flex flex-col items-center justify-center gap-2 px-4 py-12 text-center">
+                <ShieldCheck className="h-5 w-5 text-muted-foreground" />
+                <div className="text-[12px] text-muted-foreground">
+                  Choose a {accessTarget} to manage user and team access.
+                </div>
+              </div>
+            ) : (
+              <div className="grid gap-4 p-4 xl:grid-cols-2">
+                <div className="border border-border">
+                  <SectionHeader label="Grant user access" />
+                  <div className="grid gap-2 p-3">
+                    <input
+                      value={accessForm.subject}
+                      onChange={(e) =>
+                        setAccessForm((c) => ({ ...c, subject: e.target.value }))
+                      }
+                      className={inputClass}
+                      placeholder="User subject"
+                    />
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <input
+                        value={accessForm.displayName}
+                        onChange={(e) =>
+                          setAccessForm((c) => ({ ...c, displayName: e.target.value }))
+                        }
+                        className={inputClass}
+                        placeholder="Display name"
+                      />
+                      <input
+                        value={accessForm.email}
+                        onChange={(e) =>
+                          setAccessForm((c) => ({ ...c, email: e.target.value }))
+                        }
+                        className={inputClass}
+                        placeholder="Email"
+                      />
                     </div>
-                  </div>
-
-                  <div className={`mt-4 grid gap-3 ${isFleetMode ? "sm:grid-cols-1" : "sm:grid-cols-2"}`}>
+                    <input
+                      value={accessForm.preferredUsername}
+                      onChange={(e) =>
+                        setAccessForm((c) => ({
+                          ...c,
+                          preferredUsername: e.target.value,
+                        }))
+                      }
+                      className={inputClass}
+                      placeholder="Username"
+                    />
+                    <PermissionsGrid
+                      permissions={accessForm.permissions}
+                      onChange={(next) =>
+                        setAccessForm((c) => ({ ...c, permissions: next }))
+                      }
+                    />
                     <Button
                       type="button"
                       variant="outline"
-                      className="w-full gap-2"
-                      disabled={!selectedFleetId || !teamAccessForm.teamId || fleetTeamGrantSaving}
-                      onClick={() => void submitFleetTeamAccess()}
+                      size="sm"
+                      className="gap-2 self-start"
+                      disabled={userGrantSaving}
+                      onClick={() => void submitUserAccess()}
                     >
-                      <Users className="h-4 w-4" />
-                      {fleetTeamGrantSaving ? "Saving…" : "Grant Fleet Team Access"}
+                      <Users className="h-3.5 w-3.5" />
+                      {userGrantSaving ? "Saving…" : "Grant access"}
                     </Button>
-                    {!isFleetMode ? <Button
+                  </div>
+                </div>
+
+                <div className="border border-border">
+                  <SectionHeader label="Users with access" count={accessGrants.length} />
+                  {accessGrants.length === 0 ? (
+                    <div className="px-4 py-6 text-center text-[11px] text-muted-foreground">
+                      No explicit user grants yet.
+                    </div>
+                  ) : (
+                    accessGrants.map((g) => (
+                      <div
+                        key={`${accessTarget}-${g.subject}`}
+                        className="border-b border-border px-4 py-2 last:border-b-0"
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0 truncate text-[12px] font-medium text-foreground">
+                            {g.displayName || g.preferredUsername || g.subject}
+                          </div>
+                          <div className="flex flex-wrap justify-end gap-1">
+                            {accessPolicyLabels(g.permissions).map((label) => (
+                              <span
+                                key={label}
+                                className="border border-border px-1.5 py-px text-[9px] uppercase tracking-[0.14em] text-muted-foreground"
+                              >
+                                {label}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="mt-0.5 text-[10px] text-muted-foreground">
+                          {g.email || g.subject}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div className="border border-border">
+                  <SectionHeader label="Grant team access" />
+                  <div className="grid gap-2 p-3">
+                    <select
+                      value={teamAccessForm.teamId}
+                      onChange={(e) =>
+                        setTeamAccessForm((c) => ({ ...c, teamId: e.target.value }))
+                      }
+                      className={inputClass}
+                    >
+                      <option value="">Select team</option>
+                      {teams.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                    <PermissionsGrid
+                      permissions={teamAccessForm.permissions}
+                      onChange={(next) =>
+                        setTeamAccessForm((c) => ({ ...c, permissions: next }))
+                      }
+                    />
+                    <Button
                       type="button"
                       variant="outline"
-                      className="w-full gap-2"
-                      disabled={!selectedVehicleId || !teamAccessForm.teamId || vehicleTeamGrantSaving}
-                      onClick={() => void submitVehicleTeamAccess()}
+                      size="sm"
+                      className="gap-2 self-start"
+                      disabled={!teamAccessForm.teamId || teamGrantSaving}
+                      onClick={() => void submitTeamAccess()}
                     >
-                      <Users className="h-4 w-4" />
-                      {vehicleTeamGrantSaving ? "Saving…" : "Grant Vehicle Team Access"}
-                    </Button> : null}
-                  </div>
-
-                  <div className={`mt-5 grid gap-4 ${isFleetMode ? "xl:grid-cols-1" : "xl:grid-cols-2"}`}>
-                    <div className="rounded-2xl border border-border bg-card/35 p-3">
-                      <div className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Fleet Teams</div>
-                      <div className="mt-3 max-h-40 space-y-2 overflow-auto pr-1">
-                        {fleetTeamAccessPending ? (
-                          <div className="text-[12px] text-muted-foreground">Loading fleet team access…</div>
-                        ) : fleetTeamAccess.length > 0 ? fleetTeamAccess.map((grant) => (
-                          <div key={`fleet-team-${grant.id}`} className="rounded-xl border border-border bg-card/35 px-3 py-2">
-                            <div className="flex items-center justify-between gap-3">
-                              <div className="min-w-0 truncate text-[12px] font-medium text-foreground">{grant.name}</div>
-                              <div className="flex flex-wrap justify-end gap-1">
-                                {accessPolicyLabels(grant.permissions).map((label) => (
-                                  <span key={`${grant.id}-${label}`} className="rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                                    {label}
-                                  </span>
-                                ))}
-                              </div>
-                            </div>
-                            <div className="mt-1 text-[11px] text-muted-foreground">{grant.slug}</div>
-                          </div>
-                        )) : (
-                          <div className="rounded-2xl border border-dashed border-border px-4 py-6 text-center text-[12px] text-muted-foreground">
-                            {selectedFleetId ? "No explicit fleet teams yet." : "Select a fleet to manage team access."}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {!isFleetMode ? <div className="rounded-2xl border border-border bg-card/35 p-3">
-                      <div className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Vehicle Teams</div>
-                      <div className="mt-3 max-h-40 space-y-2 overflow-auto pr-1">
-                        {vehicleTeamAccessPending ? (
-                          <div className="text-[12px] text-muted-foreground">Loading vehicle team access…</div>
-                        ) : vehicleTeamAccess.length > 0 ? vehicleTeamAccess.map((grant) => (
-                          <div key={`vehicle-team-${grant.id}`} className="rounded-xl border border-border bg-card/35 px-3 py-2">
-                            <div className="flex items-center justify-between gap-3">
-                              <div className="min-w-0 truncate text-[12px] font-medium text-foreground">{grant.name}</div>
-                              <div className="flex flex-wrap justify-end gap-1">
-                                {accessPolicyLabels(grant.permissions).map((label) => (
-                                  <span key={`${grant.id}-${label}`} className="rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                                    {label}
-                                  </span>
-                                ))}
-                              </div>
-                            </div>
-                            <div className="mt-1 text-[11px] text-muted-foreground">{grant.slug}</div>
-                          </div>
-                        )) : (
-                          <div className="rounded-2xl border border-dashed border-border px-4 py-6 text-center text-[12px] text-muted-foreground">
-                            {selectedVehicleId ? "No explicit vehicle teams yet." : "Select a vehicle to manage team access."}
-                          </div>
-                        )}
-                      </div>
-                    </div> : null}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex h-10 shrink-0 items-stretch border-b border-border bg-card/20">
-          {([
-            { id: "catalog", label: "Catalog" },
-            { id: "access", label: "Access" },
-            { id: "captures", label: "Captures" },
-            ...(!isFleetMode ? [{ id: "studio", label: "Studio" }] : []),
-          ] as const).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setWorkspaceTab(tab.id as WorkspaceTab)}
-              className={`flex h-full items-center px-4 text-[11px] font-semibold uppercase tracking-[0.14em] transition-colors ${workspaceTab === tab.id ? "border-b-2 border-primary text-foreground" : "border-b-2 border-transparent text-muted-foreground hover:bg-accent/30"}`}
-            >
-              {tab.label}
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={() => navigate("/protocols")}
-            className="flex h-full items-center border-b-2 border-transparent px-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground transition-colors hover:bg-accent/30"
-          >
-            Protocol Library
-          </button>
-        </div>
-
-        <div className="grid min-h-0 flex-1 overflow-hidden">
-          <div className={`min-h-0 overflow-y-auto px-4 py-3 ${workspaceTab === "protocols" ? "" : "hidden"}`}>
-            <Tabs value={studioTab} onValueChange={setStudioTab} className="flex h-full min-h-0 flex-col gap-0">
-              <div className="mb-5 flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                    Persisted Protocols
-                  </div>
-                  <div className="mt-1 text-[12px] text-muted-foreground">
-                    {isFleetMode
-                      ? "Upload and review protocol overlays for the selected fleet scope."
-                      : "Choose a scope, upload a compiled database, or author ANDF directly in the studio."}
-                  </div>
-                </div>
-                {!isFleetMode ? <TabsList className="h-10 rounded-xl bg-background/60 p-1">
-                  <TabsTrigger value="dbc" className="gap-2 px-4 text-[12px]">DBC / VSDB</TabsTrigger>
-                  <TabsTrigger value="andf" className="gap-2 px-4 text-[12px]">ANDF</TabsTrigger>
-                </TabsList> : null}
-              </div>
-
-              <div className="mb-5 rounded-[20px] border border-border bg-card/30 p-4">
-                <div className="mb-3 flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                      Protocol Scope
-                    </div>
-                    <div className="mt-1 text-[12px] text-muted-foreground">
-                      Current target: {scopeLabel(scopeKind)} · {renderedScopeSummary}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="sm:col-span-2">
-                    <label className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Scope Kind</label>
-                    <select
-                      value={scopeKind}
-                      onChange={(event) => {
-                        const nextScope = event.target.value as ScopeKind;
-                        setScopeKind(nextScope);
-                        if (nextScope === "user") {
-                          setSelectedFleetId("");
-                          setSelectedVehicleId("");
-                          setSelectedVehicleInstanceId("");
-                        }
-                      }}
-                      className="mt-2 h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
-                    >
-                      <option value="user">User baseline</option>
-                      <option value="fleet">Fleet</option>
-                      <option value="vehicle">Vehicle</option>
-                      <option value="vehicle_instance">Vehicle version</option>
-                    </select>
-                  </div>
-
-                  {(scopeKind === "fleet" || scopeKind === "vehicle" || scopeKind === "vehicle_instance") ? (
-                    <div className="sm:col-span-2">
-                      <label className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Fleet</label>
-                      <select
-                        value={selectedFleetId}
-                        onChange={(event) => {
-                          const fleetId = event.target.value;
-                          setSelectedFleetId(fleetId);
-                          if (scopeKind !== "fleet") {
-                            const firstVehicle = fleets.find((fleet) => fleet.id === fleetId)?.vehicles[0]?.id ?? "";
-                            setSelectedVehicleId(firstVehicle);
-                            if (scopeKind === "vehicle_instance") {
-                              const firstInstance = fleets.find((fleet) => fleet.id === fleetId)?.vehicles[0]?.instances[0]?.id ?? "";
-                              setSelectedVehicleInstanceId(firstInstance);
-                            }
-                          }
-                        }}
-                        className="mt-2 h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
-                      >
-                        <option value="">Select fleet</option>
-                        {fleets.map((fleet) => (
-                          <option key={fleet.id} value={fleet.id}>{fleet.name}</option>
-                        ))}
-                      </select>
-                    </div>
-                  ) : null}
-
-                  {(scopeKind === "vehicle" || scopeKind === "vehicle_instance") ? (
-                    <div className="sm:col-span-2">
-                      <label className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Vehicle</label>
-                      <select
-                        value={selectedVehicleId}
-                        onChange={(event) => {
-                          const vehicleId = event.target.value;
-                          setSelectedVehicleId(vehicleId);
-                          if (scopeKind === "vehicle_instance") {
-                            const firstInstance = vehicleOptions.find((vehicle) => vehicle.id === vehicleId)?.instances[0]?.id ?? "";
-                            setSelectedVehicleInstanceId(firstInstance);
-                          }
-                        }}
-                        className="mt-2 h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
-                      >
-                        <option value="">Select vehicle</option>
-                        {vehicleOptions.map((vehicle) => (
-                          <option key={vehicle.id} value={vehicle.id}>{vehicle.name}</option>
-                        ))}
-                      </select>
-                    </div>
-                  ) : null}
-
-                  {scopeKind === "vehicle_instance" ? (
-                    <div className="sm:col-span-2">
-                      <label className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Vehicle Version</label>
-                      <select
-                        value={selectedVehicleInstanceId}
-                        onChange={(event) => setSelectedVehicleInstanceId(event.target.value)}
-                        className="mt-2 h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
-                      >
-                        <option value="">Select version</option>
-                        {instanceOptions.map((instance) => (
-                          <option key={instance.id} value={instance.id}>{instance.name}</option>
-                        ))}
-                      </select>
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-
-              <TabsContent value="dbc" className={`min-h-0 flex-1 ${isFleetMode ? "data-[state=active]:block" : "data-[state=inactive]:hidden"}`}>
-                <div className="space-y-5">
-                  <div>
-                    <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                      Add Persisted Database
-                    </div>
-                    <div className="mt-2 text-sm text-foreground">
-                      Upload a `.dbc` or `.vsdb` file and attach it to the selected scope.
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => databaseInputRef.current?.click()}
-                    className="flex w-full flex-col items-center justify-center rounded-[20px] border-2 border-dashed border-border bg-card/30 px-6 py-12 text-center transition-colors hover:border-primary/30 hover:bg-card/50"
-                  >
-                    <div className="mb-3 rounded-full border border-border bg-card p-3 text-muted-foreground">
-                      <Database className="h-6 w-6" />
-                    </div>
-                    <div className="text-sm font-medium">Choose DBC or VSDB file</div>
-                    <div className="mt-1 text-[12px] text-muted-foreground">The file will be stored on the server and used for future decodes at this scope.</div>
-                    <Button size="sm" className="mt-5 h-8 px-4 text-xs" disabled={databaseLoading}>
-                      {databaseLoading ? "Uploading…" : "Browse Protocol File"}
+                      <Users className="h-3.5 w-3.5" />
+                      {teamGrantSaving ? "Saving…" : "Grant team access"}
                     </Button>
-                    <input
-                      ref={databaseInputRef}
-                      type="file"
-                      accept=".dbc,.vsdb"
-                      className="hidden"
-                      onChange={(event) => {
-                        const file = event.target.files?.[0];
-                        if (file) void processDatabaseFile(file);
-                      }}
-                    />
-                  </button>
-
-                  {databaseError ? (
-                    <div className="rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-red-300">
-                      {databaseError}
-                    </div>
-                  ) : null}
-
-                  <div className="rounded-2xl border border-border bg-card/35 p-4">
-                    <div className="mb-3 flex items-center justify-between gap-3">
-                      <div>
-                        <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                          Uploaded Databases
-                        </div>
-                        <div className="mt-1 text-[12px] text-muted-foreground">
-                          These are used automatically for future decode work.
-                        </div>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-8 px-3 text-xs"
-                        onClick={() => void refreshDatabases()}
-                        disabled={databasesPending}
-                      >
-                        {databasesPending ? "Refreshing…" : "Refresh"}
-                      </Button>
-                    </div>
-
-                    {databasesPending ? (
-                      <div className="text-[12px] text-muted-foreground">Loading databases…</div>
-                    ) : filteredDatabases.length > 0 ? (
-                      <div className="space-y-2">
-                        {filteredDatabases.map((database) => (
-                          <div
-                            key={database.id}
-                            className="flex items-center justify-between gap-4 rounded-2xl border border-border bg-background/55 px-4 py-3"
-                          >
-                            <div className="min-w-0">
-                              <div className="truncate text-[13px] font-medium text-foreground">{database.name}</div>
-                              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                                <span>{formatBytes(database.fileSize)}</span>
-                                <span>•</span>
-                                <span>{new Date(database.uploadedAt).toLocaleString()}</span>
-                              </div>
-                            </div>
-                            <FileArchive className="h-5 w-5 shrink-0 text-muted-foreground" />
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="rounded-2xl border border-dashed border-border px-4 py-10 text-center text-[12px] text-muted-foreground">
-                        No uploaded DBC databases yet.
-                      </div>
-                    )}
                   </div>
                 </div>
-              </TabsContent>
 
-              {!isFleetMode ? <TabsContent value="andf" className="min-h-0 flex-1 data-[state=inactive]:hidden">
-                <div className="space-y-5">
-                  <div className="rounded-2xl border border-border bg-card/35 p-4">
-                    <div className="mb-3 flex items-center justify-between gap-3">
-                      <div>
-                        <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                          Draft Controls
-                        </div>
-                        <div className="mt-1 text-[12px] text-muted-foreground">
-                          Load existing ANDF, author new hooks, then persist the resulting protocol file to the selected scope.
-                        </div>
-                      </div>
+                <div className="border border-border">
+                  <SectionHeader label="Teams with access" count={accessTeamGrants.length} />
+                  {accessTeamGrants.length === 0 ? (
+                    <div className="px-4 py-6 text-center text-[11px] text-muted-foreground">
+                      No explicit team grants yet.
                     </div>
-
-                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
-                      <Button type="button" variant="outline" className="justify-start gap-2" onClick={() => andfInputRef.current?.click()}>
-                        <FileCode2 className="h-4 w-4" />
-                        Upload ANDF
-                      </Button>
-                      <Button type="button" variant="outline" className="justify-start gap-2" onClick={resetDraft}>
-                        <Sparkles className="h-4 w-4" />
-                        New Draft
-                      </Button>
-                      <Button type="button" variant="outline" className="justify-start gap-2" onClick={() => void copyDraft()}>
-                        <Copy className="h-4 w-4" />
-                        Copy YAML
-                      </Button>
-                      <Button type="button" variant="outline" className="justify-start gap-2" onClick={downloadDraft}>
-                        <Download className="h-4 w-4" />
-                        Download YAML
-                      </Button>
-                    </div>
-
-                    <input
-                      ref={andfInputRef}
-                      type="file"
-                      accept=".yml,.yaml,.andf"
-                      className="hidden"
-                      onChange={(event) => {
-                        const file = event.target.files?.[0];
-                        if (file) void processAndfFile(file);
-                      }}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground" htmlFor="andf-name">
-                      Protocol File Name
-                    </label>
-                    <input
-                      id="andf-name"
-                      value={andfName}
-                      onChange={(event) => setAndfName(event.target.value)}
-                      className="mt-2 h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm text-foreground outline-none transition-colors focus:border-primary/40"
-                      placeholder="custom-protocol.yml"
-                    />
-                  </div>
-
-                  <Button type="button" className="w-full gap-2" disabled={andfSaving} onClick={() => void saveAndfDraft()}>
-                    <UploadCloud className="h-4 w-4" />
-                    {andfSaving ? "Persisting…" : "Persist ANDF To Scope"}
-                  </Button>
-
-                  {andfError ? (
-                    <div className="rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-red-300">
-                      {andfError}
-                    </div>
-                  ) : null}
-                  {andfNotice ? (
-                    <div className="rounded-lg border border-primary/25 bg-primary/8 px-3 py-2 text-xs text-primary">
-                      {andfNotice}
-                    </div>
-                  ) : null}
-                </div>
-              </TabsContent> : null}
-
-              <div className="mt-5 min-h-0 rounded-2xl border border-border bg-card/35 p-4">
-                <div className="mb-3 flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                      Selected Vehicle Protocols
-                    </div>
-                    <div className="mt-1 text-[12px] text-muted-foreground">
-                      These overlays apply to the current fleet, vehicle, or selected version.
-                    </div>
-                  </div>
-                  <Button size="sm" variant="outline" className="h-8 px-3 text-xs" onClick={() => void refreshDatabases()} disabled={databasesPending}>
-                    {databasesPending ? "Refreshing…" : "Refresh"}
-                  </Button>
-                </div>
-
-                {databasesPending ? (
-                  <div className="text-[12px] text-muted-foreground">Loading protocols…</div>
-                ) : filteredDatabases.length > 0 ? (
-                  <div className="space-y-2">
-                    {filteredDatabases.map((database) => (
+                  ) : (
+                    accessTeamGrants.map((g) => (
                       <div
-                        key={database.id}
-                        className="flex items-center justify-between gap-4 rounded-2xl border border-border bg-background/55 px-4 py-3"
+                        key={`${accessTarget}-team-${g.id}`}
+                        className="border-b border-border px-4 py-2 last:border-b-0"
                       >
-                        <div className="min-w-0">
-                          <div className="truncate text-[13px] font-medium text-foreground">{database.name}</div>
-                          <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                            <span>{fileKindLabel(database.fileKind)}</span>
-                            <span>•</span>
-                            <span>{scopeLabel(database.scopeKind)}</span>
-                            <span>•</span>
-                            <span>{database.vehicleInstanceName || database.vehicleName || database.fleetName || "Baseline"}</span>
-                            <span>•</span>
-                            <span>{formatBytes(database.fileSize)}</span>
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0 truncate text-[12px] font-medium text-foreground">
+                            {g.name}
+                          </div>
+                          <div className="flex flex-wrap justify-end gap-1">
+                            {accessPolicyLabels(g.permissions).map((label) => (
+                              <span
+                                key={label}
+                                className="border border-border px-1.5 py-px text-[9px] uppercase tracking-[0.14em] text-muted-foreground"
+                              >
+                                {label}
+                              </span>
+                            ))}
                           </div>
                         </div>
-                        <FileArchive className="h-5 w-5 shrink-0 text-muted-foreground" />
+                        <div className="mt-0.5 text-[10px] text-muted-foreground">{g.slug}</div>
                       </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="rounded-2xl border border-dashed border-border px-4 py-10 text-center text-[12px] text-muted-foreground">
-                    No protocol overlays match this selection yet.
-                  </div>
-                )}
-              </div>
-            </Tabs>
-          </div>
-
-          <div className={`grid min-h-0 gap-6 ${workspaceTab === "catalog" || workspaceTab === "captures" || workspaceTab === "studio" ? "" : "hidden"}`}>
-            <div className={`min-h-0 overflow-y-auto px-4 py-3 ${workspaceTab === "catalog" ? "" : "hidden"}`}>
-              <div className="mb-4 flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                    Fleet Catalog
-                  </div>
-                  <div className="mt-1 text-[12px] text-muted-foreground">
-                    {isFleetMode
-                      ? "Organize fleets and vehicles before drilling into version-specific work."
-                      : "Organize fleets, vehicles, and versions before attaching protocol overlays."}
-                  </div>
+                    ))
+                  )}
                 </div>
-                <Button size="sm" variant="outline" className="h-8 px-3 text-xs" onClick={() => void refreshVehicleHierarchy()} disabled={contextPending}>
-                  {contextPending ? "Refreshing…" : "Refresh"}
-                </Button>
-              </div>
 
-              {contextError ? (
-                <div className="mb-4 rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-red-300">
-                  {contextError}
-                </div>
-              ) : null}
-
-              <div className={`grid gap-3 ${isFleetMode ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>
-                <Button type="button" variant="outline" className="justify-start gap-2" onClick={() => setFleetDialogOpen(true)}>
-                  <Plus className="h-4 w-4" />
-                  New Fleet
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="justify-start gap-2"
-                  onClick={() => {
-                    setVehicleForm((current) => ({ ...current, fleetId: current.fleetId || selectedFleetId }));
-                    setVehicleDialogOpen(true);
-                  }}
-                >
-                  <Plus className="h-4 w-4" />
-                  New Vehicle
-                </Button>
-                {!isFleetMode ? <Button
-                  type="button"
-                  variant="outline"
-                  className="justify-start gap-2"
-                  onClick={() => {
-                    setInstanceForm((current) => ({ ...current, vehicleId: current.vehicleId || selectedVehicleId }));
-                    setVersionDialogOpen(true);
-                  }}
-                >
-                  <Plus className="h-4 w-4" />
-                  New Version
-                </Button> : null}
-              </div>
-
-              <Dialog open={fleetDialogOpen} onOpenChange={setFleetDialogOpen}>
-                <DialogPopup>
-                  <DialogHeader>
-                    <DialogTitle>Create Fleet</DialogTitle>
-                    <DialogDescription>Add a new fleet container for vehicles and permissions.</DialogDescription>
-                  </DialogHeader>
-                  <DialogBody className="space-y-3">
-                    <input value={fleetForm.name} onChange={(event) => setFleetForm((current) => ({ ...current, name: event.target.value }))} className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40" placeholder="Fleet name" />
-                    <input value={fleetForm.slug} onChange={(event) => setFleetForm((current) => ({ ...current, slug: event.target.value }))} className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40" placeholder="fleet-slug" />
-                    <textarea value={fleetForm.description} onChange={(event) => setFleetForm((current) => ({ ...current, description: event.target.value }))} className="min-h-24 w-full rounded-2xl border border-border bg-background/70 px-3 py-3 text-[12px] leading-5 outline-none transition-colors focus:border-primary/40" placeholder="Description" />
-                  </DialogBody>
-                  <DialogFooter>
-                    <Button type="button" variant="outline" onClick={() => setFleetDialogOpen(false)}>Cancel</Button>
-                    <Button type="button" className="gap-2" disabled={fleetSaving} onClick={() => void submitFleet()}>
-                      <Plus className="h-4 w-4" />
-                      {fleetSaving ? "Creating…" : "Create Fleet"}
-                    </Button>
-                  </DialogFooter>
-                </DialogPopup>
-              </Dialog>
-
-              <Dialog open={vehicleDialogOpen} onOpenChange={setVehicleDialogOpen}>
-                <DialogPopup>
-                  <DialogHeader>
-                    <DialogTitle>Create Vehicle</DialogTitle>
-                    <DialogDescription>Add a vehicle inside the selected fleet.</DialogDescription>
-                  </DialogHeader>
-                  <DialogBody className="space-y-3">
-                    <select value={vehicleForm.fleetId} onChange={(event) => setVehicleForm((current) => ({ ...current, fleetId: event.target.value }))} className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40">
-                      <option value="">Select fleet</option>
-                      {fleets.map((fleet) => <option key={fleet.id} value={fleet.id}>{fleet.name}</option>)}
-                    </select>
-                    <input value={vehicleForm.name} onChange={(event) => setVehicleForm((current) => ({ ...current, name: event.target.value }))} className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40" placeholder="Vehicle name" />
-                    <input value={vehicleForm.slug} onChange={(event) => setVehicleForm((current) => ({ ...current, slug: event.target.value }))} className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40" placeholder="vehicle-slug" />
-                    <textarea value={vehicleForm.description} onChange={(event) => setVehicleForm((current) => ({ ...current, description: event.target.value }))} className="min-h-24 w-full rounded-2xl border border-border bg-background/70 px-3 py-3 text-[12px] leading-5 outline-none transition-colors focus:border-primary/40" placeholder="Description" />
-                  </DialogBody>
-                  <DialogFooter>
-                    <Button type="button" variant="outline" onClick={() => setVehicleDialogOpen(false)}>Cancel</Button>
-                    <Button type="button" className="gap-2" disabled={vehicleSaving} onClick={() => void submitVehicle()}>
-                      <Plus className="h-4 w-4" />
-                      {vehicleSaving ? "Creating…" : "Create Vehicle"}
-                    </Button>
-                  </DialogFooter>
-                </DialogPopup>
-              </Dialog>
-
-              {!isFleetMode ? <Dialog open={versionDialogOpen} onOpenChange={setVersionDialogOpen}>
-                <DialogPopup>
-                  <DialogHeader>
-                    <DialogTitle>Create Version</DialogTitle>
-                    <DialogDescription>Add a version record for the selected vehicle.</DialogDescription>
-                  </DialogHeader>
-                  <DialogBody className="space-y-3">
-                    <select value={instanceForm.vehicleId} onChange={(event) => setInstanceForm((current) => ({ ...current, vehicleId: event.target.value }))} className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40">
-                      <option value="">Select vehicle</option>
-                      {fleets.flatMap((fleet) => fleet.vehicles).map((vehicle: VehicleRecord) => <option key={vehicle.id} value={vehicle.id}>{vehicle.name}</option>)}
-                    </select>
-                    <input value={instanceForm.name} onChange={(event) => setInstanceForm((current) => ({ ...current, name: event.target.value }))} className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40" placeholder="Version display name" />
-                    <input value={instanceForm.instanceKey} onChange={(event) => setInstanceForm((current) => ({ ...current, instanceKey: event.target.value }))} className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40" placeholder="version-key" />
-                    <textarea value={instanceForm.description} onChange={(event) => setInstanceForm((current) => ({ ...current, description: event.target.value }))} className="min-h-24 w-full rounded-2xl border border-border bg-background/70 px-3 py-3 text-[12px] leading-5 outline-none transition-colors focus:border-primary/40" placeholder="Description" />
-                  </DialogBody>
-                  <DialogFooter>
-                    <Button type="button" variant="outline" onClick={() => setVersionDialogOpen(false)}>Cancel</Button>
-                    <Button type="button" className="gap-2" disabled={instanceSaving} onClick={() => void submitInstance()}>
-                      <Plus className="h-4 w-4" />
-                      {instanceSaving ? "Creating…" : "Create Version"}
-                    </Button>
-                  </DialogFooter>
-                </DialogPopup>
-              </Dialog> : null}
-
-              <div className="mt-4 max-h-56 space-y-3 overflow-auto pr-1">
-                {fleets.length > 0 ? fleets.map((fleet) => (
-                  <div key={fleet.id} className="rounded-2xl border border-border bg-card/30 px-4 py-3">
-                    <div className="text-[13px] font-medium text-foreground">{fleet.name}</div>
-                    <div className="mt-1 text-[11px] text-muted-foreground">{fleet.slug}</div>
-                    {fleet.vehicles.length > 0 ? (
-                      <div className="mt-3 space-y-2">
-                        {fleet.vehicles.map((vehicle) => (
-                          <div key={vehicle.id} className="rounded-xl border border-border bg-background/55 px-3 py-2">
-                            <div className="text-[12px] font-medium text-foreground">{vehicle.name}</div>
-                            <div className="mt-1 text-[11px] text-muted-foreground">
-                              {vehicle.instances.length > 0
-                                ? vehicle.instances.map((instance) => instance.name).join(" · ")
-                                : "No versions yet"}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                )) : (
-                  <div className="rounded-2xl border border-dashed border-border px-4 py-10 text-center text-[12px] text-muted-foreground">
-                    No fleet hierarchy yet.
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className={`min-h-0 overflow-y-auto px-4 py-3 ${workspaceTab === "captures" ? "" : "hidden"}`}>
-              <div className="mb-4 flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                    Vehicle Data
-                  </div>
-                  <div className="mt-1 text-[12px] text-muted-foreground">
-                    {isFleetMode
-                      ? "Open captures attached to the selected fleet."
-                      : "Open captures that belong to the current fleet or vehicle selection."}
-                  </div>
-                </div>
-                <Button size="sm" variant="outline" className="h-8 px-3 text-xs" onClick={() => void refreshCaptures()} disabled={capturesPending}>
-                  {capturesPending ? "Refreshing…" : "Refresh"}
-                </Button>
-              </div>
-
-              {capturesError ? (
-                <div className="mb-4 rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-red-300">
-                  {capturesError}
-                </div>
-              ) : null}
-
-              <div className="max-h-64 space-y-2 overflow-auto pr-1">
-                {capturesPending ? (
-                  <div className="text-[12px] text-muted-foreground">Loading captures…</div>
-                ) : filteredCaptures.length > 0 ? (
-                  filteredCaptures.map((capture) => (
-                    <div
-                      key={capture.id}
-                      className="flex items-center justify-between gap-4 rounded-2xl border border-border bg-card/35 px-4 py-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate text-[13px] font-medium text-foreground">{capture.fileName}</div>
-                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                          <span>{capture.totalMessageCount} msgs</span>
-                          <span>•</span>
-                          <span>{formatBytes(capture.fileSize)}</span>
-                          <span>•</span>
-                          <span>{new Date(capture.uploadedAt).toLocaleString()}</span>
-                          {capture.vehicleInstanceName || capture.vehicleName || capture.fleetName ? (
-                            <>
-                              <span>•</span>
-                              <span>{capture.vehicleInstanceName || capture.vehicleName || capture.fleetName}</span>
-                            </>
-                          ) : null}
-                        </div>
-                      </div>
+                <div className="border border-border xl:col-span-2">
+                  <SectionHeader label="Manage teams" count={teams.length} />
+                  <div className="grid gap-3 p-3 lg:grid-cols-[1fr_1fr]">
+                    <div className="grid gap-2">
+                      <input
+                        value={teamForm.name}
+                        onChange={(e) =>
+                          setTeamForm((c) => ({ ...c, name: e.target.value }))
+                        }
+                        className={inputClass}
+                        placeholder="Team name"
+                      />
+                      <input
+                        value={teamForm.slug}
+                        onChange={(e) =>
+                          setTeamForm((c) => ({ ...c, slug: e.target.value }))
+                        }
+                        className={inputClass}
+                        placeholder="Slug (optional)"
+                      />
+                      <textarea
+                        value={teamForm.description}
+                        onChange={(e) =>
+                          setTeamForm((c) => ({ ...c, description: e.target.value }))
+                        }
+                        className={textareaClass}
+                        placeholder="Description"
+                      />
                       <Button
                         type="button"
-                        size="sm"
                         variant="outline"
-                        className="h-8 px-3 text-xs"
-                        disabled={captureLoadingId === capture.id}
-                        onClick={() => void openCapture(capture)}
+                        size="sm"
+                        className="gap-2 self-start"
+                        disabled={teamSaving}
+                        onClick={() => void submitTeam()}
                       >
-                        {captureLoadingId === capture.id ? "Opening…" : "Open in Messages"}
+                        <Plus className="h-3.5 w-3.5" />
+                        {teamSaving ? "Creating…" : "Create team"}
                       </Button>
                     </div>
-                  ))
-                ) : (
-                  <div className="rounded-2xl border border-dashed border-border px-4 py-10 text-center text-[12px] text-muted-foreground">
-                    No captures match this vehicle selection yet.
+
+                    <div className="flex flex-col gap-1.5">
+                      {teamsPending ? (
+                        <div className="text-[11px] text-muted-foreground">Loading teams…</div>
+                      ) : teams.length === 0 ? (
+                        <div className="border border-dashed border-border px-3 py-4 text-center text-[11px] text-muted-foreground">
+                          Create the first team to share access.
+                        </div>
+                      ) : (
+                        teams.map((team) => {
+                          const isActive =
+                            teamMemberForm.teamId === team.id ||
+                            teamAccessForm.teamId === team.id;
+                          return (
+                            <button
+                              key={team.id}
+                              type="button"
+                              onClick={() => {
+                                setTeamMemberForm((c) => ({ ...c, teamId: team.id }));
+                                setTeamAccessForm((c) => ({ ...c, teamId: team.id }));
+                              }}
+                              className={`border px-3 py-1.5 text-left transition-colors ${
+                                isActive
+                                  ? "border-primary/30 bg-primary/10"
+                                  : "border-border bg-background/55 hover:bg-accent/30"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-3">
+                                <div className="min-w-0 truncate text-[12px] font-medium text-foreground">
+                                  {team.name}
+                                </div>
+                                <span className="border border-border px-1.5 py-px text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
+                                  {team.membershipRole}
+                                </span>
+                              </div>
+                              {team.description ? (
+                                <div className="mt-0.5 text-[10px] text-muted-foreground">
+                                  {team.description}
+                                </div>
+                              ) : null}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
                   </div>
-                )}
+
+                  {selectedManagedTeam ? (
+                    <div className="border-t border-border p-3">
+                      <div className={sectionLabelClass}>
+                        Members of {selectedManagedTeam.name}
+                      </div>
+                      <div className="mt-2 grid gap-2 lg:grid-cols-[1fr_1fr]">
+                        <div className="grid gap-2">
+                          <input
+                            value={teamMemberForm.subject}
+                            onChange={(e) =>
+                              setTeamMemberForm((c) => ({ ...c, subject: e.target.value }))
+                            }
+                            className={inputClass}
+                            placeholder="Member subject"
+                          />
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            <input
+                              value={teamMemberForm.displayName}
+                              onChange={(e) =>
+                                setTeamMemberForm((c) => ({
+                                  ...c,
+                                  displayName: e.target.value,
+                                }))
+                              }
+                              className={inputClass}
+                              placeholder="Display name"
+                            />
+                            <input
+                              value={teamMemberForm.email}
+                              onChange={(e) =>
+                                setTeamMemberForm((c) => ({ ...c, email: e.target.value }))
+                              }
+                              className={inputClass}
+                              placeholder="Email"
+                            />
+                          </div>
+                          <select
+                            value={teamMemberForm.role}
+                            onChange={(e) =>
+                              setTeamMemberForm((c) => ({
+                                ...c,
+                                role: e.target.value as TeamRole,
+                              }))
+                            }
+                            className={inputClass}
+                          >
+                            <option value="member">Member</option>
+                            <option value="admin">Admin</option>
+                            <option value="owner">Owner</option>
+                          </select>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="gap-2 self-start"
+                            disabled={teamMemberSaving}
+                            onClick={() => void submitTeamMember()}
+                          >
+                            <Users className="h-3.5 w-3.5" />
+                            {teamMemberSaving ? "Saving…" : "Add member"}
+                          </Button>
+                        </div>
+
+                        <div className="flex flex-col gap-1.5">
+                          {selectedManagedTeam.members.length === 0 ? (
+                            <div className="border border-dashed border-border px-3 py-4 text-center text-[11px] text-muted-foreground">
+                              No members yet.
+                            </div>
+                          ) : (
+                            selectedManagedTeam.members.map((member) => (
+                              <div
+                                key={`${selectedManagedTeam.id}-${member.subject}`}
+                                className="border border-border bg-background/55 px-3 py-1.5"
+                              >
+                                <div className="flex items-center justify-between gap-3">
+                                  <div className="min-w-0 truncate text-[12px] font-medium text-foreground">
+                                    {member.displayName ||
+                                      member.preferredUsername ||
+                                      member.subject}
+                                  </div>
+                                  <span className="border border-border px-1.5 py-px text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
+                                    {member.role}
+                                  </span>
+                                </div>
+                                <div className="mt-0.5 text-[10px] text-muted-foreground">
+                                  {member.email || member.subject}
+                                </div>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
               </div>
+            )}
+          </TabsContent>
+
+          {/* ─── ANDF Studio tab ───────────────────────────────── */}
+          <TabsContent value="studio" className="m-0 flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-4">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1.5 px-2.5 text-[11px]"
+                onClick={() => andfInputRef.current?.click()}
+              >
+                <FileCode2 className="h-3.5 w-3.5" />
+                Load ANDF
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1.5 px-2.5 text-[11px]"
+                onClick={resetDraft}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                New
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1.5 px-2.5 text-[11px]"
+                onClick={() => void copyDraft()}
+              >
+                <Copy className="h-3.5 w-3.5" />
+                Copy
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1.5 px-2.5 text-[11px]"
+                onClick={downloadDraft}
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="ml-auto h-7 gap-1.5 px-2.5 text-[11px]"
+                disabled={andfSaving}
+                onClick={() => void saveAndfDraft()}
+              >
+                <UploadCloud className="h-3.5 w-3.5" />
+                {andfSaving ? "Persisting…" : "Persist to scope"}
+              </Button>
             </div>
 
-            {!isFleetMode ? <div className={`min-h-0 overflow-y-auto px-4 py-3 ${workspaceTab === "studio" ? "" : "hidden"}`}>
-              <div className="grid h-full min-h-0 gap-6 xl:grid-cols-[0.62fr_1fr]">
-              <div className="space-y-4 rounded-[20px] border border-border bg-card/30 p-4">
-                <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                    Hook Builder
-                  </div>
-                  <div className="mt-1 text-[12px] leading-5 text-muted-foreground">
-                    Compose a hook scaffold and insert it at the current cursor position in the ANDF editor.
-                  </div>
-                </div>
+            <input
+              ref={andfInputRef}
+              type="file"
+              accept=".yml,.yaml,.andf"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void processAndfFile(file);
+                e.target.value = "";
+              }}
+            />
 
-                <div>
-                  <label className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Expression</label>
-                  <input
-                    value={hookDraft.expression}
-                    onChange={(event) => setHookDraft((current) => ({ ...current, expression: event.target.value }))}
-                    className="mt-2 h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Location</label>
-                  <input
-                    value={hookDraft.location}
-                    onChange={(event) => setHookDraft((current) => ({ ...current, location: event.target.value }))}
-                    className="mt-2 h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
-                  />
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
-                  <div>
-                    <label className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Decoding Name</label>
-                    <input
-                      value={hookDraft.decodingName}
-                      onChange={(event) => setHookDraft((current) => ({ ...current, decodingName: event.target.value }))}
-                      className="mt-2 h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Decoding Tag</label>
-                    <input
-                      value={hookDraft.decodingTag}
-                      onChange={(event) => setHookDraft((current) => ({ ...current, decodingTag: event.target.value }))}
-                      className="mt-2 h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Fields YAML</label>
-                  <textarea
-                    value={hookDraft.fieldsYaml}
-                    onChange={(event) => setHookDraft((current) => ({ ...current, fieldsYaml: event.target.value }))}
-                    className="mt-2 min-h-44 w-full rounded-2xl border border-border bg-background/70 px-3 py-3 text-[12px] leading-5 outline-none transition-colors focus:border-primary/40"
-                    spellCheck={false}
-                  />
-                </div>
-
-                <Button type="button" className="w-full gap-2" onClick={insertHookAtCursor}>
-                  <Plus className="h-4 w-4" />
-                  Insert Hook At Cursor
-                </Button>
-              </div>
-
-              <div className="flex min-h-0 flex-col rounded-[20px] border border-border bg-card/30 p-4">
-                <div className="mb-4 flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                      ANDF Editor
-                    </div>
-                    <div className="mt-1 text-[12px] text-muted-foreground">
-                      Edit raw YAML directly, then persist it to the selected fleet, vehicle, or instance scope.
-                    </div>
-                  </div>
-                  <div className="rounded-full border border-border px-3 py-1 text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-                    Persistable draft
-                  </div>
-                </div>
-
-                <textarea
-                  ref={andfEditorRef}
-                  value={andfDraft}
-                  onChange={(event) => setAndfDraft(event.target.value)}
-                  className="min-h-0 flex-1 rounded-[18px] border border-border bg-background/75 px-4 py-4 font-mono text-[12px] leading-5 text-foreground outline-none transition-colors focus:border-primary/40"
-                  spellCheck={false}
+            <div className="flex flex-col gap-3 p-4">
+              <label className="flex items-center gap-2">
+                <span className={sectionLabelClass}>File</span>
+                <TextInput
+                  value={andfName}
+                  onValue={setAndfName}
+                  placeholder="custom-protocol.yml"
+                  className="h-7 w-full max-w-md border border-border bg-background/70 px-2 text-[11px] outline-none focus:border-primary/40"
                 />
-              </div>
+                <span className={sectionLabelClass}>Scope</span>
+                <Select
+                  value={scopeKind}
+                  onValue={(v) => {
+                    setScopeKind(v as ScopeKind);
+                    if (v === "user") setSelection((s) => ({ ...s, vehicleTypeId: "" }));
+                  }}
+                  className={compactSelect}
+                  options={[
+                    { value: "user", label: "User baseline" },
+                    { value: "vehicle_type", label: "Vehicle type" },
+                  ]}
+                />
+                {scopeKind === "vehicle_type" ? (
+                  <Select
+                    value={selection.vehicleTypeId}
+                    onValue={(v) => setSelection((s) => ({ ...s, vehicleTypeId: v }))}
+                    placeholder="Select type"
+                    className={compactSelect}
+                    options={vehicleTypes.map((vt) => ({ value: vt.id, label: vt.name }))}
+                  />
+                ) : null}
+              </label>
+
+              <textarea
+                ref={andfEditorRef}
+                value={andfDraft}
+                onChange={(e) => setAndfDraft(e.target.value)}
+                className="min-h-[480px] w-full border border-border bg-background/75 px-3 py-3 font-mono text-[12px] leading-5 text-foreground outline-none transition-colors focus:border-primary/40"
+                spellCheck={false}
+              />
             </div>
-            </div> : null}
-          </div>
-        </div>
+          </TabsContent>
+        </Tabs>
       </section>
+
+      {/* ─── Dialogs ─────────────────────────────────────────── */}
+      <Dialog open={fleetDialogOpen} onOpenChange={setFleetDialogOpen}>
+        <DialogPopup>
+          <DialogHeader>
+            <DialogTitle>New fleet</DialogTitle>
+            <DialogDescription>Group vehicles for shared captures and permissions.</DialogDescription>
+          </DialogHeader>
+          <DialogBody className="space-y-2">
+            <TextInput
+              value={fleetForm.name}
+              onValue={(name) =>
+                setFleetForm((c) => ({
+                  ...c,
+                  name,
+                  slug: !c.slug || c.slug === slugify(c.name) ? slugify(name) : c.slug,
+                }))
+              }
+              placeholder="Fleet name"
+            />
+            <TextInput value={fleetForm.slug} onValue={(v) => setFleetForm((c) => ({ ...c, slug: v }))} placeholder="fleet-slug" />
+            <TextArea value={fleetForm.description} onValue={(v) => setFleetForm((c) => ({ ...c, description: v }))} placeholder="Description (optional)" />
+          </DialogBody>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setFleetDialogOpen(false)}>Cancel</Button>
+            <Button type="button" className="gap-2" disabled={fleetSaving} onClick={() => void submitFleet()}>
+              <Plus className="h-4 w-4" />
+              {fleetSaving ? "Creating…" : "Create"}
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
+
+      <Dialog open={vehicleDialogOpen} onOpenChange={setVehicleDialogOpen}>
+        <DialogPopup>
+          <DialogHeader>
+            <DialogTitle>New vehicle</DialogTitle>
+            <DialogDescription>Add a vehicle to a fleet.</DialogDescription>
+          </DialogHeader>
+          <DialogBody className="space-y-2">
+            <Select
+              value={vehicleForm.fleetId}
+              onValue={(v) => setVehicleForm((c) => ({ ...c, fleetId: v }))}
+              placeholder="Select fleet"
+              options={fleets.map((f) => ({ value: f.id, label: f.name }))}
+            />
+            <Select
+              value={vehicleForm.vehicleTypeId}
+              onValue={(v) => setVehicleForm((c) => ({ ...c, vehicleTypeId: v }))}
+              placeholder="Select vehicle type"
+              options={vehicleTypes.map((vt) => ({ value: vt.id, label: vt.name }))}
+            />
+            <TextInput
+              value={vehicleForm.name}
+              onValue={(name) =>
+                setVehicleForm((c) => ({
+                  ...c,
+                  name,
+                  slug: !c.slug || c.slug === slugify(c.name) ? slugify(name) : c.slug,
+                }))
+              }
+              placeholder="Vehicle name"
+            />
+            <TextInput value={vehicleForm.slug} onValue={(v) => setVehicleForm((c) => ({ ...c, slug: v }))} placeholder="vehicle-slug" />
+            <TextArea value={vehicleForm.description} onValue={(v) => setVehicleForm((c) => ({ ...c, description: v }))} placeholder="Description (optional)" />
+          </DialogBody>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setVehicleDialogOpen(false)}>Cancel</Button>
+            <Button type="button" className="gap-2" disabled={vehicleSaving} onClick={() => void submitVehicle()}>
+              <Plus className="h-4 w-4" />
+              {vehicleSaving ? "Creating…" : "Create"}
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
+
+      <Dialog open={vehicleTypeDialogOpen} onOpenChange={setVehicleTypeDialogOpen}>
+        <DialogPopup>
+          <DialogHeader>
+            <DialogTitle>New vehicle type</DialogTitle>
+            <DialogDescription>A reusable type that vehicles can reference.</DialogDescription>
+          </DialogHeader>
+          <DialogBody className="space-y-2">
+            <TextInput
+              value={vehicleTypeForm.name}
+              onValue={(name) =>
+                setVehicleTypeForm((c) => ({
+                  ...c,
+                  name,
+                  slug: !c.slug || c.slug === slugify(c.name) ? slugify(name) : c.slug,
+                }))
+              }
+              placeholder="Vehicle type name"
+            />
+            <TextInput value={vehicleTypeForm.slug} onValue={(v) => setVehicleTypeForm((c) => ({ ...c, slug: v }))} placeholder="vehicle-type-slug" />
+            <TextArea value={vehicleTypeForm.description} onValue={(v) => setVehicleTypeForm((c) => ({ ...c, description: v }))} placeholder="Description (optional)" />
+          </DialogBody>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setVehicleTypeDialogOpen(false)}>Cancel</Button>
+            <Button type="button" className="gap-2" disabled={vehicleTypeSaving} onClick={() => void submitVehicleType()}>
+              <Plus className="h-4 w-4" />
+              {vehicleTypeSaving ? "Creating…" : "Create"}
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
     </AnalysisShell>
   );
 }

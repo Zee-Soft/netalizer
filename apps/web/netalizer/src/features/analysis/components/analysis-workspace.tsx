@@ -1,6 +1,6 @@
 import { ChevronRight, Filter, X } from "lucide-react";
 import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { AnalysisShell } from "@/features/analysis/components/analysis-shell";
 import { DataSelectModal } from "@/features/analysis/components/data-select-modal";
 import { ExpressionDialog } from "@/features/analysis/components/expression-dialog";
@@ -379,9 +379,7 @@ export function AnalysisWorkspace({
   const [messagePanelWidth, setMessagePanelWidth] = useState<number>(() => readMessagePanelWidth());
   const [isResizingMessagePanel, setIsResizingMessagePanel] = useState(false);
   const messagePanelResizeState = useRef<{ startX: number; startWidth: number } | null>(null);
-  const hasVehicleDataSelection = Boolean(
-    session?.capture.vehicleId || session?.capture.vehicleInstanceId,
-  );
+  const hasVehicleDataSelection = Boolean(session?.capture.vehicleId);
 
   const expressionText = useMemo(
     () => getExpressionModelExpression(filters.expression),
@@ -629,14 +627,6 @@ export function AnalysisWorkspace({
       .finally(() => setPagingPending(false));
   }
 
-  if ((!capture || !hasVehicleDataSelection) && !dataSelectOpen) {
-    return <Navigate to="/vehicles" replace />;
-  }
-
-  if (dataSelectOpen) {
-    return <Navigate to="/vehicles" replace />;
-  }
-
   return (
     <>
       <AnalysisShell
@@ -653,7 +643,7 @@ export function AnalysisWorkspace({
             : null
         }
         selectionSummary={selectedMessage ? getMessageSummary(selectedMessage) : null}
-        onOpenDataSelect={() => navigate("/vehicles")}
+        onOpenDataSelect={() => navigate(`${basePath}/data-select`)}
       >
         <section className="flex min-h-0 h-full flex-col overflow-hidden">
           {!capture ? (

@@ -29,46 +29,44 @@ const sampleDatabases: ProtocolDatabaseRecord[] = [
     fileSize: 88213,
     checksumSha256: "mock-db-checksum",
     fileKind: "dbc",
-    scopeKind: "vehicle_instance",
-    fleetId: "fleet-1",
-    fleetName: "Validation Fleet",
-    vehicleId: "vehicle-1",
-    vehicleName: "Prototype Platform",
-    vehicleInstanceId: "instance-1",
-    vehicleInstanceName: "Mule 07",
+    scopeKind: "vehicle_type",
+    vehicleTypeId: "type-1",
+    vehicleTypeName: "Prototype Platform",
     uploadedAt: "2026-03-25T12:00:00.000Z",
   },
 ];
 
-const sampleVehicleContext = [
-  {
-    id: "fleet-1",
-    name: "Validation Fleet",
-    slug: "validation-fleet",
-    description: "OEM validation prototypes",
-    createdAt: "2026-03-25T12:00:00.000Z",
-    vehicles: [
-      {
-        id: "vehicle-1",
-        fleetId: "fleet-1",
-        name: "Prototype Platform",
-        slug: "prototype-platform",
-        description: "Primary development vehicle",
-        createdAt: "2026-03-25T12:00:00.000Z",
-        instances: [
-          {
-            id: "instance-1",
-            vehicleId: "vehicle-1",
-            name: "Mule 07",
-            instanceKey: "mule-07",
-            description: "One-off protocol override vehicle",
-            createdAt: "2026-03-25T12:00:00.000Z",
-          },
-        ],
-      },
-    ],
-  },
-];
+const sampleVehicleContext = {
+  fleets: [
+    {
+      id: "fleet-1",
+      name: "Validation Fleet",
+      slug: "validation-fleet",
+      description: "OEM validation prototypes",
+      createdAt: "2026-03-25T12:00:00.000Z",
+      vehicles: [
+        {
+          id: "vehicle-1",
+          fleetId: "fleet-1",
+          vehicleTypeId: "type-1",
+          name: "Mule 07",
+          slug: "mule-07",
+          description: "Primary development vehicle",
+          createdAt: "2026-03-25T12:00:00.000Z",
+        },
+      ],
+    },
+  ],
+  vehicleTypes: [
+    {
+      id: "type-1",
+      name: "Prototype Platform",
+      slug: "prototype-platform",
+      description: "Primary development platform",
+      createdAt: "2026-03-25T12:00:00.000Z",
+    },
+  ],
+};
 
 const meta = {
   title: "Analysis/DataSelectModal",

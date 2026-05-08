@@ -38,6 +38,10 @@ export type MessageDecoding = {
   long_name?: string;
   tag?: string;
   type?: string;
+  /** Signal-template length (in bits). Only meaningful when `fields` is empty. */
+  length?: string;
+  /** Signal-template format. Only meaningful when `fields` is empty. */
+  format?: string;
   fields: MessageField[];
   extra: Record<string, unknown>;
 };
@@ -65,6 +69,8 @@ const DECODING_KNOWN_KEYS = new Set([
   "long_name",
   "tag",
   "type",
+  "length",
+  "format",
   "fields",
 ]);
 
@@ -145,6 +151,8 @@ export function parseDecodingYaml(name: string, raw: string): MessageDecoding {
     long_name: typeof obj.long_name === "string" ? obj.long_name : undefined,
     tag: typeof obj.tag === "string" ? obj.tag : undefined,
     type: typeof obj.type === "string" ? obj.type : undefined,
+    length: obj.length == null ? undefined : String(obj.length),
+    format: typeof obj.format === "string" ? obj.format : undefined,
     fields,
     extra,
   };
@@ -156,10 +164,20 @@ export function serializeDecoding(decoding: MessageDecoding): string {
   out.name = decoding.name;
   if (decoding.tag) out.tag = decoding.tag;
   if (decoding.type) out.type = decoding.type;
+  // Signal-template properties: only emit when there are no fields, otherwise
+  // length/format are field-level concerns and the decoding-level ones are stale.
+  if (decoding.fields.length === 0) {
+    if (decoding.length != null && decoding.length !== "") {
+      const n = Number(decoding.length);
+      out.length = decoding.length.match(/^-?\d+$/) && !Number.isNaN(n) ? n : decoding.length;
+    }
+    if (decoding.format) out.format = decoding.format;
+  }
   for (const [k, v] of Object.entries(decoding.extra)) {
     out[k] = v;
   }
-  out.fields = decoding.fields.map((f) => {
+  if (decoding.fields.length > 0) {
+    out.fields = decoding.fields.map((f) => {
     const entry: Record<string, unknown> = {};
     if (f.name) entry.name = f.name;
     if (f.short_name) entry.short_name = f.short_name;
@@ -200,7 +218,177 @@ export function serializeDecoding(decoding: MessageDecoding): string {
     }
     return entry;
   });
+  }
   return YAML.stringify(out).trimEnd();
+}
+
+export type SignalTemplate = {
+  name: string;
+  long_name?: string;
+  length: string;
+  format?: string;
+  states: MessageFieldState[];
+  extra: Record<string, unknown>;
+};
+
+const TEMPLATE_KNOWN_KEYS = new Set([
+  "name",
+  "long_name",
+  "length",
+  "format",
+  "states",
+]);
+
+export function parseSignalTemplateYaml(name: string, raw: string): SignalTemplate {
+  let doc: unknown;
+  try {
+    doc = raw.trim().length === 0 ? {} : YAML.parse(raw);
+  } catch {
+    doc = {};
+  }
+  const obj = doc && typeof doc === "object" && !Array.isArray(doc) ? (doc as Record<string, unknown>) : {};
+  const rawStates = Array.isArray(obj.states) ? (obj.states as unknown[]) : [];
+  const states: MessageFieldState[] = rawStates.map((entry) => {
+    const s = entry && typeof entry === "object" && !Array.isArray(entry) ? (entry as Record<string, unknown>) : {};
+    return {
+      id: nextId("state"),
+      name: s.name == null ? "" : String(s.name),
+      value: s.value == null ? "" : String(s.value),
+    };
+  });
+  const extra: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (!TEMPLATE_KNOWN_KEYS.has(k)) extra[k] = v;
+  }
+  return {
+    name: typeof obj.name === "string" ? obj.name : name,
+    long_name: typeof obj.long_name === "string" ? obj.long_name : undefined,
+    length: obj.length == null ? "" : String(obj.length),
+    format: typeof obj.format === "string" ? obj.format : undefined,
+    states,
+    extra,
+  };
+}
+
+export function serializeSignalTemplate(tpl: SignalTemplate): string {
+  const out: Record<string, unknown> = {};
+  if (tpl.long_name) out.long_name = tpl.long_name;
+  if (tpl.length !== "") {
+    const n = Number(tpl.length);
+    out.length = tpl.length.match(/^-?\d+$/) && !Number.isNaN(n) ? n : tpl.length;
+  }
+  if (tpl.format) out.format = tpl.format;
+  for (const [k, v] of Object.entries(tpl.extra)) {
+    out[k] = v;
+  }
+  if (tpl.states.length > 0) {
+    out.states = tpl.states.map((s) => {
+      const valNum = Number(s.value);
+      const value = s.value.match(/^-?\d+$/) && !Number.isNaN(valNum)
+        ? valNum
+        : s.value.match(/^0x[0-9a-fA-F]+$/)
+          ? Number.parseInt(s.value, 16)
+          : s.value;
+      return { name: s.name, value };
+    });
+  }
+  return YAML.stringify(out).trimEnd();
+}
+
+/**
+ * Bridge a signal-template body YAML to a synthetic single MessageField for editing
+ * with the existing FieldDetailPanel. The template's name is used as the field's name.
+ */
+export function templateBodyToField(name: string, raw: string): MessageField {
+  let doc: unknown;
+  try {
+    doc = raw.trim().length === 0 ? {} : YAML.parse(raw);
+  } catch {
+    doc = {};
+  }
+  const f = doc && typeof doc === "object" && !Array.isArray(doc) ? (doc as Record<string, unknown>) : {};
+  const rawStates = Array.isArray(f.states) ? (f.states as unknown[]) : [];
+  const states: MessageFieldState[] = rawStates.map((entry) => {
+    const s = entry && typeof entry === "object" && !Array.isArray(entry) ? (entry as Record<string, unknown>) : {};
+    return {
+      id: nextId("state"),
+      name: s.name == null ? "" : String(s.name),
+      value: s.value == null ? "" : String(s.value),
+    };
+  });
+  const extra: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(f)) {
+    if (!FIELD_KNOWN_KEYS.has(k)) extra[k] = v;
+  }
+  const aliases = Array.isArray(f.aliases)
+    ? (f.aliases as unknown[]).map((a) => String(a)).filter((a) => a.length > 0)
+    : undefined;
+  const endianRaw = f.endian == null ? undefined : String(f.endian).toLowerCase();
+  const endian = endianRaw === "little" || endianRaw === "big" ? (endianRaw as "little" | "big") : undefined;
+  return {
+    id: nextId("field"),
+    name,
+    short_name: f.short_name == null ? undefined : String(f.short_name),
+    long_name: f.long_name == null ? undefined : String(f.long_name),
+    tag: f.tag == null ? undefined : String(f.tag),
+    aliases: aliases && aliases.length > 0 ? aliases : undefined,
+    length: f.length == null ? "" : String(f.length),
+    format: f.format == null ? undefined : String(f.format),
+    type: f.type == null ? undefined : String(f.type),
+    enable: f.enable == null ? undefined : String(f.enable),
+    extend: f.extend == null ? undefined : String(f.extend),
+    value: f.value == null ? undefined : String(f.value),
+    start: f.start == null ? undefined : String(f.start),
+    endian,
+    summary: typeof f.summary === "boolean" ? f.summary : undefined,
+    states,
+    extra,
+  };
+}
+
+/**
+ * Inverse of `templateBodyToField`. Returns the YAML body for the template
+ * (without `name` since that lives at the top-level YAML key).
+ */
+export function fieldToTemplateBody(field: MessageField): string {
+  const entry: Record<string, unknown> = {};
+  if (field.short_name) entry.short_name = field.short_name;
+  if (field.long_name) entry.long_name = field.long_name;
+  if (field.tag) entry.tag = field.tag;
+  if (field.aliases && field.aliases.length > 0) entry.aliases = field.aliases;
+  if (field.length !== "") {
+    const asNum = Number(field.length);
+    entry.length = field.length.match(/^-?\d+$/) && !Number.isNaN(asNum) ? asNum : field.length;
+  }
+  if (field.format) entry.format = field.format;
+  if (field.type) entry.type = field.type;
+  if (field.enable) entry.enable = field.enable;
+  if (field.extend) entry.extend = field.extend;
+  if (field.value) {
+    const asNum = Number(field.value);
+    entry.value = field.value.match(/^-?\d+$/) && !Number.isNaN(asNum) ? asNum : field.value;
+  }
+  if (field.start) {
+    const asNum = Number(field.start);
+    entry.start = field.start.match(/^-?\d+$/) && !Number.isNaN(asNum) ? asNum : field.start;
+  }
+  if (field.endian) entry.endian = field.endian;
+  if (field.summary === true) entry.summary = true;
+  for (const [k, v] of Object.entries(field.extra)) {
+    entry[k] = v;
+  }
+  if (field.states.length > 0) {
+    entry.states = field.states.map((s) => {
+      const valNum = Number(s.value);
+      const value = s.value.match(/^-?\d+$/) && !Number.isNaN(valNum)
+        ? valNum
+        : s.value.match(/^0x[0-9a-fA-F]+$/)
+          ? Number.parseInt(s.value, 16)
+          : s.value;
+      return { name: s.name, value };
+    });
+  }
+  return YAML.stringify(entry).trimEnd();
 }
 
 export type ExtendResolution = {
@@ -399,21 +587,42 @@ type Props = {
   decodingNames?: string[];
   signals?: SignalEntry[];
   onOpenExtended?: (name: string) => void;
+  selectedFieldIndex?: number | null;
+  onSelectedFieldIndexChange?: (index: number | null) => void;
+  hideDetailPanel?: boolean;
 };
 
-export function MessageEditor({ decoding, onChange, resolveExtend, decodingNames, signals, onOpenExtended }: Props) {
-  const [selectedFieldId, setSelectedFieldId] = useState<string | null>(
-    decoding.fields[0]?.id ?? null,
+export function MessageEditor({
+  decoding,
+  onChange,
+  resolveExtend,
+  decodingNames,
+  signals,
+  onOpenExtended,
+  selectedFieldIndex: controlledIndex,
+  onSelectedFieldIndexChange,
+  hideDetailPanel,
+}: Props) {
+  const isControlled = controlledIndex !== undefined;
+  const [internalIndex, setInternalIndex] = useState<number | null>(
+    decoding.fields.length > 0 ? 0 : null,
+  );
+  const rawIndex = isControlled ? controlledIndex ?? null : internalIndex;
+  const selectedFieldIndex =
+    rawIndex != null && rawIndex >= 0 && rawIndex < decoding.fields.length ? rawIndex : -1;
+  const setSelectedIndex = useCallback(
+    (next: number | null) => {
+      if (isControlled) {
+        onSelectedFieldIndexChange?.(next);
+      } else {
+        setInternalIndex(next);
+      }
+    },
+    [isControlled, onSelectedFieldIndexChange],
   );
 
   const layout = useMemo(() => computeLayout(decoding.fields, resolveExtend), [decoding.fields, resolveExtend]);
-  const selectedField = useMemo(
-    () => decoding.fields.find((f) => f.id === selectedFieldId) ?? null,
-    [decoding.fields, selectedFieldId],
-  );
-  const selectedFieldIndex = selectedField
-    ? decoding.fields.findIndex((f) => f.id === selectedField.id)
-    : -1;
+  const selectedField = selectedFieldIndex >= 0 ? decoding.fields[selectedFieldIndex] : null;
 
   const updateField = useCallback(
     (id: string, patch: Partial<Omit<MessageField, "id">>) => {
@@ -451,6 +660,7 @@ export function MessageEditor({ decoding, onChange, resolveExtend, decodingNames
 
   const addField = useCallback(() => {
     const id = nextId("field");
+    const newIndex = decoding.fields.length;
     onChange({
       ...decoding,
       fields: [
@@ -466,8 +676,8 @@ export function MessageEditor({ decoding, onChange, resolveExtend, decodingNames
         },
       ],
     });
-    setSelectedFieldId(id);
-  }, [decoding, onChange]);
+    setSelectedIndex(newIndex);
+  }, [decoding, onChange, setSelectedIndex]);
 
   const updateState = useCallback(
     (fieldId: string, stateId: string, patch: Partial<Omit<MessageFieldState, "id">>) => {
@@ -511,45 +721,46 @@ export function MessageEditor({ decoding, onChange, resolveExtend, decodingNames
 
   return (
     <div className="space-y-2">
-      <div className="grid gap-2 md:grid-cols-3">
-        <div>
-          <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Long name</label>
-          <input
-            value={decoding.long_name ?? ""}
-            onChange={(event) => onChange({ ...decoding, long_name: event.target.value || undefined })}
-            placeholder="Internet Control Message Protocol"
-            className="mt-1 h-8 w-full border border-border bg-background/70 px-2 text-[12px] outline-none transition-colors focus:border-primary/40"
-          />
-        </div>
-        <div>
-          <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Tag</label>
-          <input
-            value={decoding.tag ?? ""}
-            onChange={(event) => onChange({ ...decoding, tag: event.target.value || undefined })}
-            placeholder="icmp"
-            className="mt-1 h-8 w-full border border-border bg-background/70 px-2 font-mono text-[12px] outline-none transition-colors focus:border-primary/40"
-          />
-        </div>
-        <div>
-          <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Type</label>
-          <select
-            value={decoding.type ?? ""}
-            onChange={(event) => {
-              const next = event.target.value;
-              onChange({ ...decoding, type: next === "" ? undefined : next });
-            }}
-            className="mt-1 h-8 w-full border border-border bg-background/70 px-1.5 text-[12px] outline-none transition-colors focus:border-primary/40"
-          >
-            <option value="">{VARIABLE_TYPE_LABEL} (default)</option>
-            <option value="group">group</option>
-            <option value="hook">hook</option>
-            <option value="derived-message">derived-message</option>
-            <option value="lua">lua</option>
-          </select>
-        </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Long</span>
+        <input
+          value={decoding.long_name ?? ""}
+          onChange={(event) => onChange({ ...decoding, long_name: event.target.value || undefined })}
+          placeholder="Internet Control Message Protocol"
+          className="h-6 min-w-[160px] flex-1 border border-border bg-background/70 px-1.5 text-[11px] outline-none transition-colors focus:border-primary/40"
+        />
+        <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Tag</span>
+        <input
+          value={decoding.tag ?? ""}
+          onChange={(event) => onChange({ ...decoding, tag: event.target.value || undefined })}
+          placeholder="icmp"
+          className="h-6 w-24 border border-border bg-background/70 px-1.5 font-mono text-[11px] outline-none transition-colors focus:border-primary/40"
+        />
+        <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Type</span>
+        <select
+          value={decoding.type ?? ""}
+          onChange={(event) => {
+            const next = event.target.value;
+            onChange({ ...decoding, type: next === "" ? undefined : next });
+          }}
+          className="h-6 border border-border bg-background/70 px-1 text-[11px] outline-none transition-colors focus:border-primary/40"
+        >
+          <option value="">{VARIABLE_TYPE_LABEL}</option>
+          <option value="group">group</option>
+          <option value="hook">hook</option>
+          <option value="derived-message">derived-message</option>
+          <option value="lua">lua</option>
+        </select>
       </div>
 
-      <div className="grid gap-2 lg:grid-cols-[minmax(0,1fr)_360px]">
+      {decoding.fields.length === 0 && (decoding.length || decoding.format) ? (
+        <div className="border border-dashed border-amber-400/40 bg-amber-500/5 px-3 py-2 text-[11px] text-amber-200">
+          This decoding has no fields but defines <code className="font-mono">length</code>/<code className="font-mono">format</code>.
+          It should probably be a <strong>Signal Template</strong>. Save the protocol to migrate automatically.
+        </div>
+      ) : null}
+
+      <div className={`grid gap-2 ${hideDetailPanel ? "" : "lg:grid-cols-[minmax(0,1fr)_360px]"}`}>
         <div className="border border-border bg-background/40 p-2">
           <div className="mb-2 flex items-center justify-between gap-2">
             <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
@@ -573,30 +784,32 @@ export function MessageEditor({ decoding, onChange, resolveExtend, decodingNames
           ) : (
             <BitDiagram
               layout={layout}
-              selectedFieldId={selectedFieldId}
-              onSelect={setSelectedFieldId}
+              selectedFieldIndex={selectedFieldIndex}
+              onSelect={(idx) => setSelectedIndex(idx)}
               decodingNames={decodingNames}
               onOpenExtended={onOpenExtended}
             />
           )}
         </div>
 
-        <FieldDetailPanel
-          field={selectedField}
-          fieldIndex={selectedFieldIndex}
-          totalFields={decoding.fields.length}
-          paletteClass={selectedFieldIndex >= 0 ? paletteFor(selectedFieldIndex) : ""}
-          resolveExtend={resolveExtend}
-          decodingNames={decodingNames}
-          signals={signals}
-          onChange={(patch) => selectedField && updateField(selectedField.id, patch)}
-          onRemove={() => selectedField && removeField(selectedField.id)}
-          onMove={(dir) => selectedField && moveField(selectedField.id, dir)}
-          onAddState={() => selectedField && addState(selectedField.id)}
-          onUpdateState={(stateId, patch) => selectedField && updateState(selectedField.id, stateId, patch)}
-          onRemoveState={(stateId) => selectedField && removeState(selectedField.id, stateId)}
-          onOpenExtended={onOpenExtended}
-        />
+        {hideDetailPanel ? null : (
+          <FieldDetailPanel
+            field={selectedField}
+            fieldIndex={selectedFieldIndex}
+            totalFields={decoding.fields.length}
+            paletteClass={selectedFieldIndex >= 0 ? paletteFor(selectedFieldIndex) : ""}
+            resolveExtend={resolveExtend}
+            decodingNames={decodingNames}
+            signals={signals}
+            onChange={(patch) => selectedField && updateField(selectedField.id, patch)}
+            onRemove={() => selectedField && removeField(selectedField.id)}
+            onMove={(dir) => selectedField && moveField(selectedField.id, dir)}
+            onAddState={() => selectedField && addState(selectedField.id)}
+            onUpdateState={(stateId, patch) => selectedField && updateState(selectedField.id, stateId, patch)}
+            onRemoveState={(stateId) => selectedField && removeState(selectedField.id, stateId)}
+            onOpenExtended={onOpenExtended}
+          />
+        )}
       </div>
     </div>
   );
@@ -949,7 +1162,7 @@ function FieldDetailPanel({
                 No enumerated values.
               </div>
             ) : (
-              <div className="space-y-1">
+              <div className="max-h-64 space-y-1 overflow-y-auto pr-1">
                 {field.states.map((state) => (
                   <div key={state.id} className="grid grid-cols-[80px_minmax(0,1fr)_24px] items-center gap-1.5">
                     <input
@@ -982,17 +1195,132 @@ function FieldDetailPanel({
   );
 }
 
+type SharedFieldDetailPanelProps = {
+  decoding: MessageDecoding;
+  onChange: (next: MessageDecoding) => void;
+  fieldIndex: number | null;
+  resolveExtend?: ExtendResolver;
+  decodingNames?: string[];
+  signals?: SignalEntry[];
+  onOpenExtended?: (name: string) => void;
+  onClearSelection?: () => void;
+};
+
+export function SharedFieldDetailPanel({
+  decoding,
+  onChange,
+  fieldIndex,
+  resolveExtend,
+  decodingNames,
+  signals,
+  onOpenExtended,
+  onClearSelection,
+}: SharedFieldDetailPanelProps) {
+  const validIndex =
+    fieldIndex != null && fieldIndex >= 0 && fieldIndex < decoding.fields.length ? fieldIndex : -1;
+  const selectedField = validIndex >= 0 ? decoding.fields[validIndex] : null;
+
+  const updateField = useCallback(
+    (id: string, patch: Partial<Omit<MessageField, "id">>) => {
+      onChange({
+        ...decoding,
+        fields: decoding.fields.map((f) => (f.id === id ? { ...f, ...patch } : f)),
+      });
+    },
+    [decoding, onChange],
+  );
+  const removeField = useCallback(
+    (id: string) => {
+      onChange({
+        ...decoding,
+        fields: decoding.fields.filter((f) => f.id !== id),
+      });
+      onClearSelection?.();
+    },
+    [decoding, onChange, onClearSelection],
+  );
+  const moveField = useCallback(
+    (id: string, direction: -1 | 1) => {
+      const index = decoding.fields.findIndex((f) => f.id === id);
+      if (index < 0) return;
+      const target = index + direction;
+      if (target < 0 || target >= decoding.fields.length) return;
+      const next = decoding.fields.slice();
+      const [item] = next.splice(index, 1);
+      next.splice(target, 0, item);
+      onChange({ ...decoding, fields: next });
+    },
+    [decoding, onChange],
+  );
+  const updateState = useCallback(
+    (fieldId: string, stateId: string, patch: Partial<Omit<MessageFieldState, "id">>) => {
+      onChange({
+        ...decoding,
+        fields: decoding.fields.map((f) =>
+          f.id === fieldId
+            ? { ...f, states: f.states.map((s) => (s.id === stateId ? { ...s, ...patch } : s)) }
+            : f,
+        ),
+      });
+    },
+    [decoding, onChange],
+  );
+  const addState = useCallback(
+    (fieldId: string) => {
+      onChange({
+        ...decoding,
+        fields: decoding.fields.map((f) =>
+          f.id === fieldId
+            ? { ...f, states: [...f.states, { id: nextId("state"), name: "", value: "" }] }
+            : f,
+        ),
+      });
+    },
+    [decoding, onChange],
+  );
+  const removeState = useCallback(
+    (fieldId: string, stateId: string) => {
+      onChange({
+        ...decoding,
+        fields: decoding.fields.map((f) =>
+          f.id === fieldId ? { ...f, states: f.states.filter((s) => s.id !== stateId) } : f,
+        ),
+      });
+    },
+    [decoding, onChange],
+  );
+
+  return (
+    <FieldDetailPanel
+      field={selectedField}
+      fieldIndex={validIndex}
+      totalFields={decoding.fields.length}
+      paletteClass={validIndex >= 0 ? paletteFor(validIndex) : ""}
+      resolveExtend={resolveExtend}
+      decodingNames={decodingNames}
+      signals={signals}
+      onChange={(patch) => selectedField && updateField(selectedField.id, patch)}
+      onRemove={() => selectedField && removeField(selectedField.id)}
+      onMove={(dir) => selectedField && moveField(selectedField.id, dir)}
+      onAddState={() => selectedField && addState(selectedField.id)}
+      onUpdateState={(stateId, patch) => selectedField && updateState(selectedField.id, stateId, patch)}
+      onRemoveState={(stateId) => selectedField && removeState(selectedField.id, stateId)}
+      onOpenExtended={onOpenExtended}
+    />
+  );
+}
+
 
 function BitDiagram({
   layout,
-  selectedFieldId,
+  selectedFieldIndex,
   onSelect,
   decodingNames,
   onOpenExtended,
 }: {
   layout: Layout;
-  selectedFieldId: string | null;
-  onSelect: (id: string) => void;
+  selectedFieldIndex: number;
+  onSelect: (index: number) => void;
   decodingNames?: string[];
   onOpenExtended?: (name: string) => void;
 }) {
@@ -1078,7 +1406,7 @@ function BitDiagram({
           <BitRow
             key={row.rowIndex}
             row={row}
-            selectedFieldId={selectedFieldId}
+            selectedFieldIndex={selectedFieldIndex}
             hoveredFieldId={hover?.fieldId ?? null}
             onHover={(cellIndex, fieldId, rect) => {
               if (cellIndex == null || fieldId == null || !rect) {
@@ -1131,7 +1459,7 @@ function BitDiagram({
 
 function BitRow({
   row,
-  selectedFieldId,
+  selectedFieldIndex,
   hoveredFieldId,
   onHover,
   onSelect,
@@ -1139,10 +1467,10 @@ function BitRow({
   rowWidth,
 }: {
   row: LayoutRow;
-  selectedFieldId: string | null;
+  selectedFieldIndex: number;
   hoveredFieldId: string | null;
   onHover: (cellIndex: number | null, fieldId: string | null, rect: DOMRect | null) => void;
-  onSelect: (id: string) => void;
+  onSelect: (index: number) => void;
   gutterWidth: number;
   rowWidth: number;
 }) {
@@ -1177,13 +1505,13 @@ function BitRow({
               );
             }
             const cellIndex = row.cells.indexOf(cell);
-            const selected = cell.field.id === selectedFieldId;
+            const selected = cell.fieldIndex === selectedFieldIndex;
             const hovered = cell.field.id === hoveredFieldId;
             items.push(
               <button
                 type="button"
                 key={`${cell.field.id}-${laneIdx}-${cell.startBit}`}
-                onClick={() => onSelect(cell.field.id)}
+                onClick={() => onSelect(cell.fieldIndex)}
                 onMouseEnter={(event) => onHover(cellIndex, cell.field.id, event.currentTarget.getBoundingClientRect())}
                 onMouseLeave={() => onHover(null, null, null)}
                 onFocus={(event) => onHover(cellIndex, cell.field.id, event.currentTarget.getBoundingClientRect())}

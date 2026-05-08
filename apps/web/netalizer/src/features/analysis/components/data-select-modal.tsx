@@ -17,7 +17,7 @@ import {
   listVehicleContext,
   uploadCapture,
 } from "@/features/analysis/lib/parser-client";
-import type { CaptureRecord, CaptureSession, FleetRecord, ProtocolDatabaseRecord } from "@/features/analysis/types/analysis";
+import type { CaptureRecord, CaptureSession, FleetRecord, ProtocolDatabaseRecord, VehicleTypeRecord } from "@/features/analysis/types/analysis";
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -52,32 +52,28 @@ export function DataSelectModal({
   const [captures, setCaptures] = useState<CaptureRecord[]>([]);
   const [databases, setDatabases] = useState<ProtocolDatabaseRecord[]>([]);
   const [fleets, setFleets] = useState<FleetRecord[]>([]);
+  const [_vehicleTypes, setVehicleTypes] = useState<VehicleTypeRecord[]>([]);
   const [selectedFleetId, setSelectedFleetId] = useState("");
   const [selectedVehicleId, setSelectedVehicleId] = useState("");
-  const [selectedVehicleInstanceId, setSelectedVehicleInstanceId] = useState("");
 
   const vehicleOptions = useMemo(() => {
     const fleet = fleets.find((item) => item.id === selectedFleetId);
     return fleet ? fleet.vehicles : fleets.flatMap((item) => item.vehicles);
   }, [fleets, selectedFleetId]);
 
-  const instanceOptions = useMemo(() => {
-    const vehicle = vehicleOptions.find((item) => item.id === selectedVehicleId);
-    return vehicle ? vehicle.instances : vehicleOptions.flatMap((item) => item.instances);
-  }, [selectedVehicleId, vehicleOptions]);
-
   const refresh = useCallback(async () => {
     setCapturesPending(true);
     setCapturesError(null);
     try {
-      const [captureList, databaseList, hierarchy] = await Promise.all([
+      const [captureList, databaseList, context] = await Promise.all([
         listCaptures(),
         listProtocolDatabases().catch(() => []),
-        listVehicleContext().catch(() => []),
+        listVehicleContext().catch(() => ({ fleets: [] as FleetRecord[], vehicleTypes: [] as VehicleTypeRecord[] })),
       ]);
       setCaptures(captureList);
       setDatabases(databaseList);
-      setFleets(hierarchy);
+      setFleets(context.fleets);
+      setVehicleTypes(context.vehicleTypes);
     } catch (caught) {
       setCapturesError(
         caught instanceof Error ? caught.message : "Unable to load captures",
@@ -98,7 +94,7 @@ export function DataSelectModal({
       setCaptureError(null);
       try {
         const session = await uploadCapture(file, {
-          vehicleInstanceId: selectedVehicleInstanceId || undefined,
+          vehicleId: selectedVehicleId || undefined,
         });
         onSelectSession(session);
       } catch (caught) {
@@ -109,7 +105,7 @@ export function DataSelectModal({
         setCaptureLoading(false);
       }
     },
-    [onSelectSession, selectedVehicleInstanceId],
+    [onSelectSession, selectedVehicleId],
   );
 
   const openCapture = useCallback(
@@ -228,7 +224,7 @@ export function DataSelectModal({
               <div className="mt-4 rounded-2xl border border-border bg-card/35 p-4">
                 <div className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Decode Vehicle Context</div>
                 <div className="mt-2 text-[12px] text-muted-foreground">
-                  Select a development instance to load fleet, vehicle, and instance-specific protocol overlays for this capture.
+                  Select a vehicle to load fleet and vehicle-type-specific protocol overlays for this capture.
                 </div>
 
                 <div className="mt-3 grid gap-3">
@@ -239,8 +235,6 @@ export function DataSelectModal({
                       setSelectedFleetId(fleetId);
                       const firstVehicle = fleets.find((fleet) => fleet.id === fleetId)?.vehicles[0]?.id ?? "";
                       setSelectedVehicleId(firstVehicle);
-                      const firstInstance = fleets.find((fleet) => fleet.id === fleetId)?.vehicles[0]?.instances[0]?.id ?? "";
-                      setSelectedVehicleInstanceId(firstInstance);
                     }}
                     className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
                   >
@@ -252,28 +246,12 @@ export function DataSelectModal({
 
                   <select
                     value={selectedVehicleId}
-                    onChange={(event) => {
-                      const vehicleId = event.target.value;
-                      setSelectedVehicleId(vehicleId);
-                      const firstInstance = vehicleOptions.find((vehicle) => vehicle.id === vehicleId)?.instances[0]?.id ?? "";
-                      setSelectedVehicleInstanceId(firstInstance);
-                    }}
+                    onChange={(event) => setSelectedVehicleId(event.target.value)}
                     className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
                   >
                     <option value="">No vehicle scope</option>
                     {vehicleOptions.map((vehicle) => (
                       <option key={vehicle.id} value={vehicle.id}>{vehicle.name}</option>
-                    ))}
-                  </select>
-
-                  <select
-                    value={selectedVehicleInstanceId}
-                    onChange={(event) => setSelectedVehicleInstanceId(event.target.value)}
-                    className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
-                  >
-                    <option value="">Use baseline protocols only</option>
-                    {instanceOptions.map((instance) => (
-                      <option key={instance.id} value={instance.id}>{instance.name}</option>
                     ))}
                   </select>
                 </div>
@@ -340,10 +318,10 @@ export function DataSelectModal({
                             <span>{capture.totalMessageCount} msgs</span>
                             <span>•</span>
                             <span>{new Date(capture.uploadedAt).toLocaleString()}</span>
-                            {capture.vehicleInstanceName || capture.vehicleName || capture.fleetName ? (
+                            {capture.vehicleName || capture.vehicleTypeName || capture.fleetName ? (
                               <>
                                 <span>•</span>
-                                <span>{capture.vehicleInstanceName || capture.vehicleName || capture.fleetName}</span>
+                                <span>{capture.vehicleName || capture.vehicleTypeName || capture.fleetName}</span>
                               </>
                             ) : null}
                           </div>

@@ -1,4 +1,4 @@
-import { CarFront, FileArchive, FileUp, Network, Rows3, Settings2, Waves } from "lucide-react";
+import { Activity, CarFront, FileArchive, FileUp, Network, Rows3, Settings2, Waves } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -11,7 +11,7 @@ function formatBytes(bytes?: number | null) {
 }
 
 type AnalysisShellProps = {
-  active: "messages" | "signals" | "vehicles" | "protocols" | "settings";
+  active: "messages" | "signals" | "fleets" | "captures" | "protocols" | "settings";
   capture?: {
     fileName: string;
     fileSize: number;
@@ -24,7 +24,8 @@ type AnalysisShellProps = {
 };
 
 const navItems = [
-  { key: "vehicles", to: "/vehicles", label: "Workspace", icon: CarFront },
+  { key: "fleets", to: "/fleets", label: "Fleet", icon: CarFront },
+  { key: "captures", to: "/captures", label: "Captures", icon: Activity },
   { key: "protocols", to: "/protocols", label: "Protocols", icon: FileArchive },
   { key: "messages", to: "/messages", label: "Messages", icon: Rows3 },
   { key: "signals", to: "/signals", label: "Signals", icon: Waves },
@@ -34,7 +35,6 @@ export function AnalysisShell({
   active,
   capture,
   selectionSummary,
-  hasVehicleDataSelection = true,
   onOpenDataSelect,
   children,
 }: AnalysisShellProps) {
@@ -52,21 +52,6 @@ export function AnalysisShell({
           <nav className="flex shrink-0 items-center rounded-lg border border-border/80 bg-background/65 p-1 shadow-sm">
             {navItems.map((item) => {
               const Icon = item.icon;
-              const isDisabled =
-                (item.key === "messages" || item.key === "signals") && !hasVehicleDataSelection;
-
-              if (isDisabled) {
-                return (
-                  <span
-                    key={item.key}
-                    className="inline-flex h-7 items-center gap-1.5 rounded-md border border-transparent px-3 text-[11px] font-medium text-muted-foreground/55"
-                    aria-disabled="true"
-                  >
-                    <Icon className="h-3 w-3" />
-                    {item.label}
-                  </span>
-                );
-              }
 
               return (
                 <NavLink

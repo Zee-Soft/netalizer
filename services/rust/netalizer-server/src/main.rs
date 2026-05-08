@@ -33,12 +33,12 @@ use protocol_to_hook::{ExpressionValue, gen_expression, validate_expression};
 use repository::{
     CaptureDecodeSectorWrite, DbCapture, DbCaptureDecodeSector, DbFleet, DbGroupMember,
     DbGroupMembership, DbProtocolDatabase, DbScopedTeamAccess, DbScopedUserAccess, DbUser,
-    DbVehicle, DbVehicleInstance, Repository, ScopedAccessPolicy,
+    DbVehicle, DbVehicleType, Repository, ScopedAccessPolicy,
 };
 use response::{
     AccessPolicyDto, AddGroupMemberRequestDto, AddTeamMemberRequestDto, CaptureGroupGrantDto,
     CaptureRecordDto, CreateFleetRequestDto, CreateGroupRequestDto, CreateTeamRequestDto,
-    CreateVehicleInstanceRequestDto, CreateVehicleRequestDto, ErrorResponseDto,
+    CreateVehicleRequestDto, CreateVehicleTypeRequestDto, ErrorResponseDto,
     EvaluateCaptureSignalPointDto, EvaluateCaptureSignalRequestDto,
     EvaluateCaptureSignalResponseDto, EvaluateExpressionRequestDto, EvaluateExpressionResponseDto,
     EvaluateSignalPointDto, EvaluateSignalRequestDto, EvaluateSignalResponseDto,
@@ -48,8 +48,8 @@ use response::{
     ParsedMessageDto, PermissionLevelDto, ProtocolDatabaseRecordDto, ProtocolSummaryDto,
     ScopedTeamAccessDto, ScopedUserAccessDto, ShareCaptureWithGroupRequestDto, SignalNodeDto,
     SignalValueDto, TeamDto, TeamMemberDto, UploadCaptureResponseDto,
-    UploadProtocolDatabaseRequestDto, UploadProtocolDatabaseResponseDto, VehicleInstanceRecordDto,
-    VehicleRecordDto,
+    UploadProtocolDatabaseRequestDto, UploadProtocolDatabaseResponseDto, VehicleRecordDto,
+    VehicleTypeRecordDto, VehicleContextResponseDto,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -92,7 +92,12 @@ struct AppState {
         grant_vehicle_user_access,
         list_vehicle_team_access,
         grant_vehicle_team_access,
-        create_vehicle_instance,
+        create_vehicle_type,
+        list_vehicle_types,
+        list_vehicle_type_user_access,
+        grant_vehicle_type_user_access,
+        list_vehicle_type_team_access,
+        grant_vehicle_type_team_access,
         list_captures,
         delete_capture,
         parse_saved_capture,
@@ -112,7 +117,7 @@ struct AppState {
         UploadProtocolDatabaseRequestDto,
         CreateFleetRequestDto,
         CreateVehicleRequestDto,
-        CreateVehicleInstanceRequestDto,
+        CreateVehicleTypeRequestDto,
         ParsedCaptureDto,
         ParsedMessageDto,
         ProtocolSummaryDto,
@@ -134,7 +139,8 @@ struct AppState {
         ProtocolDatabaseRecordDto,
         FleetRecordDto,
         VehicleRecordDto,
-        VehicleInstanceRecordDto,
+        VehicleTypeRecordDto,
+        VehicleContextResponseDto,
         ScopedUserAccessDto,
         UploadCaptureResponseDto,
         UploadProtocolDatabaseResponseDto,
@@ -181,17 +187,15 @@ struct UploadedMultipartPayload {
 
 #[derive(Debug, Clone, Copy, Default)]
 struct VehicleScopeContext {
-    fleet_id: Option<Uuid>,
     vehicle_id: Option<Uuid>,
-    vehicle_instance_id: Option<Uuid>,
+    vehicle_type_id: Option<Uuid>,
 }
 
 impl VehicleScopeContext {
-    fn from_instance(instance: &DbVehicleInstance) -> Self {
+    fn from_vehicle(vehicle: &DbVehicle) -> Self {
         Self {
-            fleet_id: Some(instance.fleet_id),
-            vehicle_id: Some(instance.vehicle_id),
-            vehicle_instance_id: Some(instance.id),
+            vehicle_id: Some(vehicle.id),
+            vehicle_type_id: Some(vehicle.vehicle_type_id),
         }
     }
 }
@@ -292,8 +296,16 @@ async fn main() -> Result<()> {
             get(list_vehicle_team_access).post(grant_vehicle_team_access),
         )
         .route(
-            "/vehicle-instances",
-            axum::routing::post(create_vehicle_instance),
+            "/vehicle-types",
+            get(list_vehicle_types).post(create_vehicle_type),
+        )
+        .route(
+            "/vehicle-types/:vehicle_type_id/users",
+            get(list_vehicle_type_user_access).post(grant_vehicle_type_user_access),
+        )
+        .route(
+            "/vehicle-types/:vehicle_type_id/teams",
+            get(list_vehicle_type_team_access).post(grant_vehicle_type_team_access),
         )
         .route("/captures", get(list_captures).post(upload_capture))
         .route("/captures/:capture_id/parsed", get(parse_saved_capture))
@@ -628,26 +640,26 @@ async fn upload_capture(
 ) -> ApiResult<impl IntoResponse> {
     let current_user = require_authenticated_user(&headers, &state).await?;
     let upload = read_multipart_upload(multipart).await?;
-    let vehicle_scope = if let Some(vehicle_instance_id) =
-        parse_optional_uuid_field(&upload.fields, "vehicleInstanceId")?
+    let vehicle_scope = if let Some(vehicle_id) =
+        parse_optional_uuid_field(&upload.fields, "vehicleId")?
     {
+        let vehicle = state
+            .repository
+            .get_vehicle(vehicle_id, current_user.record.id)
+            .await
+            .map_err(internal_error)?
+            .ok_or_else(|| bad_request_error("Selected vehicle was not found"))?;
         if !state
             .repository
-            .user_can_write_vehicle_instance(vehicle_instance_id, current_user.record.id)
+            .user_can_write_vehicle(vehicle_id, current_user.record.id)
             .await
             .map_err(internal_error)?
         {
             return Err(forbidden_error(
-                "You do not have permission to upload captures for this vehicle version",
+                "You do not have permission to upload captures for this vehicle",
             ));
         }
-        let instance = state
-            .repository
-            .get_vehicle_instance(vehicle_instance_id, current_user.record.id)
-            .await
-            .map_err(internal_error)?
-            .ok_or_else(|| bad_request_error("Selected vehicle instance was not found"))?;
-        VehicleScopeContext::from_instance(&instance)
+        VehicleScopeContext::from_vehicle(&vehicle)
     } else {
         VehicleScopeContext::default()
     };
@@ -678,7 +690,7 @@ async fn upload_capture(
             state.storage.bucket(),
             &s3_key,
             &checksum_sha256,
-            vehicle_scope.vehicle_instance_id,
+            vehicle_scope.vehicle_id,
         )
         .await
         .map_err(internal_error)?;
@@ -728,10 +740,10 @@ async fn upload_capture(
     get,
     path = "/vehicle-context",
     tag = "netalizer_server",
-    summary = "List fleets, vehicles, and vehicle instances",
-    description = "Returns the authenticated caller's persisted fleet hierarchy so protocol overlays and decode selection can target a whole fleet, a vehicle, or a specific instance.",
+    summary = "List fleets, vehicles, and vehicle types",
+    description = "Returns the authenticated caller's persisted fleet hierarchy and vehicle types so protocol overlays and decode selection can target a fleet, a vehicle, or a vehicle type.",
     responses(
-        (status = 200, description = "The fleet hierarchy was loaded successfully.", body = [FleetRecordDto]),
+        (status = 200, description = "The fleet hierarchy was loaded successfully.", body = VehicleContextResponseDto),
         (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
         (status = 500, description = "The service failed while loading the fleet hierarchy.", body = ErrorResponseDto)
     )
@@ -751,27 +763,18 @@ async fn list_vehicle_context(
         .list_vehicles_for_user(current_user.record.id)
         .await
         .map_err(internal_error)?;
-    let instances = state
+    let vehicle_types = state
         .repository
-        .list_vehicle_instances_for_user(current_user.record.id)
+        .list_vehicle_types_for_user(current_user.record.id)
         .await
         .map_err(internal_error)?;
 
-    let mut instances_by_vehicle: HashMap<Uuid, Vec<VehicleInstanceRecordDto>> = HashMap::new();
-    for instance in instances {
-        instances_by_vehicle
-            .entry(instance.vehicle_id)
-            .or_default()
-            .push(map_vehicle_instance_record(&instance));
-    }
-
     let mut vehicles_by_fleet: HashMap<Uuid, Vec<VehicleRecordDto>> = HashMap::new();
     for vehicle in vehicles {
-        let vehicle_instances = instances_by_vehicle.remove(&vehicle.id).unwrap_or_default();
         vehicles_by_fleet
             .entry(vehicle.fleet_id)
             .or_default()
-            .push(map_vehicle_record(&vehicle, vehicle_instances));
+            .push(map_vehicle_record(&vehicle));
     }
 
     let hierarchy = fleets
@@ -782,7 +785,18 @@ async fn list_vehicle_context(
         })
         .collect::<Vec<_>>();
 
-    Ok((StatusCode::OK, Json(hierarchy)))
+    let vehicle_types = vehicle_types
+        .iter()
+        .map(map_vehicle_type_record)
+        .collect::<Vec<_>>();
+
+    Ok((
+        StatusCode::OK,
+        Json(VehicleContextResponseDto {
+            fleets: hierarchy,
+            vehicle_types,
+        }),
+    ))
 }
 
 #[utoipa::path(
@@ -1081,6 +1095,7 @@ async fn create_vehicle(
 ) -> ApiResult<impl IntoResponse> {
     let current_user = require_authenticated_user(&headers, &state).await?;
     let fleet_id = parse_uuid_value(&request.fleet_id, "fleetId")?;
+    let vehicle_type_id = parse_uuid_value(&request.vehicle_type_id, "vehicleTypeId")?;
     if !state
         .repository
         .user_can_write_fleet(fleet_id, current_user.record.id)
@@ -1091,6 +1106,15 @@ async fn create_vehicle(
             "You do not have permission to add vehicles to this fleet",
         ));
     }
+    if state
+        .repository
+        .get_vehicle_type(vehicle_type_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+        .is_none()
+    {
+        return Err(bad_request_error("Selected vehicle type was not found"));
+    }
     let name = require_non_empty_text(&request.name, "name")?;
     let slug = require_non_empty_text(&request.slug, "slug")?;
     let vehicle = state
@@ -1098,6 +1122,7 @@ async fn create_vehicle(
         .create_vehicle(
             current_user.record.id,
             fleet_id,
+            vehicle_type_id,
             name,
             slug,
             request
@@ -1111,7 +1136,7 @@ async fn create_vehicle(
 
     Ok((
         StatusCode::CREATED,
-        Json(map_vehicle_record(&vehicle, Vec::new())),
+        Json(map_vehicle_record(&vehicle)),
     ))
 }
 
@@ -1351,43 +1376,31 @@ async fn grant_vehicle_team_access(
 
 #[utoipa::path(
     post,
-    path = "/vehicle-instances",
+    path = "/vehicle-types",
     tag = "netalizer_server",
-    summary = "Create a vehicle instance",
-    request_body = CreateVehicleInstanceRequestDto,
+    summary = "Create a vehicle type",
+    request_body = CreateVehicleTypeRequestDto,
     responses(
-        (status = 201, description = "The vehicle instance was created successfully.", body = VehicleInstanceRecordDto),
+        (status = 201, description = "The vehicle type was created successfully.", body = VehicleTypeRecordDto),
         (status = 400, description = "The request was invalid.", body = ErrorResponseDto),
         (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
-        (status = 500, description = "The service failed while creating the vehicle instance.", body = ErrorResponseDto)
+        (status = 500, description = "The service failed while creating the vehicle type.", body = ErrorResponseDto)
     )
 )]
-async fn create_vehicle_instance(
+async fn create_vehicle_type(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(request): Json<CreateVehicleInstanceRequestDto>,
+    Json(request): Json<CreateVehicleTypeRequestDto>,
 ) -> ApiResult<impl IntoResponse> {
     let current_user = require_authenticated_user(&headers, &state).await?;
-    let vehicle_id = parse_uuid_value(&request.vehicle_id, "vehicleId")?;
-    if !state
-        .repository
-        .user_can_write_vehicle(vehicle_id, current_user.record.id)
-        .await
-        .map_err(internal_error)?
-    {
-        return Err(forbidden_error(
-            "You do not have permission to add vehicle versions to this vehicle",
-        ));
-    }
     let name = require_non_empty_text(&request.name, "name")?;
-    let instance_key = require_non_empty_text(&request.instance_key, "instanceKey")?;
-    let instance = state
+    let slug = require_non_empty_text(&request.slug, "slug")?;
+    let vehicle_type = state
         .repository
-        .create_vehicle_instance(
+        .create_vehicle_type(
             current_user.record.id,
-            vehicle_id,
             name,
-            instance_key,
+            slug,
             request
                 .description
                 .as_deref()
@@ -1399,8 +1412,257 @@ async fn create_vehicle_instance(
 
     Ok((
         StatusCode::CREATED,
-        Json(map_vehicle_instance_record(&instance)),
+        Json(map_vehicle_type_record(&vehicle_type)),
     ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/vehicle-types",
+    tag = "netalizer_server",
+    summary = "List vehicle types",
+    responses(
+        (status = 200, description = "Vehicle types were listed successfully.", body = [VehicleTypeRecordDto]),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while loading vehicle types.", body = ErrorResponseDto)
+    )
+)]
+async fn list_vehicle_types(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let vehicle_types = state
+        .repository
+        .list_vehicle_types_for_user(current_user.record.id)
+        .await
+        .map_err(internal_error)?;
+    let response = vehicle_types
+        .iter()
+        .map(map_vehicle_type_record)
+        .collect::<Vec<_>>();
+    Ok((StatusCode::OK, Json(response)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/vehicle-types/{vehicle_type_id}/users",
+    tag = "netalizer_server",
+    summary = "List vehicle type user access",
+    params(
+        ("vehicle_type_id" = String, Path, description = "Vehicle type id whose user grants should be listed.")
+    ),
+    responses(
+        (status = 200, description = "Grants loaded successfully.", body = [ScopedUserAccessDto]),
+        (status = 401, description = "Not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "Not allowed to manage this vehicle type.", body = ErrorResponseDto),
+        (status = 500, description = "Service failed.", body = ErrorResponseDto)
+    )
+)]
+async fn list_vehicle_type_user_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(vehicle_type_id): AxumPath<Uuid>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_vehicle_type(vehicle_type_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this vehicle type",
+        ));
+    }
+    let grants = state
+        .repository
+        .list_vehicle_type_user_access(vehicle_type_id)
+        .await
+        .map_err(internal_error)?;
+    Ok((
+        StatusCode::OK,
+        Json(
+            grants
+                .into_iter()
+                .map(map_scoped_user_access)
+                .collect::<ApiResult<Vec<_>>>()?,
+        ),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/vehicle-types/{vehicle_type_id}/users",
+    tag = "netalizer_server",
+    summary = "Grant or update vehicle type user access",
+    params(
+        ("vehicle_type_id" = String, Path, description = "Vehicle type id receiving the grant.")
+    ),
+    request_body = GrantScopedUserAccessRequestDto,
+    responses(
+        (status = 204, description = "Grant updated successfully."),
+        (status = 400, description = "Invalid request body.", body = ErrorResponseDto),
+        (status = 401, description = "Not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "Not allowed.", body = ErrorResponseDto),
+        (status = 500, description = "Service failed.", body = ErrorResponseDto)
+    )
+)]
+async fn grant_vehicle_type_user_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(vehicle_type_id): AxumPath<Uuid>,
+    Json(request): Json<GrantScopedUserAccessRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_vehicle_type(vehicle_type_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this vehicle type",
+        ));
+    }
+    let subject = request.subject.trim();
+    if subject.is_empty() {
+        return Err(bad_request_error("Member subject is required"));
+    }
+    let permissions = request.permissions.normalized();
+    if permissions.is_empty() {
+        return Err(bad_request_error("At least one permission must be granted"));
+    }
+    let target_user = state
+        .repository
+        .ensure_user(&AuthenticatedToken {
+            subject: subject.to_string(),
+            email: request.email.clone(),
+            preferred_username: request.preferred_username.clone(),
+            display_name: request.display_name.clone(),
+        })
+        .await
+        .map_err(internal_error)?;
+    state
+        .repository
+        .grant_vehicle_type_user_access(
+            vehicle_type_id,
+            target_user.id,
+            current_user.record.id,
+            map_access_policy(permissions),
+        )
+        .await
+        .map_err(internal_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get,
+    path = "/vehicle-types/{vehicle_type_id}/teams",
+    tag = "netalizer_server",
+    summary = "List vehicle type team access",
+    params(
+        ("vehicle_type_id" = String, Path, description = "Vehicle type id whose team grants should be listed.")
+    ),
+    responses(
+        (status = 200, description = "Grants loaded successfully.", body = [ScopedTeamAccessDto]),
+        (status = 401, description = "Not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "Not allowed.", body = ErrorResponseDto),
+        (status = 500, description = "Service failed.", body = ErrorResponseDto)
+    )
+)]
+async fn list_vehicle_type_team_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(vehicle_type_id): AxumPath<Uuid>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_vehicle_type(vehicle_type_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this vehicle type",
+        ));
+    }
+    let grants = state
+        .repository
+        .list_vehicle_type_team_access(vehicle_type_id)
+        .await
+        .map_err(internal_error)?;
+    Ok((
+        StatusCode::OK,
+        Json(
+            grants
+                .into_iter()
+                .map(map_scoped_team_access)
+                .collect::<ApiResult<Vec<_>>>()?,
+        ),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/vehicle-types/{vehicle_type_id}/teams",
+    tag = "netalizer_server",
+    summary = "Grant or update vehicle type team access",
+    params(
+        ("vehicle_type_id" = String, Path, description = "Vehicle type id receiving the grant.")
+    ),
+    request_body = GrantScopedTeamAccessRequestDto,
+    responses(
+        (status = 204, description = "Grant updated successfully."),
+        (status = 400, description = "Invalid request body.", body = ErrorResponseDto),
+        (status = 401, description = "Not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "Not allowed.", body = ErrorResponseDto),
+        (status = 500, description = "Service failed.", body = ErrorResponseDto)
+    )
+)]
+async fn grant_vehicle_type_team_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(vehicle_type_id): AxumPath<Uuid>,
+    Json(request): Json<GrantScopedTeamAccessRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_vehicle_type(vehicle_type_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this vehicle type",
+        ));
+    }
+    let team_id = parse_uuid_value(&request.team_id, "teamId")?;
+    if !state
+        .repository
+        .user_can_manage_group(team_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this team",
+        ));
+    }
+    let permissions = request.permissions.normalized();
+    if permissions.is_empty() {
+        return Err(bad_request_error("At least one permission must be granted"));
+    }
+    state
+        .repository
+        .grant_vehicle_type_team_access(
+            vehicle_type_id,
+            team_id,
+            current_user.record.id,
+            map_access_policy(permissions),
+        )
+        .await
+        .map_err(internal_error)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(
@@ -1500,9 +1762,7 @@ async fn upload_database(
             &checksum_sha256,
             file_kind,
             &protocol_scope.scope_kind,
-            protocol_scope.fleet_id,
-            protocol_scope.vehicle_id,
-            protocol_scope.vehicle_instance_id,
+            protocol_scope.vehicle_type_id,
         )
         .await
         .map_err(internal_error)?;
@@ -2250,17 +2510,9 @@ fn protocol_database_matches_scope(
 ) -> bool {
     match database.scope_kind.as_str() {
         "user" => true,
-        "fleet" => scope
-            .fleet_id
-            .is_some_and(|fleet_id| database.fleet_id == Some(fleet_id)),
-        "vehicle" => scope
-            .vehicle_id
-            .is_some_and(|vehicle_id| database.vehicle_id == Some(vehicle_id)),
-        "vehicle_instance" => scope
-            .vehicle_instance_id
-            .is_some_and(|vehicle_instance_id| {
-                database.vehicle_instance_id == Some(vehicle_instance_id)
-            }),
+        "vehicle_type" => scope
+            .vehicle_type_id
+            .is_some_and(|vehicle_type_id| database.vehicle_type_id == Some(vehicle_type_id)),
         _ => false,
     }
 }
@@ -2268,9 +2520,7 @@ fn protocol_database_matches_scope(
 fn protocol_scope_rank(scope_kind: &str) -> u8 {
     match scope_kind {
         "user" => 0,
-        "fleet" => 1,
-        "vehicle" => 2,
-        "vehicle_instance" => 3,
+        "vehicle_type" => 1,
         _ => u8::MAX,
     }
 }
@@ -2415,12 +2665,8 @@ fn collect_builtin_protocols(
             checksum_sha256: String::new(),
             file_kind: file_kind.to_string(),
             scope_kind: "user".to_string(),
-            fleet_id: None,
-            fleet_name: None,
-            vehicle_id: None,
-            vehicle_name: None,
-            vehicle_instance_id: None,
-            vehicle_instance_name: None,
+            vehicle_type_id: None,
+            vehicle_type_name: None,
             uploaded_at,
         });
     }
@@ -2679,9 +2925,7 @@ fn bearer_token(headers: &HeaderMap) -> Option<String> {
 
 struct ProtocolScopeSelection {
     scope_kind: String,
-    fleet_id: Option<Uuid>,
-    vehicle_id: Option<Uuid>,
-    vehicle_instance_id: Option<Uuid>,
+    vehicle_type_id: Option<Uuid>,
 }
 
 async fn read_multipart_upload(mut multipart: Multipart) -> ApiResult<UploadedMultipartPayload> {
@@ -2722,95 +2966,39 @@ async fn resolve_protocol_scope(
     fields: &HashMap<String, String>,
 ) -> ApiResult<ProtocolScopeSelection> {
     let scope_kind = normalize_scope_kind(fields.get("scopeKind").map(String::as_str))?;
-    let fleet_id = parse_optional_uuid_field(fields, "fleetId")?;
-    let vehicle_id = parse_optional_uuid_field(fields, "vehicleId")?;
-    let vehicle_instance_id = parse_optional_uuid_field(fields, "vehicleInstanceId")?;
+    let vehicle_type_id = parse_optional_uuid_field(fields, "vehicleTypeId")?;
 
     match scope_kind.as_str() {
-        "user" => Ok(ProtocolScopeSelection {
-            scope_kind,
-            fleet_id: None,
-            vehicle_id: None,
-            vehicle_instance_id: None,
-        }),
-        "fleet" => {
-            let fleet_id = fleet_id.ok_or_else(|| {
-                bad_request_error("`fleetId` is required for fleet-scoped protocols")
-            })?;
-            if vehicle_id.is_some() || vehicle_instance_id.is_some() {
+        "user" => {
+            if vehicle_type_id.is_some() {
                 return Err(bad_request_error(
-                    "Fleet-scoped protocols can only target `fleetId`",
-                ));
-            }
-            if !state
-                .repository
-                .user_can_write_fleet(fleet_id, user_id)
-                .await
-                .map_err(internal_error)?
-            {
-                return Err(forbidden_error(
-                    "You do not have permission to upload protocols for this fleet",
+                    "User-scoped protocols cannot target a vehicle type",
                 ));
             }
             Ok(ProtocolScopeSelection {
                 scope_kind,
-                fleet_id: Some(fleet_id),
-                vehicle_id: None,
-                vehicle_instance_id: None,
+                vehicle_type_id: None,
             })
         }
-        "vehicle" => {
-            let vehicle_id = vehicle_id.ok_or_else(|| {
-                bad_request_error("`vehicleId` is required for vehicle-scoped protocols")
-            })?;
-            if fleet_id.is_some() || vehicle_instance_id.is_some() {
-                return Err(bad_request_error(
-                    "Vehicle-scoped protocols can only target `vehicleId`",
-                ));
-            }
-            if !state
-                .repository
-                .user_can_write_vehicle(vehicle_id, user_id)
-                .await
-                .map_err(internal_error)?
-            {
-                return Err(forbidden_error(
-                    "You do not have permission to upload protocols for this vehicle",
-                ));
-            }
-            Ok(ProtocolScopeSelection {
-                scope_kind,
-                fleet_id: None,
-                vehicle_id: Some(vehicle_id),
-                vehicle_instance_id: None,
-            })
-        }
-        "vehicle_instance" => {
-            let vehicle_instance_id = vehicle_instance_id.ok_or_else(|| {
+        "vehicle_type" => {
+            let vehicle_type_id = vehicle_type_id.ok_or_else(|| {
                 bad_request_error(
-                    "`vehicleInstanceId` is required for vehicle-instance-scoped protocols",
+                    "`vehicleTypeId` is required for vehicle-type-scoped protocols",
                 )
             })?;
-            if fleet_id.is_some() || vehicle_id.is_some() {
-                return Err(bad_request_error(
-                    "Vehicle-instance-scoped protocols can only target `vehicleInstanceId`",
-                ));
-            }
             if !state
                 .repository
-                .user_can_write_vehicle_instance(vehicle_instance_id, user_id)
+                .user_can_write_vehicle_type(vehicle_type_id, user_id)
                 .await
                 .map_err(internal_error)?
             {
                 return Err(forbidden_error(
-                    "You do not have permission to upload protocols for this vehicle version",
+                    "You do not have permission to upload protocols for this vehicle type",
                 ));
             }
             Ok(ProtocolScopeSelection {
                 scope_kind,
-                fleet_id: None,
-                vehicle_id: None,
-                vehicle_instance_id: Some(vehicle_instance_id),
+                vehicle_type_id: Some(vehicle_type_id),
             })
         }
         _ => Err(bad_request_error("Unsupported scope kind")),
@@ -2824,9 +3012,9 @@ fn normalize_scope_kind(value: Option<&str>) -> ApiResult<String> {
         .unwrap_or_else(|| "user".to_string());
 
     match normalized.as_str() {
-        "user" | "fleet" | "vehicle" | "vehicle_instance" => Ok(normalized),
+        "user" | "vehicle_type" => Ok(normalized),
         _ => Err(bad_request_error(
-            "`scopeKind` must be one of user, fleet, vehicle, or vehicle_instance",
+            "`scopeKind` must be one of user or vehicle_type",
         )),
     }
 }
@@ -2871,8 +3059,8 @@ fn map_capture_record(capture: &DbCapture) -> CaptureRecordDto {
         fleet_name: capture.fleet_name.clone(),
         vehicle_id: capture.vehicle_id.map(|value| value.to_string()),
         vehicle_name: capture.vehicle_name.clone(),
-        vehicle_instance_id: capture.vehicle_instance_id.map(|value| value.to_string()),
-        vehicle_instance_name: capture.vehicle_instance_name.clone(),
+        vehicle_type_id: capture.vehicle_type_id.map(|value| value.to_string()),
+        vehicle_type_name: capture.vehicle_type_name.clone(),
         effective_permission: capture.effective_permission.clone(),
     }
 }
@@ -2888,12 +3076,8 @@ fn map_protocol_database_record(database: &DbProtocolDatabase) -> ProtocolDataba
         checksum_sha256: database.checksum_sha256.clone(),
         file_kind: database.file_kind.clone(),
         scope_kind: database.scope_kind.clone(),
-        fleet_id: database.fleet_id.map(|value| value.to_string()),
-        fleet_name: database.fleet_name.clone(),
-        vehicle_id: database.vehicle_id.map(|value| value.to_string()),
-        vehicle_name: database.vehicle_name.clone(),
-        vehicle_instance_id: database.vehicle_instance_id.map(|value| value.to_string()),
-        vehicle_instance_name: database.vehicle_instance_name.clone(),
+        vehicle_type_id: database.vehicle_type_id.map(|value| value.to_string()),
+        vehicle_type_name: database.vehicle_type_name.clone(),
         uploaded_at: database.uploaded_at.to_rfc3339(),
     }
 }
@@ -2909,29 +3093,25 @@ fn map_fleet_record(fleet: &DbFleet, vehicles: Vec<VehicleRecordDto>) -> FleetRe
     }
 }
 
-fn map_vehicle_record(
-    vehicle: &DbVehicle,
-    instances: Vec<VehicleInstanceRecordDto>,
-) -> VehicleRecordDto {
+fn map_vehicle_record(vehicle: &DbVehicle) -> VehicleRecordDto {
     VehicleRecordDto {
         id: vehicle.id.to_string(),
         fleet_id: vehicle.fleet_id.to_string(),
+        vehicle_type_id: vehicle.vehicle_type_id.to_string(),
         name: vehicle.name.clone(),
         slug: vehicle.slug.clone(),
         description: vehicle.description.clone(),
         created_at: vehicle.created_at.to_rfc3339(),
-        instances,
     }
 }
 
-fn map_vehicle_instance_record(instance: &DbVehicleInstance) -> VehicleInstanceRecordDto {
-    VehicleInstanceRecordDto {
-        id: instance.id.to_string(),
-        vehicle_id: instance.vehicle_id.to_string(),
-        name: instance.name.clone(),
-        instance_key: instance.instance_key.clone(),
-        description: instance.description.clone(),
-        created_at: instance.created_at.to_rfc3339(),
+fn map_vehicle_type_record(vehicle_type: &DbVehicleType) -> VehicleTypeRecordDto {
+    VehicleTypeRecordDto {
+        id: vehicle_type.id.to_string(),
+        name: vehicle_type.name.clone(),
+        slug: vehicle_type.slug.clone(),
+        description: vehicle_type.description.clone(),
+        created_at: vehicle_type.created_at.to_rfc3339(),
     }
 }
 
@@ -3646,9 +3826,7 @@ mod tests {
         name: &str,
         scope_kind: &str,
         uploaded_at: &str,
-        fleet_id: Option<Uuid>,
-        vehicle_id: Option<Uuid>,
-        vehicle_instance_id: Option<Uuid>,
+        vehicle_type_id: Option<Uuid>,
     ) -> DbProtocolDatabase {
         DbProtocolDatabase {
             id: Uuid::new_v4(),
@@ -3661,12 +3839,8 @@ mod tests {
             s3_key: format!("protocols/{name}"),
             file_kind: "dbc".to_string(),
             scope_kind: scope_kind.to_string(),
-            fleet_id,
-            fleet_name: None,
-            vehicle_id,
-            vehicle_name: None,
-            vehicle_instance_id,
-            vehicle_instance_name: None,
+            vehicle_type_id,
+            vehicle_type_name: None,
             uploaded_at: DateTime::parse_from_rfc3339(uploaded_at)
                 .expect("valid timestamp")
                 .with_timezone(&Utc),
@@ -3675,42 +3849,21 @@ mod tests {
 
     #[test]
     fn effective_protocol_selection_layers_matching_scope_order() {
-        let fleet_id = Uuid::new_v4();
         let vehicle_id = Uuid::new_v4();
-        let vehicle_instance_id = Uuid::new_v4();
+        let vehicle_type_id = Uuid::new_v4();
 
         let selected = select_effective_protocol_databases(
             vec![
                 sample_database(
-                    "instance-override",
-                    "vehicle_instance",
+                    "type-override",
+                    "vehicle_type",
                     "2026-05-01T10:05:00Z",
-                    None,
-                    None,
-                    Some(vehicle_instance_id),
-                ),
-                sample_database(
-                    "fleet-override",
-                    "fleet",
-                    "2026-05-01T10:03:00Z",
-                    Some(fleet_id),
-                    None,
-                    None,
-                ),
-                sample_database(
-                    "vehicle-override",
-                    "vehicle",
-                    "2026-05-01T10:04:00Z",
-                    None,
-                    Some(vehicle_id),
-                    None,
+                    Some(vehicle_type_id),
                 ),
                 sample_database(
                     "user-base",
                     "user",
                     "2026-05-01T10:01:00Z",
-                    None,
-                    None,
                     None,
                 ),
                 sample_database(
@@ -3718,38 +3871,17 @@ mod tests {
                     "user",
                     "2026-05-01T10:02:00Z",
                     None,
-                    None,
-                    None,
                 ),
                 sample_database(
-                    "other-fleet",
-                    "fleet",
+                    "other-type",
+                    "vehicle_type",
                     "2026-05-01T10:00:00Z",
-                    Some(Uuid::new_v4()),
-                    None,
-                    None,
-                ),
-                sample_database(
-                    "other-vehicle",
-                    "vehicle",
-                    "2026-05-01T10:00:00Z",
-                    None,
-                    Some(Uuid::new_v4()),
-                    None,
-                ),
-                sample_database(
-                    "other-instance",
-                    "vehicle_instance",
-                    "2026-05-01T10:00:00Z",
-                    None,
-                    None,
                     Some(Uuid::new_v4()),
                 ),
             ],
             VehicleScopeContext {
-                fleet_id: Some(fleet_id),
                 vehicle_id: Some(vehicle_id),
-                vehicle_instance_id: Some(vehicle_instance_id),
+                vehicle_type_id: Some(vehicle_type_id),
             },
         );
 
@@ -3760,13 +3892,7 @@ mod tests {
 
         assert_eq!(
             ordered_names,
-            vec![
-                "user-base",
-                "user-patch",
-                "fleet-override",
-                "vehicle-override",
-                "instance-override",
-            ]
+            vec!["user-base", "user-patch", "type-override",]
         );
     }
 

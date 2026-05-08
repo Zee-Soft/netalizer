@@ -36,8 +36,8 @@ pub struct DbCapture {
     pub fleet_name: Option<String>,
     pub vehicle_id: Option<Uuid>,
     pub vehicle_name: Option<String>,
-    pub vehicle_instance_id: Option<Uuid>,
-    pub vehicle_instance_name: Option<String>,
+    pub vehicle_type_id: Option<Uuid>,
+    pub vehicle_type_name: Option<String>,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -99,12 +99,8 @@ pub struct DbProtocolDatabase {
     pub s3_key: String,
     pub file_kind: String,
     pub scope_kind: String,
-    pub fleet_id: Option<Uuid>,
-    pub fleet_name: Option<String>,
-    pub vehicle_id: Option<Uuid>,
-    pub vehicle_name: Option<String>,
-    pub vehicle_instance_id: Option<Uuid>,
-    pub vehicle_instance_name: Option<String>,
+    pub vehicle_type_id: Option<Uuid>,
+    pub vehicle_type_name: Option<String>,
     pub uploaded_at: DateTime<Utc>,
 }
 
@@ -166,6 +162,7 @@ pub struct DbFleet {
 pub struct DbVehicle {
     pub id: Uuid,
     pub fleet_id: Uuid,
+    pub vehicle_type_id: Uuid,
     pub name: String,
     pub slug: String,
     pub description: Option<String>,
@@ -173,12 +170,10 @@ pub struct DbVehicle {
 }
 
 #[derive(Debug, Clone, FromRow)]
-pub struct DbVehicleInstance {
+pub struct DbVehicleType {
     pub id: Uuid,
-    pub vehicle_id: Uuid,
-    pub fleet_id: Uuid,
     pub name: String,
-    pub instance_key: String,
+    pub slug: String,
     pub description: Option<String>,
     pub created_at: DateTime<Utc>,
 }
@@ -403,12 +398,6 @@ impl Repository {
                     FROM vehicle v
                     WHERE v.fleet_id = fleet.id AND v.owner_user_id = $1
                 )
-                OR EXISTS (
-                    SELECT 1
-                    FROM vehicle_instance vi
-                    JOIN vehicle v ON v.id = vi.vehicle_id
-                    WHERE v.fleet_id = fleet.id AND vi.owner_user_id = $1
-                )
             ORDER BY created_at DESC
             "#,
         )
@@ -491,16 +480,18 @@ impl Repository {
         &self,
         owner_user_id: Uuid,
         fleet_id: Uuid,
+        vehicle_type_id: Uuid,
         name: &str,
         slug: &str,
         description: Option<&str>,
     ) -> Result<DbVehicle> {
         let vehicle = sqlx::query_as::<_, DbVehicle>(
             r#"
-            INSERT INTO vehicle (owner_user_id, fleet_id, name, slug, description)
-            VALUES ($1, $5, $2, $3, $4)
+            INSERT INTO vehicle (owner_user_id, fleet_id, vehicle_type_id, name, slug, description)
+            VALUES ($1, $5, $6, $2, $3, $4)
             RETURNING id,
                 fleet_id,
+                vehicle_type_id,
                 name,
                 slug,
                 description,
@@ -512,6 +503,7 @@ impl Repository {
         .bind(slug)
         .bind(description)
         .bind(fleet_id)
+        .bind(vehicle_type_id)
         .fetch_one(&self.pool)
         .await?;
 
@@ -524,6 +516,7 @@ impl Repository {
             SELECT
                 v.id,
                 v.fleet_id,
+                v.vehicle_type_id,
                 v.name,
                 v.slug,
                 v.description,
@@ -553,11 +546,6 @@ impl Repository {
                     FROM fleet_team_grant ftg
                     JOIN capture_group_member cgm ON cgm.group_id = ftg.team_id
                     WHERE ftg.fleet_id = v.fleet_id AND cgm.user_id = $1 AND ftg.can_view
-                )
-                OR EXISTS (
-                    SELECT 1
-                    FROM vehicle_instance vi
-                    WHERE vi.vehicle_id = v.id AND vi.owner_user_id = $1
                 )
             ORDER BY v.created_at DESC
             "#,
@@ -667,203 +655,309 @@ impl Repository {
         Ok(can_manage)
     }
 
-    pub async fn create_vehicle_instance(
+    pub async fn create_vehicle_type(
         &self,
         owner_user_id: Uuid,
-        vehicle_id: Uuid,
         name: &str,
-        instance_key: &str,
+        slug: &str,
         description: Option<&str>,
-    ) -> Result<DbVehicleInstance> {
-        let instance = sqlx::query_as::<_, DbVehicleInstance>(
+    ) -> Result<DbVehicleType> {
+        let vehicle_type = sqlx::query_as::<_, DbVehicleType>(
             r#"
-            INSERT INTO vehicle_instance (owner_user_id, vehicle_id, name, instance_key, description)
-            VALUES ($1, $5, $2, $3, $4)
-            RETURNING id,
-                vehicle_id,
-                (SELECT fleet_id FROM vehicle WHERE id = vehicle_id) AS fleet_id,
-                name,
-                instance_key,
-                description,
-                created_at
+            INSERT INTO vehicle_type (owner_user_id, name, slug, description)
+            VALUES ($1, $2, $3, $4)
+            RETURNING id, name, slug, description, created_at
             "#,
         )
         .bind(owner_user_id)
         .bind(name)
-        .bind(instance_key)
+        .bind(slug)
         .bind(description)
-        .bind(vehicle_id)
         .fetch_one(&self.pool)
         .await?;
 
-        Ok(instance)
+        Ok(vehicle_type)
     }
 
-    pub async fn list_vehicle_instances_for_user(
-        &self,
-        user_id: Uuid,
-    ) -> Result<Vec<DbVehicleInstance>> {
-        let instances = sqlx::query_as::<_, DbVehicleInstance>(
+    pub async fn list_vehicle_types_for_user(&self, user_id: Uuid) -> Result<Vec<DbVehicleType>> {
+        let vehicle_types = sqlx::query_as::<_, DbVehicleType>(
             r#"
-            SELECT
-                vi.id,
-                vi.vehicle_id,
-                v.fleet_id,
-                vi.name,
-                vi.instance_key,
-                vi.description,
-                vi.created_at
-            FROM vehicle_instance vi
-            JOIN vehicle v ON v.id = vi.vehicle_id
-            JOIN fleet f ON f.id = v.fleet_id
-            WHERE vi.owner_user_id = $1
-                OR v.owner_user_id = $1
-                OR f.owner_user_id = $1
+            SELECT id, name, slug, description, created_at
+            FROM vehicle_type vt
+            WHERE owner_user_id = $1
                 OR EXISTS (
                     SELECT 1
-                    FROM vehicle_user_grant vug
-                    WHERE vug.vehicle_id = v.id AND vug.user_id = $1 AND vug.can_view
+                    FROM vehicle_type_user_grant vtug
+                    WHERE vtug.vehicle_type_id = vt.id AND vtug.user_id = $1 AND vtug.can_view
                 )
                 OR EXISTS (
                     SELECT 1
-                    FROM vehicle_team_grant vtg
-                    JOIN capture_group_member cgm ON cgm.group_id = vtg.team_id
-                    WHERE vtg.vehicle_id = v.id AND cgm.user_id = $1 AND vtg.can_view
+                    FROM vehicle_type_team_grant vttg
+                    JOIN capture_group_member cgm ON cgm.group_id = vttg.team_id
+                    WHERE vttg.vehicle_type_id = vt.id AND cgm.user_id = $1 AND vttg.can_view
                 )
-                OR EXISTS (
-                    SELECT 1
-                    FROM fleet_user_grant fug
-                    WHERE fug.fleet_id = v.fleet_id AND fug.user_id = $1 AND fug.can_view
-                )
-                OR EXISTS (
-                    SELECT 1
-                    FROM fleet_team_grant ftg
-                    JOIN capture_group_member cgm ON cgm.group_id = ftg.team_id
-                    WHERE ftg.fleet_id = v.fleet_id AND cgm.user_id = $1 AND ftg.can_view
-                )
-            ORDER BY vi.created_at DESC
+            ORDER BY created_at DESC
             "#,
         )
         .bind(user_id)
         .fetch_all(&self.pool)
         .await?;
 
-        Ok(instances)
+        Ok(vehicle_types)
     }
 
-    pub async fn get_vehicle_instance(
+    pub async fn get_vehicle_type(
         &self,
-        vehicle_instance_id: Uuid,
+        vehicle_type_id: Uuid,
         user_id: Uuid,
-    ) -> Result<Option<DbVehicleInstance>> {
-        let instance = sqlx::query_as::<_, DbVehicleInstance>(
+    ) -> Result<Option<DbVehicleType>> {
+        let vehicle_type = sqlx::query_as::<_, DbVehicleType>(
             r#"
-            SELECT
-                vi.id,
-                vi.vehicle_id,
-                v.fleet_id,
-                vi.name,
-                vi.instance_key,
-                vi.description,
-                vi.created_at
-            FROM vehicle_instance vi
-            JOIN vehicle v ON v.id = vi.vehicle_id
-            JOIN fleet f ON f.id = v.fleet_id
-            WHERE vi.id = $1
+            SELECT id, name, slug, description, created_at
+            FROM vehicle_type vt
+            WHERE vt.id = $1
                 AND (
-                    vi.owner_user_id = $2
-                    OR v.owner_user_id = $2
-                    OR f.owner_user_id = $2
+                    vt.owner_user_id = $2
                     OR EXISTS (
                         SELECT 1
-                        FROM vehicle_user_grant vug
-                        WHERE vug.vehicle_id = v.id AND vug.user_id = $2 AND vug.can_view
+                        FROM vehicle_type_user_grant vtug
+                        WHERE vtug.vehicle_type_id = vt.id AND vtug.user_id = $2 AND vtug.can_view
                     )
                     OR EXISTS (
                         SELECT 1
-                        FROM vehicle_team_grant vtg
-                        JOIN capture_group_member cgm ON cgm.group_id = vtg.team_id
-                        WHERE vtg.vehicle_id = v.id AND cgm.user_id = $2 AND vtg.can_view
-                    )
-                    OR EXISTS (
-                        SELECT 1
-                        FROM fleet_user_grant fug
-                        WHERE fug.fleet_id = v.fleet_id AND fug.user_id = $2 AND fug.can_view
-                    )
-                    OR EXISTS (
-                        SELECT 1
-                        FROM fleet_team_grant ftg
-                        JOIN capture_group_member cgm ON cgm.group_id = ftg.team_id
-                        WHERE ftg.fleet_id = v.fleet_id AND cgm.user_id = $2 AND ftg.can_view
+                        FROM vehicle_type_team_grant vttg
+                        JOIN capture_group_member cgm ON cgm.group_id = vttg.team_id
+                        WHERE vttg.vehicle_type_id = vt.id AND cgm.user_id = $2 AND vttg.can_view
                     )
                 )
             "#,
         )
-        .bind(vehicle_instance_id)
+        .bind(vehicle_type_id)
         .bind(user_id)
         .fetch_optional(&self.pool)
         .await?;
 
-        Ok(instance)
+        Ok(vehicle_type)
     }
 
-    pub async fn user_can_write_vehicle_instance(
+    pub async fn user_can_write_vehicle_type(
         &self,
-        vehicle_instance_id: Uuid,
+        vehicle_type_id: Uuid,
         user_id: Uuid,
     ) -> Result<bool> {
         let can_write = sqlx::query_scalar::<_, bool>(
             r#"
             SELECT EXISTS (
                 SELECT 1
-                FROM vehicle_instance vi
-                JOIN vehicle v ON v.id = vi.vehicle_id
-                JOIN fleet f ON f.id = v.fleet_id
-                WHERE vi.id = $1
+                FROM vehicle_type vt
+                WHERE vt.id = $1
                     AND (
-                        vi.owner_user_id = $2
-                        OR v.owner_user_id = $2
-                        OR f.owner_user_id = $2
+                        vt.owner_user_id = $2
                         OR EXISTS (
                             SELECT 1
-                            FROM vehicle_user_grant vug
-                            WHERE vug.vehicle_id = v.id
-                                AND vug.user_id = $2
-                                AND (vug.can_create OR vug.can_edit)
+                            FROM vehicle_type_user_grant vtug
+                            WHERE vtug.vehicle_type_id = vt.id
+                                AND vtug.user_id = $2
+                                AND (vtug.can_create OR vtug.can_edit)
                         )
                         OR EXISTS (
                             SELECT 1
-                            FROM vehicle_team_grant vtg
-                            JOIN capture_group_member cgm ON cgm.group_id = vtg.team_id
-                            WHERE vtg.vehicle_id = v.id
+                            FROM vehicle_type_team_grant vttg
+                            JOIN capture_group_member cgm ON cgm.group_id = vttg.team_id
+                            WHERE vttg.vehicle_type_id = vt.id
                                 AND cgm.user_id = $2
-                                AND (vtg.can_create OR vtg.can_edit)
-                        )
-                        OR EXISTS (
-                            SELECT 1
-                            FROM fleet_user_grant fug
-                            WHERE fug.fleet_id = v.fleet_id
-                                AND fug.user_id = $2
-                                AND (fug.can_create OR fug.can_edit)
-                        )
-                        OR EXISTS (
-                            SELECT 1
-                            FROM fleet_team_grant ftg
-                            JOIN capture_group_member cgm ON cgm.group_id = ftg.team_id
-                            WHERE ftg.fleet_id = v.fleet_id
-                                AND cgm.user_id = $2
-                                AND (ftg.can_create OR ftg.can_edit)
+                                AND (vttg.can_create OR vttg.can_edit)
                         )
                     )
             )
             "#,
         )
-        .bind(vehicle_instance_id)
+        .bind(vehicle_type_id)
         .bind(user_id)
         .fetch_one(&self.pool)
         .await?;
 
         Ok(can_write)
+    }
+
+    pub async fn user_can_manage_vehicle_type(
+        &self,
+        vehicle_type_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<bool> {
+        let can_manage = sqlx::query_scalar::<_, bool>(
+            r#"
+            SELECT EXISTS (
+                SELECT 1
+                FROM vehicle_type vt
+                WHERE vt.id = $1
+                    AND (
+                        vt.owner_user_id = $2
+                        OR EXISTS (
+                            SELECT 1
+                            FROM vehicle_type_user_grant vtug
+                            WHERE vtug.vehicle_type_id = vt.id AND vtug.user_id = $2 AND vtug.can_delete
+                        )
+                        OR EXISTS (
+                            SELECT 1
+                            FROM vehicle_type_team_grant vttg
+                            JOIN capture_group_member cgm ON cgm.group_id = vttg.team_id
+                            WHERE vttg.vehicle_type_id = vt.id AND cgm.user_id = $2 AND vttg.can_delete
+                        )
+                    )
+            )
+            "#,
+        )
+        .bind(vehicle_type_id)
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await?;
+
+        Ok(can_manage)
+    }
+
+    pub async fn list_vehicle_type_user_access(
+        &self,
+        vehicle_type_id: Uuid,
+    ) -> Result<Vec<DbScopedUserAccess>> {
+        let grants = sqlx::query_as::<_, DbScopedUserAccess>(
+            r#"
+            SELECT
+                u.external_subject AS subject,
+                u.email,
+                u.preferred_username,
+                u.display_name,
+                vtug.can_view,
+                vtug.can_create,
+                vtug.can_edit,
+                vtug.can_delete,
+                vtug.updated_at AS granted_at
+            FROM vehicle_type_user_grant vtug
+            JOIN app_user u ON u.id = vtug.user_id
+            WHERE vtug.vehicle_type_id = $1
+            ORDER BY u.display_name NULLS LAST, u.preferred_username NULLS LAST, u.external_subject ASC
+            "#,
+        )
+        .bind(vehicle_type_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(grants)
+    }
+
+    pub async fn grant_vehicle_type_user_access(
+        &self,
+        vehicle_type_id: Uuid,
+        user_id: Uuid,
+        granted_by_user_id: Uuid,
+        permissions: ScopedAccessPolicy,
+    ) -> Result<()> {
+        let permissions = permissions.normalized();
+        sqlx::query(
+            r#"
+            INSERT INTO vehicle_type_user_grant (
+                vehicle_type_id,
+                user_id,
+                granted_by_user_id,
+                can_view,
+                can_create,
+                can_edit,
+                can_delete
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            ON CONFLICT (vehicle_type_id, user_id)
+            DO UPDATE SET
+                granted_by_user_id = EXCLUDED.granted_by_user_id,
+                can_view = EXCLUDED.can_view,
+                can_create = EXCLUDED.can_create,
+                can_edit = EXCLUDED.can_edit,
+                can_delete = EXCLUDED.can_delete,
+                updated_at = now()
+            "#,
+        )
+        .bind(vehicle_type_id)
+        .bind(user_id)
+        .bind(granted_by_user_id)
+        .bind(permissions.can_view)
+        .bind(permissions.can_create)
+        .bind(permissions.can_edit)
+        .bind(permissions.can_delete)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(())
+    }
+
+    pub async fn list_vehicle_type_team_access(
+        &self,
+        vehicle_type_id: Uuid,
+    ) -> Result<Vec<DbScopedTeamAccess>> {
+        let grants = sqlx::query_as::<_, DbScopedTeamAccess>(
+            r#"
+            SELECT
+                g.id,
+                g.name,
+                g.slug,
+                g.description,
+                vttg.can_view,
+                vttg.can_create,
+                vttg.can_edit,
+                vttg.can_delete,
+                vttg.updated_at AS granted_at
+            FROM vehicle_type_team_grant vttg
+            JOIN capture_group g ON g.id = vttg.team_id
+            WHERE vttg.vehicle_type_id = $1
+            ORDER BY g.name ASC, g.slug ASC
+            "#,
+        )
+        .bind(vehicle_type_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(grants)
+    }
+
+    pub async fn grant_vehicle_type_team_access(
+        &self,
+        vehicle_type_id: Uuid,
+        team_id: Uuid,
+        granted_by_user_id: Uuid,
+        permissions: ScopedAccessPolicy,
+    ) -> Result<()> {
+        let permissions = permissions.normalized();
+        sqlx::query(
+            r#"
+            INSERT INTO vehicle_type_team_grant (
+                vehicle_type_id,
+                team_id,
+                granted_by_user_id,
+                can_view,
+                can_create,
+                can_edit,
+                can_delete
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            ON CONFLICT (vehicle_type_id, team_id)
+            DO UPDATE SET
+                granted_by_user_id = EXCLUDED.granted_by_user_id,
+                can_view = EXCLUDED.can_view,
+                can_create = EXCLUDED.can_create,
+                can_edit = EXCLUDED.can_edit,
+                can_delete = EXCLUDED.can_delete,
+                updated_at = now()
+            "#,
+        )
+        .bind(vehicle_type_id)
+        .bind(team_id)
+        .bind(granted_by_user_id)
+        .bind(permissions.can_view)
+        .bind(permissions.can_create)
+        .bind(permissions.can_edit)
+        .bind(permissions.can_delete)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(())
     }
 
     pub async fn list_fleet_user_access(&self, fleet_id: Uuid) -> Result<Vec<DbScopedUserAccess>> {
@@ -1148,6 +1242,56 @@ impl Repository {
         Ok(())
     }
 
+    pub async fn get_vehicle(&self, vehicle_id: Uuid, user_id: Uuid) -> Result<Option<DbVehicle>> {
+        let vehicle = sqlx::query_as::<_, DbVehicle>(
+            r#"
+            SELECT
+                v.id,
+                v.fleet_id,
+                v.vehicle_type_id,
+                v.name,
+                v.slug,
+                v.description,
+                v.created_at
+            FROM vehicle v
+            JOIN fleet f ON f.id = v.fleet_id
+            WHERE v.id = $1
+                AND (
+                    v.owner_user_id = $2
+                    OR f.owner_user_id = $2
+                    OR EXISTS (
+                        SELECT 1
+                        FROM vehicle_user_grant vug
+                        WHERE vug.vehicle_id = v.id AND vug.user_id = $2 AND vug.can_view
+                    )
+                    OR EXISTS (
+                        SELECT 1
+                        FROM vehicle_team_grant vtg
+                        JOIN capture_group_member cgm ON cgm.group_id = vtg.team_id
+                        WHERE vtg.vehicle_id = v.id AND cgm.user_id = $2 AND vtg.can_view
+                    )
+                    OR EXISTS (
+                        SELECT 1
+                        FROM fleet_user_grant fug
+                        WHERE fug.fleet_id = v.fleet_id AND fug.user_id = $2 AND fug.can_view
+                    )
+                    OR EXISTS (
+                        SELECT 1
+                        FROM fleet_team_grant ftg
+                        JOIN capture_group_member cgm ON cgm.group_id = ftg.team_id
+                        WHERE ftg.fleet_id = v.fleet_id AND cgm.user_id = $2 AND ftg.can_view
+                    )
+                )
+            "#,
+        )
+        .bind(vehicle_id)
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(vehicle)
+    }
+
     pub async fn create_capture(
         &self,
         owner_user_id: Uuid,
@@ -1157,7 +1301,7 @@ impl Repository {
         s3_bucket: &str,
         s3_key: &str,
         checksum_sha256: &str,
-        vehicle_instance_id: Option<Uuid>,
+        vehicle_id: Option<Uuid>,
     ) -> Result<DbCapture> {
         let capture_id = sqlx::query_scalar::<_, Uuid>(
             r#"
@@ -1169,7 +1313,7 @@ impl Repository {
                 s3_bucket,
                 s3_key,
                 checksum_sha256,
-                vehicle_instance_id
+                vehicle_id
             )
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
             RETURNING id
@@ -1182,7 +1326,7 @@ impl Repository {
         .bind(s3_bucket)
         .bind(s3_key)
         .bind(checksum_sha256)
-        .bind(vehicle_instance_id)
+        .bind(vehicle_id)
         .fetch_one(&self.pool)
         .await?;
 
@@ -1202,9 +1346,7 @@ impl Repository {
         checksum_sha256: &str,
         file_kind: &str,
         scope_kind: &str,
-        fleet_id: Option<Uuid>,
-        vehicle_id: Option<Uuid>,
-        vehicle_instance_id: Option<Uuid>,
+        vehicle_type_id: Option<Uuid>,
     ) -> Result<DbProtocolDatabase> {
         let database_id = sqlx::query_scalar::<_, Uuid>(
             r#"
@@ -1218,11 +1360,9 @@ impl Repository {
                 checksum_sha256,
                 file_kind,
                 scope_kind,
-                fleet_id,
-                vehicle_id,
-                vehicle_instance_id
+                vehicle_type_id
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
             RETURNING id
             "#,
         )
@@ -1235,9 +1375,7 @@ impl Repository {
         .bind(checksum_sha256)
         .bind(file_kind)
         .bind(scope_kind)
-        .bind(fleet_id)
-        .bind(vehicle_id)
-        .bind(vehicle_instance_id)
+        .bind(vehicle_type_id)
         .fetch_one(&self.pool)
         .await?;
 
@@ -1260,62 +1398,30 @@ impl Repository {
                 pd.s3_key,
                 pd.file_kind,
                 pd.scope_kind,
-                COALESCE(df.id, vf.id, ifl.id) AS fleet_id,
-                COALESCE(df.name, vf.name, ifl.name) AS fleet_name,
-                COALESCE(dv.id, iv.id) AS vehicle_id,
-                COALESCE(dv.name, iv.name) AS vehicle_name,
-                vi.id AS vehicle_instance_id,
-                vi.name AS vehicle_instance_name,
+                vt.id AS vehicle_type_id,
+                vt.name AS vehicle_type_name,
                 pd.created_at AS uploaded_at
             FROM protocol_database pd
             JOIN app_user owner ON owner.id = pd.owner_user_id
-            LEFT JOIN fleet df ON df.id = pd.fleet_id
-            LEFT JOIN vehicle dv ON dv.id = pd.vehicle_id
-            LEFT JOIN fleet vf ON vf.id = dv.fleet_id
-            LEFT JOIN vehicle_instance vi ON vi.id = pd.vehicle_instance_id
-            LEFT JOIN vehicle iv ON iv.id = vi.vehicle_id
-            LEFT JOIN fleet ifl ON ifl.id = iv.fleet_id
+            LEFT JOIN vehicle_type vt ON vt.id = pd.vehicle_type_id
             WHERE pd.owner_user_id = $1
                 OR EXISTS (
                     SELECT 1
-                    FROM fleet f_access
-                    WHERE f_access.id = COALESCE(df.id, vf.id, ifl.id) AND f_access.owner_user_id = $1
+                    FROM vehicle_type vt_access
+                    WHERE vt_access.id = vt.id AND vt_access.owner_user_id = $1
                 )
                 OR EXISTS (
                     SELECT 1
-                    FROM vehicle v_access
-                    WHERE v_access.id = COALESCE(dv.id, iv.id) AND v_access.owner_user_id = $1
+                    FROM vehicle_type_user_grant vtug
+                    WHERE vtug.user_id = $1 AND vtug.vehicle_type_id = vt.id AND vtug.can_view
                 )
                 OR EXISTS (
                     SELECT 1
-                    FROM vehicle_instance vi_access
-                    WHERE vi_access.id = vi.id AND vi_access.owner_user_id = $1
-                )
-                OR EXISTS (
-                    SELECT 1
-                    FROM fleet_user_grant fug
-                    WHERE fug.user_id = $1 AND fug.fleet_id = COALESCE(df.id, vf.id, ifl.id) AND fug.can_view
-                )
-                OR EXISTS (
-                    SELECT 1
-                    FROM fleet_team_grant ftg
-                    JOIN capture_group_member cgm ON cgm.group_id = ftg.team_id
+                    FROM vehicle_type_team_grant vttg
+                    JOIN capture_group_member cgm ON cgm.group_id = vttg.team_id
                     WHERE cgm.user_id = $1
-                        AND ftg.fleet_id = COALESCE(df.id, vf.id, ifl.id)
-                        AND ftg.can_view
-                )
-                OR EXISTS (
-                    SELECT 1
-                    FROM vehicle_user_grant vug
-                    WHERE vug.user_id = $1 AND vug.vehicle_id = COALESCE(dv.id, iv.id) AND vug.can_view
-                )
-                OR EXISTS (
-                    SELECT 1
-                    FROM vehicle_team_grant vtg
-                    JOIN capture_group_member cgm ON cgm.group_id = vtg.team_id
-                    WHERE cgm.user_id = $1
-                        AND vtg.vehicle_id = COALESCE(dv.id, iv.id)
-                        AND vtg.can_view
+                        AND vttg.vehicle_type_id = vt.id
+                        AND vttg.can_view
                 )
             ORDER BY pd.created_at DESC
             "#,
@@ -1345,64 +1451,32 @@ impl Repository {
                 pd.s3_key,
                 pd.file_kind,
                 pd.scope_kind,
-                COALESCE(df.id, vf.id, ifl.id) AS fleet_id,
-                COALESCE(df.name, vf.name, ifl.name) AS fleet_name,
-                COALESCE(dv.id, iv.id) AS vehicle_id,
-                COALESCE(dv.name, iv.name) AS vehicle_name,
-                vi.id AS vehicle_instance_id,
-                vi.name AS vehicle_instance_name,
+                vt.id AS vehicle_type_id,
+                vt.name AS vehicle_type_name,
                 pd.created_at AS uploaded_at
             FROM protocol_database pd
             JOIN app_user owner ON owner.id = pd.owner_user_id
-            LEFT JOIN fleet df ON df.id = pd.fleet_id
-            LEFT JOIN vehicle dv ON dv.id = pd.vehicle_id
-            LEFT JOIN fleet vf ON vf.id = dv.fleet_id
-            LEFT JOIN vehicle_instance vi ON vi.id = pd.vehicle_instance_id
-            LEFT JOIN vehicle iv ON iv.id = vi.vehicle_id
-            LEFT JOIN fleet ifl ON ifl.id = iv.fleet_id
+            LEFT JOIN vehicle_type vt ON vt.id = pd.vehicle_type_id
             WHERE pd.id = $1
                 AND (
                     pd.owner_user_id = $2
                     OR EXISTS (
                         SELECT 1
-                        FROM fleet f_access
-                        WHERE f_access.id = COALESCE(df.id, vf.id, ifl.id) AND f_access.owner_user_id = $2
+                        FROM vehicle_type vt_access
+                        WHERE vt_access.id = vt.id AND vt_access.owner_user_id = $2
                     )
                     OR EXISTS (
                         SELECT 1
-                        FROM vehicle v_access
-                        WHERE v_access.id = COALESCE(dv.id, iv.id) AND v_access.owner_user_id = $2
+                        FROM vehicle_type_user_grant vtug
+                        WHERE vtug.user_id = $2 AND vtug.vehicle_type_id = vt.id AND vtug.can_view
                     )
                     OR EXISTS (
                         SELECT 1
-                        FROM vehicle_instance vi_access
-                        WHERE vi_access.id = vi.id AND vi_access.owner_user_id = $2
-                    )
-                    OR EXISTS (
-                        SELECT 1
-                        FROM fleet_user_grant fug
-                        WHERE fug.user_id = $2 AND fug.fleet_id = COALESCE(df.id, vf.id, ifl.id) AND fug.can_view
-                    )
-                    OR EXISTS (
-                        SELECT 1
-                        FROM fleet_team_grant ftg
-                        JOIN capture_group_member cgm ON cgm.group_id = ftg.team_id
+                        FROM vehicle_type_team_grant vttg
+                        JOIN capture_group_member cgm ON cgm.group_id = vttg.team_id
                         WHERE cgm.user_id = $2
-                            AND ftg.fleet_id = COALESCE(df.id, vf.id, ifl.id)
-                            AND ftg.can_view
-                    )
-                    OR EXISTS (
-                        SELECT 1
-                        FROM vehicle_user_grant vug
-                        WHERE vug.user_id = $2 AND vug.vehicle_id = COALESCE(dv.id, iv.id) AND vug.can_view
-                    )
-                    OR EXISTS (
-                        SELECT 1
-                        FROM vehicle_team_grant vtg
-                        JOIN capture_group_member cgm ON cgm.group_id = vtg.team_id
-                        WHERE cgm.user_id = $2
-                            AND vtg.vehicle_id = COALESCE(dv.id, iv.id)
-                            AND vtg.can_view
+                            AND vttg.vehicle_type_id = vt.id
+                            AND vttg.can_view
                     )
                 )
             "#,
@@ -1449,8 +1523,8 @@ impl Repository {
                     f.name AS fleet_name,
                     v.id AS vehicle_id,
                     v.name AS vehicle_name,
-                    vi.id AS vehicle_instance_id,
-                    vi.name AS vehicle_instance_name,
+                    vt.id AS vehicle_type_id,
+                    vt.name AS vehicle_type_name,
                     CASE
                         WHEN cf.owner_user_id = $2 THEN 'owner'
                         ELSE COALESCE((
@@ -1524,8 +1598,8 @@ impl Repository {
                     END AS effective_permission
                 FROM capture_file cf
                 JOIN app_user owner ON owner.id = cf.owner_user_id
-                LEFT JOIN vehicle_instance vi ON vi.id = cf.vehicle_instance_id
-                LEFT JOIN vehicle v ON v.id = vi.vehicle_id
+                LEFT JOIN vehicle v ON v.id = cf.vehicle_id
+                LEFT JOIN vehicle_type vt ON vt.id = v.vehicle_type_id
                 LEFT JOIN fleet f ON f.id = v.fleet_id
                 WHERE cf.id = $1
             ) captures
@@ -1781,8 +1855,8 @@ const ACCESSIBLE_CAPTURES_QUERY: &str = r#"
             f.name AS fleet_name,
             v.id AS vehicle_id,
             v.name AS vehicle_name,
-            vi.id AS vehicle_instance_id,
-            vi.name AS vehicle_instance_name,
+            vt.id AS vehicle_type_id,
+            vt.name AS vehicle_type_name,
             CASE
                 WHEN cf.owner_user_id = $1 THEN 'owner'
                 ELSE COALESCE((
@@ -1830,8 +1904,8 @@ const ACCESSIBLE_CAPTURES_QUERY: &str = r#"
             END AS effective_permission
         FROM capture_file cf
         JOIN app_user owner ON owner.id = cf.owner_user_id
-        LEFT JOIN vehicle_instance vi ON vi.id = cf.vehicle_instance_id
-        LEFT JOIN vehicle v ON v.id = vi.vehicle_id
+        LEFT JOIN vehicle v ON v.id = cf.vehicle_id
+        LEFT JOIN vehicle_type vt ON vt.id = v.vehicle_type_id
         LEFT JOIN fleet f ON f.id = v.fleet_id
         WHERE cf.owner_user_id = $1
            OR EXISTS (

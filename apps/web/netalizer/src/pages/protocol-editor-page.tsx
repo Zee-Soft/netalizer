@@ -24,9 +24,14 @@ import { Dialog, DialogPopup, DialogHeader, DialogTitle, DialogBody } from "@/co
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import {
  MessageEditor,
+ SharedFieldDetailPanel,
  parseDecodingYaml,
  serializeDecoding,
+ parseSignalTemplateYaml,
+ templateBodyToField,
+ fieldToTemplateBody,
  type MessageDecoding,
+ type SignalTemplate,
  type ExtendResolution,
  type ExtendResolver,
 } from "@/features/protocols/components/message-editor";
@@ -39,9 +44,9 @@ import {
  uploadProtocolDatabase,
 } from "@/features/analysis/lib/parser-client";
 import type {
- FleetRecord,
  ProtocolDatabaseRecord,
  ProtocolDatabaseUploadOptions,
+ VehicleTypeRecord,
 } from "@/features/analysis/types/analysis";
 
 const ANDF_DRAFT_STORAGE_KEY = "netalizer.andfStudioDraft";
@@ -76,10 +81,17 @@ type ProtocolDecoding = {
  bodyYaml: string;
 };
 
+type ProtocolSignalTemplate = {
+ id: string;
+ name: string;
+ bodyYaml: string;
+};
+
 type ProtocolModel = {
  metadata: Record<string, unknown>;
  hooks: ProtocolHook[];
  decodings: ProtocolDecoding[];
+ signalTemplates: ProtocolSignalTemplate[];
  decodingsKey: "decodings" | "variables";
 };
 
@@ -91,6 +103,7 @@ function emptyProtocolModel(): ProtocolModel {
  metadata: { version: "1.0.0" },
  hooks: [],
  decodings: [],
+ signalTemplates: [],
  decodingsKey: "decodings",
  };
 }
@@ -113,6 +126,10 @@ function parseProtocolYaml(raw: string): ProtocolModel {
  obj[decodingsKey] && typeof obj[decodingsKey] === "object" && !Array.isArray(obj[decodingsKey])
  ? (obj[decodingsKey] as Record<string, unknown>)
  : {};
+ const rawTemplates =
+ obj.signal_templates && typeof obj.signal_templates === "object" && !Array.isArray(obj.signal_templates)
+ ? (obj.signal_templates as Record<string, unknown>)
+ : {};
  const hooks: ProtocolHook[] = rawHooks.map((entry) => {
  const h = (entry && typeof entry === "object" ? (entry as Record<string, unknown>) : {});
  return {
@@ -122,16 +139,57 @@ function parseProtocolYaml(raw: string): ProtocolModel {
  decoding: typeof h.decoding === "string" ? h.decoding : "",
  };
  });
- const decodings: ProtocolDecoding[] = Object.entries(rawDecodings).map(([name, body]) => ({
+ const decodings: ProtocolDecoding[] = [];
+ const signalTemplates: ProtocolSignalTemplate[] = [];
+
+ // Existing signal_templates section.
+ for (const [name, body] of Object.entries(rawTemplates)) {
+ signalTemplates.push({
+ id: nextId("tpl"),
+ name,
+ bodyYaml: YAML.stringify(body).trimEnd(),
+ });
+ }
+
+ // Decodings — auto-migrate fieldless ones with length/format into signal_templates.
+ for (const [name, body] of Object.entries(rawDecodings)) {
+ const isObj = body && typeof body === "object" && !Array.isArray(body);
+ const o = isObj ? (body as Record<string, unknown>) : {};
+ const hasFields = Array.isArray(o.fields) && (o.fields as unknown[]).length > 0;
+ const hasLength = o.length != null;
+ if (!hasFields && hasLength) {
+ // Migrate to template (drop name/tag/type from the body, only keep relevant keys).
+ const tplBody: Record<string, unknown> = {};
+ if (typeof o.long_name === "string") tplBody.long_name = o.long_name;
+ tplBody.length = o.length;
+ if (typeof o.format === "string") tplBody.format = o.format;
+ if (Array.isArray(o.states)) tplBody.states = o.states;
+ // Preserve any other unrecognised keys.
+ for (const [k, v] of Object.entries(o)) {
+ if (!["name", "long_name", "tag", "type", "length", "format", "fields", "states"].includes(k)) {
+ tplBody[k] = v;
+ }
+ }
+ signalTemplates.push({
+ id: nextId("tpl"),
+ name,
+ bodyYaml: YAML.stringify(tplBody).trimEnd(),
+ });
+ continue;
+ }
+ decodings.push({
  id: nextId("dec"),
  name,
  bodyYaml: YAML.stringify(body).trimEnd(),
- }));
+ });
+ }
+
  const metadata: Record<string, unknown> = { ...obj };
  delete metadata.hooks;
  delete metadata.decodings;
  delete metadata.variables;
- return { metadata, hooks, decodings, decodingsKey };
+ delete metadata.signal_templates;
+ return { metadata, hooks, decodings, signalTemplates, decodingsKey };
 }
 
 function serializeProtocolModel(model: ProtocolModel): string {
@@ -141,6 +199,19 @@ function serializeProtocolModel(model: ProtocolModel): string {
  location: h.location,
  decoding: h.decoding,
  }));
+ if (model.signalTemplates.length > 0) {
+ const tplMap: Record<string, unknown> = {};
+ for (const t of model.signalTemplates) {
+ let parsed: unknown;
+ try {
+ parsed = t.bodyYaml.trim().length === 0 ? null : YAML.parse(t.bodyYaml);
+ } catch {
+ parsed = t.bodyYaml;
+ }
+ tplMap[t.name || "Unnamed"] = parsed;
+ }
+ out.signal_templates = tplMap;
+ }
  const decMap: Record<string, unknown> = {};
  for (const d of model.decodings) {
  let parsed: unknown;
@@ -155,7 +226,7 @@ function serializeProtocolModel(model: ProtocolModel): string {
  return YAML.stringify(out);
 }
 
-type ScopeKind = "user" | "vehicle" | "vehicle_instance";
+type ScopeKind = "user" | "vehicle_type";
 type FileKind = "andf" | "dbc" | "vsdb";
 
 function detectFileKind(name: string): FileKind {
@@ -173,14 +244,10 @@ function formatBytes(bytes: number) {
 
 function scopeLabel(scopeKind: string) {
  switch (scopeKind) {
- case "fleet":
- return "Legacy Fleet";
- case "vehicle":
- return "Vehicle";
- case "vehicle_instance":
- return "Version";
- default:
- return "User";
+  case "vehicle_type":
+   return "Vehicle Type";
+  default:
+   return "User";
  }
 }
 
@@ -196,38 +263,14 @@ function fileKindLabel(fileKind: string) {
 }
 
 function matchesProtocolSelection(
- database: Pick<ProtocolDatabaseRecord, "scopeKind" | "fleetId" | "vehicleId" | "vehicleInstanceId">,
- selection: {
- fleetId: string;
- vehicleId: string;
- vehicleInstanceId: string;
- },
+ database: Pick<ProtocolDatabaseRecord, "scopeKind" | "vehicleTypeId">,
+ selection: { vehicleTypeId: string },
 ) {
- if (!selection.fleetId && !selection.vehicleId && !selection.vehicleInstanceId) {
- return true;
+ if (!selection.vehicleTypeId) return true;
+ if (database.scopeKind === "user") return true;
+ if (database.scopeKind === "vehicle_type") {
+  return database.vehicleTypeId === selection.vehicleTypeId;
  }
-
- if (database.scopeKind === "user") {
- return true;
- }
-
- if (selection.vehicleInstanceId) {
- if (database.scopeKind === "vehicle") return database.vehicleId === selection.vehicleId;
- if (database.scopeKind === "vehicle_instance") return database.vehicleInstanceId === selection.vehicleInstanceId;
- return false;
- }
-
- if (selection.vehicleId) {
- if (database.scopeKind === "vehicle") return database.vehicleId === selection.vehicleId;
- if (database.scopeKind === "vehicle_instance") return database.vehicleId === selection.vehicleId;
- return false;
- }
-
- if (selection.fleetId) {
- if (database.scopeKind === "vehicle") return database.fleetId === selection.fleetId;
- if (database.scopeKind === "vehicle_instance") return database.fleetId === selection.fleetId;
- }
-
  return false;
 }
 
@@ -236,21 +279,15 @@ export default function ProtocolEditorPage() {
  const [searchParams] = useSearchParams();
  const initialScopeKind = searchParams.get("scopeKind");
  const normalizedScopeKind: ScopeKind =
- initialScopeKind === "vehicle"
- ? "vehicle"
- : initialScopeKind === "vehicle_instance"
- ? "vehicle_instance"
- : "user";
+  initialScopeKind === "vehicle_type" ? "vehicle_type" : "user";
 
  const databaseInputRef = useRef<HTMLInputElement>(null);
  const andfInputRef = useRef<HTMLInputElement>(null);
 
- const [fleets, setFleets] = useState<FleetRecord[]>([]);
+ const [vehicleTypes, setVehicleTypes] = useState<VehicleTypeRecord[]>([]);
  const [databases, setDatabases] = useState<ProtocolDatabaseRecord[]>([]);
  const [scopeKind, setScopeKind] = useState<ScopeKind>(normalizedScopeKind);
- const [selectedFleetId, setSelectedFleetId] = useState(searchParams.get("fleetId") ?? "");
- const [selectedVehicleId, setSelectedVehicleId] = useState(searchParams.get("vehicleId") ?? "");
- const [selectedVehicleInstanceId, setSelectedVehicleInstanceId] = useState(searchParams.get("vehicleInstanceId") ?? "");
+ const [selectedVehicleTypeId, setSelectedVehicleTypeId] = useState(searchParams.get("vehicleTypeId") ?? "");
  const [studioTab, setStudioTab] = useState("editor");
  const [databaseLoading, setDatabaseLoading] = useState(false);
  const [andfSaving, setAndfSaving] = useState(false);
@@ -266,6 +303,11 @@ export default function ProtocolEditorPage() {
  const [loadedFileKind, setLoadedFileKind] = useState<FileKind>("andf");
  const [expandedDecodings, setExpandedDecodings] = useState<Record<string, boolean>>({});
  const [extendedModalStack, setExtendedModalStack] = useState<string[]>([]);
+ const [sharedFieldSelection, setSharedFieldSelection] = useState<
+ | { kind: "decoding"; decodingId: string; fieldIndex: number }
+ | { kind: "template"; templateId: string }
+ | null
+ >(null);
 
  const andfDraft = useMemo(() => serializeProtocolModel(protocolModel), [protocolModel]);
 
@@ -274,19 +316,6 @@ export default function ProtocolEditorPage() {
  const applyAndfYaml = useCallback((raw: string) => {
  setProtocolModel(parseProtocolYaml(raw));
  }, []);
-
- const vehicleOptions = useMemo(() => {
- const fleet = fleets.find((item) => item.id === selectedFleetId);
- return fleet ? fleet.vehicles : fleets.flatMap((item) => item.vehicles);
- }, [fleets, selectedFleetId]);
-
- const instanceOptions = useMemo(() => {
- if (selectedVehicleId) {
- const vehicle = vehicleOptions.find((item) => item.id === selectedVehicleId);
- return vehicle ? vehicle.instances : [];
- }
- return vehicleOptions.flatMap((item) => item.instances);
- }, [selectedVehicleId, vehicleOptions]);
 
  useEffect(() => {
  const savedDraft = window.localStorage.getItem(ANDF_DRAFT_STORAGE_KEY);
@@ -335,29 +364,22 @@ export default function ProtocolEditorPage() {
  }, [searchParams, applyAndfYaml]);
 
  useEffect(() => {
- if (selectedVehicleId && !vehicleOptions.some((vehicle) => vehicle.id === selectedVehicleId)) {
- setSelectedVehicleId("");
- setSelectedVehicleInstanceId("");
- }
- }, [selectedVehicleId, vehicleOptions]);
-
- useEffect(() => {
- if (selectedVehicleInstanceId && !instanceOptions.some((instance) => instance.id === selectedVehicleInstanceId)) {
- setSelectedVehicleInstanceId("");
- }
- }, [instanceOptions, selectedVehicleInstanceId]);
+  if (selectedVehicleTypeId && !vehicleTypes.some((vt) => vt.id === selectedVehicleTypeId)) {
+   setSelectedVehicleTypeId("");
+  }
+ }, [selectedVehicleTypeId, vehicleTypes]);
 
  const refresh = useCallback(async () => {
  setDatabasesPending(true);
  setContextPending(true);
  setDatabaseError(null);
  try {
- const [databaseList, hierarchy] = await Promise.all([
+ const [databaseList, context] = await Promise.all([
  listProtocolDatabases(),
  listVehicleContext(),
  ]);
  setDatabases(databaseList);
- setFleets(hierarchy);
+ setVehicleTypes(context.vehicleTypes);
  } catch (caught) {
  setDatabaseError(caught instanceof Error ? caught.message : "Unable to load protocol editor context");
  } finally {
@@ -370,38 +392,28 @@ export default function ProtocolEditorPage() {
  void refresh();
  }, [refresh]);
 
- const selectedVehicle = useMemo(
- () => vehicleOptions.find((vehicle) => vehicle.id === selectedVehicleId) ?? null,
- [selectedVehicleId, vehicleOptions],
- );
- const selectedVehicleVersion = useMemo(
- () => instanceOptions.find((instance) => instance.id === selectedVehicleInstanceId) ?? null,
- [instanceOptions, selectedVehicleInstanceId],
+ const selectedVehicleType = useMemo(
+  () => vehicleTypes.find((vt) => vt.id === selectedVehicleTypeId) ?? null,
+  [selectedVehicleTypeId, vehicleTypes],
  );
 
  const renderedScopeSummary = (() => {
- if (scopeKind === "vehicle") return selectedVehicle?.name ?? "Choose a vehicle";
- if (scopeKind === "vehicle_instance") return selectedVehicleVersion?.name ?? "Choose a version";
- return "Applies to your base protocol set";
+  if (scopeKind === "vehicle_type") return selectedVehicleType?.name ?? "Choose a vehicle type";
+  return "Applies to your base protocol set";
  })();
 
  const buildScopeOptions = useCallback((): ProtocolDatabaseUploadOptions => {
- if (scopeKind === "vehicle") {
- return { scopeKind, vehicleId: selectedVehicleId || undefined };
- }
- if (scopeKind === "vehicle_instance") {
- return { scopeKind, vehicleInstanceId: selectedVehicleInstanceId || undefined };
- }
- return { scopeKind: "user" };
- }, [scopeKind, selectedFleetId, selectedVehicleId, selectedVehicleInstanceId]);
+  if (scopeKind === "vehicle_type") {
+   return { scopeKind, vehicleTypeId: selectedVehicleTypeId || undefined };
+  }
+  return { scopeKind: "user" };
+ }, [scopeKind, selectedVehicleTypeId]);
 
  const filteredDatabases = useMemo(
- () => databases.filter((database) => matchesProtocolSelection(database, {
- fleetId: selectedFleetId,
- vehicleId: selectedVehicleId,
- vehicleInstanceId: selectedVehicleInstanceId,
- })),
- [databases, selectedFleetId, selectedVehicleId, selectedVehicleInstanceId],
+  () => databases.filter((database) => matchesProtocolSelection(database, {
+   vehicleTypeId: selectedVehicleTypeId,
+  })),
+  [databases, selectedVehicleTypeId],
  );
 
  const processDatabaseFile = useCallback(async (file: File) => {
@@ -526,6 +538,45 @@ export default function ProtocolEditorPage() {
  setNotice("Added a new decoding.");
  }, []);
 
+ const updateSignalTemplate = useCallback(
+ (id: string, patch: Partial<Omit<ProtocolSignalTemplate, "id">>) => {
+ setProtocolModel((current) => ({
+ ...current,
+ signalTemplates: current.signalTemplates.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+ }));
+ },
+ [],
+ );
+
+ const removeSignalTemplate = useCallback((id: string) => {
+ setProtocolModel((current) => ({
+ ...current,
+ signalTemplates: current.signalTemplates.filter((t) => t.id !== id),
+ }));
+ }, []);
+
+ const addSignalTemplate = useCallback(() => {
+ const newId = nextId("tpl");
+ setProtocolModel((current) => {
+ const baseName = "NewTemplate";
+ let name = baseName;
+ let suffix = 1;
+ const existing = new Set(current.signalTemplates.map((t) => t.name));
+ while (existing.has(name)) {
+ suffix += 1;
+ name = `${baseName}${suffix}`;
+ }
+ return {
+ ...current,
+ signalTemplates: [
+ ...current.signalTemplates,
+ { id: newId, name, bodyYaml: "length: 8\nformat: hex" },
+ ],
+ };
+ });
+ setNotice("Added a new signal template.");
+ }, []);
+
  const toggleDecodingExpanded = useCallback((id: string) => {
  setExpandedDecodings((current) => ({ ...current, [id]: !current[id] }));
  }, []);
@@ -535,10 +586,24 @@ export default function ProtocolEditorPage() {
  for (const d of protocolModel.decodings) {
  byName.set(d.name, parseDecodingYaml(d.name, d.bodyYaml));
  }
+ const templatesByName = new Map<string, SignalTemplate>();
+ for (const t of protocolModel.signalTemplates) {
+ templatesByName.set(t.name, parseSignalTemplateYaml(t.name, t.bodyYaml));
+ }
  const cache = new Map<string, ExtendResolution | null>();
  const visit = (name: string, stack: Set<string>): ExtendResolution | null => {
  if (cache.has(name)) return cache.get(name) ?? null;
  if (stack.has(name)) return null;
+ // Templates take precedence (they're the canonical reusable signal definitions).
+ const tpl = templatesByName.get(name);
+ if (tpl) {
+ const raw = tpl.length.trim();
+ const n = Number(raw);
+ const bits = raw !== "" && !Number.isNaN(n) && Number.isFinite(n) ? n : null;
+ const value: ExtendResolution = { bits, format: tpl.format };
+ cache.set(name, value);
+ return value;
+ }
  const d = byName.get(name);
  if (!d) {
  cache.set(name, null);
@@ -594,7 +659,7 @@ export default function ProtocolEditorPage() {
  return value;
  };
  return (name: string) => visit(name, new Set<string>());
- }, [protocolModel.decodings]);
+ }, [protocolModel.decodings, protocolModel.signalTemplates]);
 
  const protocolSignals = useMemo<SignalEntry[]>(() => {
  const out: SignalEntry[] = [];
@@ -726,74 +791,32 @@ export default function ProtocolEditorPage() {
  <select
  value={scopeKind}
  onChange={(event) => {
- const nextScope = event.target.value as ScopeKind;
- setScopeKind(nextScope);
- if (nextScope === "user") {
- setSelectedFleetId("");
- setSelectedVehicleId("");
- setSelectedVehicleInstanceId("");
- }
+  const nextScope = event.target.value as ScopeKind;
+  setScopeKind(nextScope);
+  if (nextScope === "user") {
+   setSelectedVehicleTypeId("");
+  }
  }}
  className="h-8 w-full border border-border bg-background/70 px-2 text-[11px] outline-none transition-colors focus:border-primary/40"
  >
  <option value="user">User baseline</option>
- <option value="vehicle">Vehicle</option>
- <option value="vehicle_instance">Vehicle version</option>
+ <option value="vehicle_type">Vehicle type</option>
  </select>
  </label>
 
- {(scopeKind === "vehicle" || scopeKind === "vehicle_instance") ? (
+ {scopeKind === "vehicle_type" ? (
  <label className="flex flex-col gap-1">
- <span className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Fleet</span>
- <select
- value={selectedFleetId}
- onChange={(event) => {
- setSelectedFleetId(event.target.value);
- setSelectedVehicleId("");
- if (scopeKind === "vehicle_instance") setSelectedVehicleInstanceId("");
- }}
- className="h-8 w-full border border-border bg-background/70 px-2 text-[11px] outline-none transition-colors focus:border-primary/40"
- >
- <option value="">Select fleet</option>
- {fleets.map((fleet) => (
- <option key={fleet.id} value={fleet.id}>{fleet.name}</option>
- ))}
- </select>
- </label>
- ) : null}
-
- {(scopeKind === "vehicle" || scopeKind === "vehicle_instance") ? (
- <label className="flex flex-col gap-1">
- <span className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Vehicle</span>
- <select
- value={selectedVehicleId}
- onChange={(event) => {
- setSelectedVehicleId(event.target.value);
- if (scopeKind === "vehicle_instance") setSelectedVehicleInstanceId("");
- }}
- className="h-8 w-full border border-border bg-background/70 px-2 text-[11px] outline-none transition-colors focus:border-primary/40"
- >
- <option value="">Select vehicle</option>
- {vehicleOptions.map((vehicle) => (
- <option key={vehicle.id} value={vehicle.id}>{vehicle.name}</option>
- ))}
- </select>
- </label>
- ) : null}
-
- {scopeKind === "vehicle_instance" ? (
- <label className="flex flex-col gap-1">
- <span className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Version</span>
- <select
- value={selectedVehicleInstanceId}
- onChange={(event) => setSelectedVehicleInstanceId(event.target.value)}
- className="h-8 w-full border border-border bg-background/70 px-2 text-[11px] outline-none transition-colors focus:border-primary/40"
- >
- <option value="">Select version</option>
- {instanceOptions.map((instance) => (
- <option key={instance.id} value={instance.id}>{instance.name}</option>
- ))}
- </select>
+  <span className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Vehicle type</span>
+  <select
+   value={selectedVehicleTypeId}
+   onChange={(event) => setSelectedVehicleTypeId(event.target.value)}
+   className="h-8 w-full border border-border bg-background/70 px-2 text-[11px] outline-none transition-colors focus:border-primary/40"
+  >
+   <option value="">Select vehicle type</option>
+   {vehicleTypes.map((vt) => (
+    <option key={vt.id} value={vt.id}>{vt.name}</option>
+   ))}
+  </select>
  </label>
  ) : null}
  </div>
@@ -809,9 +832,7 @@ export default function ProtocolEditorPage() {
  const openProtocol = () => {
  const params = new URLSearchParams();
  params.set("databaseId", database.id);
- if (selectedFleetId) params.set("fleetId", selectedFleetId);
- if (selectedVehicleId) params.set("vehicleId", selectedVehicleId);
- if (selectedVehicleInstanceId) params.set("vehicleInstanceId", selectedVehicleInstanceId);
+ if (selectedVehicleTypeId) params.set("vehicleTypeId", selectedVehicleTypeId);
  params.set("scopeKind", database.scopeKind || "user");
  navigate(`/protocols/editor?${params.toString()}`);
  };
@@ -829,7 +850,7 @@ export default function ProtocolEditorPage() {
  </span>
  </div>
  <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
- {scopeLabel(database.scopeKind)} · {database.vehicleInstanceName || database.vehicleName || database.fleetName || "User baseline"}
+ {scopeLabel(database.scopeKind)} · {database.vehicleTypeName || "User baseline"}
  </div>
  </button>
  );
@@ -909,9 +930,7 @@ export default function ProtocolEditorPage() {
  const openProtocol = () => {
  const params = new URLSearchParams();
  params.set("databaseId", database.id);
- if (selectedFleetId) params.set("fleetId", selectedFleetId);
- if (selectedVehicleId) params.set("vehicleId", selectedVehicleId);
- if (selectedVehicleInstanceId) params.set("vehicleInstanceId", selectedVehicleInstanceId);
+ if (selectedVehicleTypeId) params.set("vehicleTypeId", selectedVehicleTypeId);
  params.set("scopeKind", database.scopeKind || "user");
  navigate(`/protocols/editor?${params.toString()}`);
  };
@@ -941,8 +960,8 @@ export default function ProtocolEditorPage() {
  </div>
  </TabsContent>
 
- <TabsContent value="editor" className="min-h-0 flex-1 overflow-y-auto px-4 py-3 data-[state=inactive]:hidden">
- <div className="flex min-h-0 flex-col gap-4">
+ <TabsContent value="editor" className="min-h-0 flex-1 overflow-hidden px-4 py-3 data-[state=inactive]:hidden">
+ <div className="flex h-full min-h-0 flex-col gap-4">
  <input
  ref={andfInputRef}
  type="file"
@@ -956,6 +975,7 @@ export default function ProtocolEditorPage() {
 
  {loadedFileKind === "andf" ? (
  <>
+ <div className="flex min-h-0 flex-1 flex-col gap-4">
  <section className="border border-border bg-card/30 p-2">
  <div className="mb-1.5 flex items-center justify-between gap-2">
  <div className="flex items-baseline gap-2">
@@ -1045,7 +1065,9 @@ export default function ProtocolEditorPage() {
  )}
  </section>
 
- <section className="border border-border bg-card/30 p-4">
+ <div className="grid min-h-0 flex-1 gap-3 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_360px]">
+ <div className="flex min-w-0 flex-col gap-3">
+ <section className="flex flex-col border border-border bg-card/30 p-4">
  <div className="mb-3 flex items-center justify-between gap-3">
  <div>
  <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
@@ -1100,6 +1122,9 @@ export default function ProtocolEditorPage() {
  signals={protocolSignals}
  onChange={(nextYaml) => updateDecoding(decoding.id, { bodyYaml: nextYaml })}
  onOpenExtended={(name) => setExtendedModalStack((stack) => (stack[stack.length - 1] === name ? stack : [...stack, name]))}
+ selectedFieldIndex={sharedFieldSelection?.kind === "decoding" && sharedFieldSelection.decodingId === decoding.id ? sharedFieldSelection.fieldIndex : null}
+ onSelectedFieldIndexChange={(idx) => setSharedFieldSelection(idx == null ? null : { kind: "decoding", decodingId: decoding.id, fieldIndex: idx })}
+ hideDetailPanel
  />
  </div>
  ) : null}
@@ -1109,6 +1134,183 @@ export default function ProtocolEditorPage() {
  </div>
  )}
  </section>
+
+ <section className="flex flex-col border border-border bg-card/30 p-4">
+ <div className="mb-3 flex items-center justify-between gap-3">
+ <div>
+ <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+ Signal Templates
+ </div>
+ <div className="mt-1 text-[12px] text-muted-foreground">
+ Reusable signals (length, format, states, …). Reference via <code className="font-mono">extend:</code> on a field.
+ </div>
+ </div>
+ <Button type="button" size="sm" variant="outline" className="h-8 gap-1.5 px-3 text-[11px]" onClick={addSignalTemplate}>
+ <Plus className="h-3.5 w-3.5" />
+ Add Template
+ </Button>
+ </div>
+ {protocolModel.signalTemplates.length === 0 ? (
+ <div className="border border-dashed border-border px-4 py-6 text-center text-[12px] text-muted-foreground">
+ No signal templates yet.
+ </div>
+ ) : (
+ <div className="space-y-1.5">
+ {protocolModel.signalTemplates.map((tpl) => {
+ const parsed = parseSignalTemplateYaml(tpl.name, tpl.bodyYaml);
+ const selected = sharedFieldSelection?.kind === "template" && sharedFieldSelection.templateId === tpl.id;
+ const bits = parsed.length;
+ const fmt = parsed.format ?? "—";
+ const stateCount = parsed.states.length;
+ return (
+ <div
+ key={tpl.id}
+ className={`flex items-center gap-2 border bg-background/40 px-2 py-1.5 transition-colors ${selected ? "border-primary/60 ring-1 ring-primary/30" : "border-border hover:border-primary/30"}`}
+ >
+ <button
+ type="button"
+ onClick={() => setSharedFieldSelection({ kind: "template", templateId: tpl.id })}
+ className="flex flex-1 items-center gap-2 text-left"
+ title="Edit signal"
+ >
+ <span className="border border-primary/40 bg-primary/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-[0.18em] text-primary">
+ Tpl
+ </span>
+ <span className="flex-1 truncate font-mono text-[12px]">{tpl.name || "(unnamed)"}</span>
+ <span className="hidden text-[10px] text-muted-foreground tabular-nums sm:inline">
+ {bits === "" ? "?" : `${bits} bit${bits === "1" ? "" : "s"}`}
+ </span>
+ <span className="hidden text-[10px] text-muted-foreground sm:inline">·</span>
+ <span className="hidden font-mono text-[10px] text-muted-foreground sm:inline">{fmt}</span>
+ {stateCount > 0 ? (
+ <span className="hidden border border-border bg-background/60 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.18em] text-muted-foreground sm:inline">
+ {stateCount} state{stateCount === 1 ? "" : "s"}
+ </span>
+ ) : null}
+ </button>
+ <input
+ value={tpl.name}
+ onChange={(event) => updateSignalTemplate(tpl.id, { name: event.target.value })}
+ placeholder="Name"
+ className="h-7 w-32 border border-border bg-background/70 px-2 font-mono text-[11px] outline-none transition-colors focus:border-primary/40"
+ />
+ <button
+ type="button"
+ onClick={() => {
+ if (selected) setSharedFieldSelection(null);
+ removeSignalTemplate(tpl.id);
+ }}
+ className="flex h-7 w-7 items-center justify-center text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
+ title="Remove template"
+ >
+ <Trash2 className="h-3 w-3" />
+ </button>
+ </div>
+ );
+ })}
+ </div>
+ )}
+ </section>
+ </div>
+
+ <aside className="min-h-0 overflow-y-auto pr-1 lg:sticky lg:top-0 lg:self-start lg:max-h-screen">
+ {sharedFieldSelection?.kind === "decoding" ? (() => {
+  const target = protocolModel.decodings.find((d) => d.id === sharedFieldSelection.decodingId);
+  if (!target) {
+   return (
+    <div className="border border-dashed border-border px-3 py-6 text-center text-[11px] text-muted-foreground">
+     Selected decoding is no longer available.
+    </div>
+   );
+  }
+  const parsed = parseDecodingYaml(target.name, target.bodyYaml);
+  return (
+   <div className="border border-primary/40 bg-background/60 p-2">
+    <div className="mb-2 flex items-center justify-between gap-2">
+     <div className="truncate text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+      Signal Editor · {target.name}
+     </div>
+     <Button
+      type="button"
+      size="sm"
+      variant="ghost"
+      className="h-7 px-2 text-[10px] text-muted-foreground"
+      onClick={() => setSharedFieldSelection(null)}
+     >
+      Close
+     </Button>
+    </div>
+    <SharedFieldDetailPanel
+     decoding={parsed}
+     fieldIndex={sharedFieldSelection.fieldIndex}
+     resolveExtend={resolveExtend}
+     decodingNames={protocolModel.decodings.map((d) => d.name).filter((n) => n !== target.name)}
+     signals={protocolSignals}
+     onChange={(next) => updateDecoding(target.id, { bodyYaml: serializeDecoding(next) })}
+     onOpenExtended={(name) =>
+      setExtendedModalStack((stack) => (stack[stack.length - 1] === name ? stack : [...stack, name]))
+     }
+     onClearSelection={() => setSharedFieldSelection(null)}
+    />
+   </div>
+  );
+ })() : sharedFieldSelection?.kind === "template" ? (() => {
+  const tpl = protocolModel.signalTemplates.find((t) => t.id === sharedFieldSelection.templateId);
+  if (!tpl) {
+   return (
+    <div className="border border-dashed border-border px-3 py-6 text-center text-[11px] text-muted-foreground">
+     Selected signal template is no longer available.
+    </div>
+   );
+  }
+  const field = templateBodyToField(tpl.name, tpl.bodyYaml);
+  const syntheticDecoding: MessageDecoding = {
+   name: tpl.name,
+   fields: [field],
+   extra: {},
+  };
+  return (
+   <div className="border border-primary/40 bg-background/60 p-2">
+    <div className="mb-2 flex items-center justify-between gap-2">
+     <div className="truncate text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+      Template Editor · {tpl.name || "(unnamed)"}
+     </div>
+     <Button
+      type="button"
+      size="sm"
+      variant="ghost"
+      className="h-7 px-2 text-[10px] text-muted-foreground"
+      onClick={() => setSharedFieldSelection(null)}
+     >
+      Close
+     </Button>
+    </div>
+    <SharedFieldDetailPanel
+     decoding={syntheticDecoding}
+     fieldIndex={0}
+     resolveExtend={resolveExtend}
+     decodingNames={protocolModel.decodings.map((d) => d.name)}
+     signals={protocolSignals}
+     onChange={(next) => {
+      const nextField = next.fields[0];
+      if (!nextField) return;
+      updateSignalTemplate(tpl.id, { bodyYaml: fieldToTemplateBody(nextField) });
+     }}
+     onOpenExtended={(name) =>
+      setExtendedModalStack((stack) => (stack[stack.length - 1] === name ? stack : [...stack, name]))
+     }
+     onClearSelection={() => setSharedFieldSelection(null)}
+    />
+   </div>
+  );
+ })() : (
+  <div className="border border-dashed border-border px-3 py-6 text-center text-[11px] text-muted-foreground">
+   Select a signal in any decoding or template to edit it here.
+  </div>
+ )}
+ </aside>
+ </div>
+ </div>
 
  <Button type="button" className="w-full gap-2" disabled={andfSaving} onClick={() => void saveDraft()}>
  <UploadCloud className="h-4 w-4" />
@@ -1256,6 +1458,9 @@ function DecodingMessageEditor({
  signals,
  onChange,
 	onOpenExtended,
+	selectedFieldIndex,
+	onSelectedFieldIndexChange,
+	hideDetailPanel,
 }: {
 	name: string;
 	bodyYaml: string;
@@ -1264,6 +1469,9 @@ function DecodingMessageEditor({
 	signals?: SignalEntry[];
 	onChange: (next: string) => void;
 	onOpenExtended?: (name: string) => void;
+	selectedFieldIndex?: number | null;
+	onSelectedFieldIndexChange?: (idx: number | null) => void;
+	hideDetailPanel?: boolean;
 }) {
 	const decoding = useMemo<MessageDecoding>(() => parseDecodingYaml(name, bodyYaml), [name, bodyYaml]);
 	const handleChange = useCallback(
@@ -1272,7 +1480,19 @@ function DecodingMessageEditor({
 		},
 		[onChange],
 	);
-	return <MessageEditor decoding={decoding} onChange={handleChange} resolveExtend={resolveExtend} decodingNames={decodingNames} signals={signals} onOpenExtended={onOpenExtended} />;
+	return (
+		<MessageEditor
+			decoding={decoding}
+			onChange={handleChange}
+			resolveExtend={resolveExtend}
+			decodingNames={decodingNames}
+			signals={signals}
+			onOpenExtended={onOpenExtended}
+			selectedFieldIndex={selectedFieldIndex}
+			onSelectedFieldIndexChange={onSelectedFieldIndexChange}
+			hideDetailPanel={hideDetailPanel}
+		/>
+	);
 }
 
 function ExtendedDecodingModal({

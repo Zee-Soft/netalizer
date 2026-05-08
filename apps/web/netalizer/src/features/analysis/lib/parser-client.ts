@@ -13,7 +13,7 @@ import type {
 	CreateTeamInput,
 	CreateFleetInput,
 	CreateVehicleInput,
-	CreateVehicleInstanceInput,
+	CreateVehicleTypeInput,
 	ErrorResponse,
 	FleetRecord,
 	ParsedCapture,
@@ -25,6 +25,8 @@ import type {
 	TeamRecord,
 	UploadCaptureResponse,
 	UploadProtocolDatabaseResponse,
+	VehicleContext,
+	VehicleTypeRecord,
 } from '@/features/analysis/types/analysis'
 
 interface PersistedSignalPoint {
@@ -49,7 +51,7 @@ type ListDatabasesApiResponse = JsonResponse<operations['list_databases'], 200>
 type ListVehicleContextApiResponse = JsonResponse<operations['list_vehicle_context'], 200>
 type CreateFleetApiResponse = JsonResponse<operations['create_fleet'], 201>
 type CreateVehicleApiResponse = JsonResponse<operations['create_vehicle'], 201>
-type CreateVehicleInstanceApiResponse = JsonResponse<operations['create_vehicle_instance'], 201>
+type CreateVehicleTypeApiResponse = JsonResponse<operations['create_vehicle_type'], 201>
 type ListCapturesApiResponse = JsonResponse<operations['list_captures'], 200>
 type ListCaptureMessagesApiResponse = JsonResponse<operations['list_capture_messages'], 200>
 type EvaluateExpressionApiResponse = JsonResponse<operations['evaluate_expression'], 200>
@@ -94,24 +96,20 @@ function buildHeaders(contentType?: string) {
 	return headers
 }
 
-function normalizeVehicleRecord(vehicle: CreateVehicleApiResponse): CreateVehicleApiResponse & { instances: CreateVehicleInstanceApiResponse[] } {
-	return {
-		...vehicle,
-		instances: vehicle.instances ?? [],
-	}
-}
-
 function normalizeFleetRecord(
 	fleet: CreateFleetApiResponse,
 ): FleetRecord {
 	return {
 		...fleet,
-		vehicles: (fleet.vehicles ?? []).map(normalizeVehicleRecord),
+		vehicles: fleet.vehicles ?? [],
 	}
 }
 
-function normalizeFleetHierarchy(fleets: ListVehicleContextApiResponse): FleetRecord[] {
-	return fleets.map(normalizeFleetRecord)
+function normalizeVehicleContext(payload: ListVehicleContextApiResponse): VehicleContext {
+	return {
+		fleets: (payload.fleets ?? []).map(normalizeFleetRecord),
+		vehicleTypes: payload.vehicleTypes ?? [],
+	}
 }
 
 async function uploadViaApi(
@@ -121,8 +119,8 @@ async function uploadViaApi(
 ): Promise<UploadCaptureResponse> {
 	const formData = new FormData()
 	formData.append('file', file)
-	if (options?.vehicleInstanceId) {
-		formData.append('vehicleInstanceId', options.vehicleInstanceId)
+	if (options?.vehicleId) {
+		formData.append('vehicleId', options.vehicleId)
 	}
 
 	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/captures`, {
@@ -148,9 +146,7 @@ async function uploadDatabaseViaApi(
 	const formData = new FormData()
 	formData.append('file', file)
 	if (options?.scopeKind) formData.append('scopeKind', options.scopeKind)
-	if (options?.fleetId) formData.append('fleetId', options.fleetId)
-	if (options?.vehicleId) formData.append('vehicleId', options.vehicleId)
-	if (options?.vehicleInstanceId) formData.append('vehicleInstanceId', options.vehicleInstanceId)
+	if (options?.vehicleTypeId) formData.append('vehicleTypeId', options.vehicleTypeId)
 
 	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/databases`, {
 		method: 'POST',
@@ -180,7 +176,7 @@ async function listDatabasesViaApi(apiBaseUrl: string): Promise<ProtocolDatabase
 	return response.json() as Promise<ListDatabasesApiResponse>
 }
 
-async function listVehicleContextViaApi(apiBaseUrl: string): Promise<FleetRecord[]> {
+async function listVehicleContextViaApi(apiBaseUrl: string): Promise<VehicleContext> {
 	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/vehicle-context`, {
 		method: 'GET',
 		headers: buildHeaders(),
@@ -191,8 +187,8 @@ async function listVehicleContextViaApi(apiBaseUrl: string): Promise<FleetRecord
 		throw new Error(maybeJson?.error ?? `Vehicle context request failed with status ${response.status}`)
 	}
 
-	const fleets = await response.json() as ListVehicleContextApiResponse
-	return normalizeFleetHierarchy(fleets)
+	const payload = await response.json() as ListVehicleContextApiResponse
+	return normalizeVehicleContext(payload)
 }
 
 async function createFleetViaApi(input: CreateFleetInput, apiBaseUrl: string): Promise<FleetRecord> {
@@ -226,11 +222,11 @@ async function createVehicleViaApi(input: CreateVehicleInput, apiBaseUrl: string
 	return response.json() as Promise<CreateVehicleApiResponse>
 }
 
-async function createVehicleInstanceViaApi(
-	input: CreateVehicleInstanceInput,
+async function createVehicleTypeViaApi(
+	input: CreateVehicleTypeInput,
 	apiBaseUrl: string,
-): Promise<CreateVehicleInstanceApiResponse> {
-	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/vehicle-instances`, {
+): Promise<CreateVehicleTypeApiResponse> {
+	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/vehicle-types`, {
 		method: 'POST',
 		headers: buildHeaders('application/json'),
 		body: JSON.stringify(input),
@@ -238,10 +234,10 @@ async function createVehicleInstanceViaApi(
 
 	if (!response.ok) {
 		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
-		throw new Error(maybeJson?.error ?? `Vehicle instance create failed with status ${response.status}`)
+		throw new Error(maybeJson?.error ?? `Vehicle type create failed with status ${response.status}`)
 	}
 
-	return response.json() as Promise<CreateVehicleInstanceApiResponse>
+	return response.json() as Promise<CreateVehicleTypeApiResponse>
 }
 
 async function listTeamsViaApi(apiBaseUrl: string): Promise<TeamRecord[]> {
@@ -699,7 +695,7 @@ export async function fetchProtocolDatabaseContent(databaseId: string): Promise<
 	return { content, fileName }
 }
 
-export async function listVehicleContext(): Promise<FleetRecord[]> {
+export async function listVehicleContext(): Promise<VehicleContext> {
 	const apiBaseUrl = getApiBaseUrl()
 	return listVehicleContextViaApi(apiBaseUrl)
 }
@@ -714,11 +710,11 @@ export async function createVehicle(input: CreateVehicleInput): Promise<CreateVe
 	return createVehicleViaApi(input, apiBaseUrl)
 }
 
-export async function createVehicleInstance(
-	input: CreateVehicleInstanceInput,
-): Promise<CreateVehicleInstanceApiResponse> {
+export async function createVehicleType(
+	input: CreateVehicleTypeInput,
+): Promise<VehicleTypeRecord> {
 	const apiBaseUrl = getApiBaseUrl()
-	return createVehicleInstanceViaApi(input, apiBaseUrl)
+	return createVehicleTypeViaApi(input, apiBaseUrl)
 }
 
 export async function listTeams(): Promise<TeamRecord[]> {

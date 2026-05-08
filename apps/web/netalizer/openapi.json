@@ -1469,8 +1469,8 @@
         "tags": [
           "netalizer_server"
         ],
-        "summary": "List fleets, vehicles, and vehicle instances",
-        "description": "Returns the authenticated caller's persisted fleet hierarchy so protocol overlays and decode selection can target a whole fleet, a vehicle, or a specific instance.",
+        "summary": "List fleets, vehicles, and vehicle types",
+        "description": "Returns the authenticated caller's persisted fleet hierarchy and vehicle types so protocol overlays and decode selection can target a fleet, a vehicle, or a vehicle type.",
         "operationId": "list_vehicle_context",
         "responses": {
           "200": {
@@ -1478,10 +1478,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/FleetRecordDto"
-                  }
+                  "$ref": "#/components/schemas/VehicleContextResponseDto"
                 }
               }
             }
@@ -1509,18 +1506,60 @@
         }
       }
     },
-    "/vehicle-instances": {
+    "/vehicle-types": {
+      "get": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "List vehicle types",
+        "operationId": "list_vehicle_types",
+        "responses": {
+          "200": {
+            "description": "Vehicle types were listed successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VehicleTypeRecordDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The service failed while loading vehicle types.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "netalizer_server"
         ],
-        "summary": "Create a vehicle instance",
-        "operationId": "create_vehicle_instance",
+        "summary": "Create a vehicle type",
+        "operationId": "create_vehicle_type",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreateVehicleInstanceRequestDto"
+                "$ref": "#/components/schemas/CreateVehicleTypeRequestDto"
               }
             }
           },
@@ -1528,11 +1567,11 @@
         },
         "responses": {
           "201": {
-            "description": "The vehicle instance was created successfully.",
+            "description": "The vehicle type was created successfully.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VehicleInstanceRecordDto"
+                  "$ref": "#/components/schemas/VehicleTypeRecordDto"
                 }
               }
             }
@@ -1558,7 +1597,283 @@
             }
           },
           "500": {
-            "description": "The service failed while creating the vehicle instance.",
+            "description": "The service failed while creating the vehicle type.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vehicle-types/{vehicle_type_id}/teams": {
+      "get": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "List vehicle type team access",
+        "operationId": "list_vehicle_type_team_access",
+        "parameters": [
+          {
+            "name": "vehicle_type_id",
+            "in": "path",
+            "description": "Vehicle type id whose team grants should be listed.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Grants loaded successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ScopedTeamAccessDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Service failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Grant or update vehicle type team access",
+        "operationId": "grant_vehicle_type_team_access",
+        "parameters": [
+          {
+            "name": "vehicle_type_id",
+            "in": "path",
+            "description": "Vehicle type id receiving the grant.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantScopedTeamAccessRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Grant updated successfully."
+          },
+          "400": {
+            "description": "Invalid request body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Service failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/vehicle-types/{vehicle_type_id}/users": {
+      "get": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "List vehicle type user access",
+        "operationId": "list_vehicle_type_user_access",
+        "parameters": [
+          {
+            "name": "vehicle_type_id",
+            "in": "path",
+            "description": "Vehicle type id whose user grants should be listed.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Grants loaded successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ScopedUserAccessDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed to manage this vehicle type.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Service failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Grant or update vehicle type user access",
+        "operationId": "grant_vehicle_type_user_access",
+        "parameters": [
+          {
+            "name": "vehicle_type_id",
+            "in": "path",
+            "description": "Vehicle type id receiving the grant.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantScopedUserAccessRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Grant updated successfully."
+          },
+          "400": {
+            "description": "Invalid request body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Service failed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2114,7 +2429,7 @@
               "string",
               "null"
             ],
-            "description": "Optional fleet resolved from the selected vehicle instance when the capture was ingested."
+            "description": "Optional fleet resolved from the selected vehicle when the capture was ingested."
           },
           "fleetName": {
             "type": [
@@ -2155,22 +2470,22 @@
               "string",
               "null"
             ],
-            "description": "Optional vehicle resolved from the selected vehicle instance when the capture was ingested."
+            "description": "Optional vehicle that the capture was attached to."
           },
-          "vehicleInstanceId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional concrete vehicle instance that scoped protocol loading for this capture."
-          },
-          "vehicleInstanceName": {
+          "vehicleName": {
             "type": [
               "string",
               "null"
             ]
           },
-          "vehicleName": {
+          "vehicleTypeId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional vehicle type resolved from the attached vehicle."
+          },
+          "vehicleTypeName": {
             "type": [
               "string",
               "null"
@@ -2259,38 +2574,11 @@
           }
         }
       },
-      "CreateVehicleInstanceRequestDto": {
-        "type": "object",
-        "required": [
-          "vehicleId",
-          "name",
-          "instanceKey"
-        ],
-        "properties": {
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "instanceKey": {
-            "type": "string",
-            "example": "mule-07"
-          },
-          "name": {
-            "type": "string",
-            "example": "Prototype Mule"
-          },
-          "vehicleId": {
-            "type": "string",
-            "example": "966b2aaf-61d6-49f0-bd89-c71cb1e0ab31"
-          }
-        }
-      },
       "CreateVehicleRequestDto": {
         "type": "object",
         "required": [
           "fleetId",
+          "vehicleTypeId",
           "name",
           "slug"
         ],
@@ -2312,6 +2600,33 @@
           "slug": {
             "type": "string",
             "example": "prototype-platform"
+          },
+          "vehicleTypeId": {
+            "type": "string",
+            "example": "20f6a030-c353-45ca-8dfa-f35fa8351dc5"
+          }
+        }
+      },
+      "CreateVehicleTypeRequestDto": {
+        "type": "object",
+        "required": [
+          "name",
+          "slug"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "example": "Prototype Platform v2"
+          },
+          "slug": {
+            "type": "string",
+            "example": "prototype-platform-v2"
           }
         }
       },
@@ -2801,12 +3116,12 @@
             "format": "binary",
             "description": "Binary packet capture file included in a multipart form upload."
           },
-          "vehicle_instance_id": {
+          "vehicle_id": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Optional concrete vehicle instance used to load fleet, vehicle, and instance-specific protocol overlays during decode."
+            "description": "Optional vehicle the capture should be attached to. Determines protocol overlays used during decode."
           }
         }
       },
@@ -3067,18 +3382,6 @@
             "format": "int64",
             "example": 48192
           },
-          "fleetId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "fleetName": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "id": {
             "type": "string",
             "example": "20f6a030-c353-45ca-8dfa-f35fa8351dc5"
@@ -3099,31 +3402,19 @@
           },
           "scopeKind": {
             "type": "string",
-            "example": "vehicle_instance"
+            "example": "vehicle_type"
           },
           "uploadedAt": {
             "type": "string",
             "example": "2026-03-25T09:15:02.000000000+00:00"
           },
-          "vehicleId": {
+          "vehicleTypeId": {
             "type": [
               "string",
               "null"
             ]
           },
-          "vehicleInstanceId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "vehicleInstanceName": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "vehicleName": {
+          "vehicleTypeName": {
             "type": [
               "string",
               "null"
@@ -3425,25 +3716,13 @@
             "type": "string",
             "format": "binary"
           },
-          "fleet_id": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "scope_kind": {
             "type": [
               "string",
               "null"
             ]
           },
-          "vehicle_id": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "vehicle_instance_id": {
+          "vehicle_type_id": {
             "type": [
               "string",
               "null"
@@ -3462,41 +3741,24 @@
           }
         }
       },
-      "VehicleInstanceRecordDto": {
+      "VehicleContextResponseDto": {
         "type": "object",
         "required": [
-          "id",
-          "vehicleId",
-          "name",
-          "instanceKey",
-          "createdAt"
+          "fleets",
+          "vehicleTypes"
         ],
         "properties": {
-          "createdAt": {
-            "type": "string",
-            "example": "2026-03-23T11:44:18.000000000+00:00"
+          "fleets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FleetRecordDto"
+            }
           },
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "id": {
-            "type": "string",
-            "example": "20f6a030-c353-45ca-8dfa-f35fa8351dc5"
-          },
-          "instanceKey": {
-            "type": "string",
-            "example": "mule-07"
-          },
-          "name": {
-            "type": "string",
-            "example": "Prototype Mule"
-          },
-          "vehicleId": {
-            "type": "string",
-            "example": "966b2aaf-61d6-49f0-bd89-c71cb1e0ab31"
+          "vehicleTypes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VehicleTypeRecordDto"
+            }
           }
         }
       },
@@ -3505,6 +3767,7 @@
         "required": [
           "id",
           "fleetId",
+          "vehicleTypeId",
           "name",
           "slug",
           "createdAt"
@@ -3528,12 +3791,6 @@
             "type": "string",
             "example": "966b2aaf-61d6-49f0-bd89-c71cb1e0ab31"
           },
-          "instances": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/VehicleInstanceRecordDto"
-            }
-          },
           "name": {
             "type": "string",
             "example": "Prototype Platform"
@@ -3541,6 +3798,43 @@
           "slug": {
             "type": "string",
             "example": "prototype-platform"
+          },
+          "vehicleTypeId": {
+            "type": "string",
+            "example": "20f6a030-c353-45ca-8dfa-f35fa8351dc5"
+          }
+        }
+      },
+      "VehicleTypeRecordDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "example": "2026-03-23T11:44:18.000000000+00:00"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "example": "20f6a030-c353-45ca-8dfa-f35fa8351dc5"
+          },
+          "name": {
+            "type": "string",
+            "example": "Prototype Platform v2"
+          },
+          "slug": {
+            "type": "string",
+            "example": "prototype-platform-v2"
           }
         }
       }

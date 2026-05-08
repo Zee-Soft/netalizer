@@ -361,8 +361,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List fleets, vehicles, and vehicle instances
-         * @description Returns the authenticated caller's persisted fleet hierarchy so protocol overlays and decode selection can target a whole fleet, a vehicle, or a specific instance.
+         * List fleets, vehicles, and vehicle types
+         * @description Returns the authenticated caller's persisted fleet hierarchy and vehicle types so protocol overlays and decode selection can target a fleet, a vehicle, or a vehicle type.
          */
         get: operations["list_vehicle_context"];
         put?: never;
@@ -373,17 +373,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/vehicle-instances": {
+    "/vehicle-types": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** List vehicle types */
+        get: operations["list_vehicle_types"];
         put?: never;
-        /** Create a vehicle instance */
-        post: operations["create_vehicle_instance"];
+        /** Create a vehicle type */
+        post: operations["create_vehicle_type"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vehicle-types/{vehicle_type_id}/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List vehicle type team access */
+        get: operations["list_vehicle_type_team_access"];
+        put?: never;
+        /** Grant or update vehicle type team access */
+        post: operations["grant_vehicle_type_team_access"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vehicle-types/{vehicle_type_id}/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List vehicle type user access */
+        get: operations["list_vehicle_type_user_access"];
+        put?: never;
+        /** Grant or update vehicle type user access */
+        post: operations["grant_vehicle_type_user_access"];
         delete?: never;
         options?: never;
         head?: never;
@@ -571,7 +608,7 @@ export interface components {
              * @example 24576
              */
             fileSize: number;
-            /** @description Optional fleet resolved from the selected vehicle instance when the capture was ingested. */
+            /** @description Optional fleet resolved from the selected vehicle when the capture was ingested. */
             fleetId?: string | null;
             fleetName?: string | null;
             /**
@@ -597,12 +634,12 @@ export interface components {
              * @example 2026-03-23T11:44:18.000000000+00:00
              */
             uploadedAt: string;
-            /** @description Optional vehicle resolved from the selected vehicle instance when the capture was ingested. */
+            /** @description Optional vehicle that the capture was attached to. */
             vehicleId?: string | null;
-            /** @description Optional concrete vehicle instance that scoped protocol loading for this capture. */
-            vehicleInstanceId?: string | null;
-            vehicleInstanceName?: string | null;
             vehicleName?: string | null;
+            /** @description Optional vehicle type resolved from the attached vehicle. */
+            vehicleTypeId?: string | null;
+            vehicleTypeName?: string | null;
         };
         CreateFleetRequestDto: {
             description?: string | null;
@@ -645,15 +682,6 @@ export interface components {
              */
             slug?: string | null;
         };
-        CreateVehicleInstanceRequestDto: {
-            description?: string | null;
-            /** @example mule-07 */
-            instanceKey: string;
-            /** @example Prototype Mule */
-            name: string;
-            /** @example 966b2aaf-61d6-49f0-bd89-c71cb1e0ab31 */
-            vehicleId: string;
-        };
         CreateVehicleRequestDto: {
             description?: string | null;
             /** @example 1123d6e3-981b-4e53-af19-b3ae95db52c7 */
@@ -661,6 +689,15 @@ export interface components {
             /** @example Prototype Platform */
             name: string;
             /** @example prototype-platform */
+            slug: string;
+            /** @example 20f6a030-c353-45ca-8dfa-f35fa8351dc5 */
+            vehicleTypeId: string;
+        };
+        CreateVehicleTypeRequestDto: {
+            description?: string | null;
+            /** @example Prototype Platform v2 */
+            name: string;
+            /** @example prototype-platform-v2 */
             slug: string;
         };
         ErrorResponseDto: {
@@ -891,8 +928,8 @@ export interface components {
              * @description Binary packet capture file included in a multipart form upload.
              */
             file: string;
-            /** @description Optional concrete vehicle instance used to load fleet, vehicle, and instance-specific protocol overlays during decode. */
-            vehicle_instance_id?: string | null;
+            /** @description Optional vehicle the capture should be attached to. Determines protocol overlays used during decode. */
+            vehicle_id?: string | null;
         };
         ParsedCaptureDto: {
             /**
@@ -1031,8 +1068,6 @@ export interface components {
              * @example 48192
              */
             fileSize: number;
-            fleetId?: string | null;
-            fleetName?: string | null;
             /** @example 20f6a030-c353-45ca-8dfa-f35fa8351dc5 */
             id: string;
             /** @example vehicle-powertrain.dbc */
@@ -1040,14 +1075,12 @@ export interface components {
             ownerDisplayName?: string | null;
             /** @example 5ac0f3db-bad0-4e60-a2eb-5e899ce5296f */
             ownerSubject: string;
-            /** @example vehicle_instance */
+            /** @example vehicle_type */
             scopeKind: string;
             /** @example 2026-03-25T09:15:02.000000000+00:00 */
             uploadedAt: string;
-            vehicleId?: string | null;
-            vehicleInstanceId?: string | null;
-            vehicleInstanceName?: string | null;
-            vehicleName?: string | null;
+            vehicleTypeId?: string | null;
+            vehicleTypeName?: string | null;
         };
         ProtocolSummaryDto: {
             /**
@@ -1184,26 +1217,15 @@ export interface components {
         UploadProtocolDatabaseRequestDto: {
             /** Format: binary */
             file: string;
-            fleet_id?: string | null;
             scope_kind?: string | null;
-            vehicle_id?: string | null;
-            vehicle_instance_id?: string | null;
+            vehicle_type_id?: string | null;
         };
         UploadProtocolDatabaseResponseDto: {
             database: components["schemas"]["ProtocolDatabaseRecordDto"];
         };
-        VehicleInstanceRecordDto: {
-            /** @example 2026-03-23T11:44:18.000000000+00:00 */
-            createdAt: string;
-            description?: string | null;
-            /** @example 20f6a030-c353-45ca-8dfa-f35fa8351dc5 */
-            id: string;
-            /** @example mule-07 */
-            instanceKey: string;
-            /** @example Prototype Mule */
-            name: string;
-            /** @example 966b2aaf-61d6-49f0-bd89-c71cb1e0ab31 */
-            vehicleId: string;
+        VehicleContextResponseDto: {
+            fleets: components["schemas"]["FleetRecordDto"][];
+            vehicleTypes: components["schemas"]["VehicleTypeRecordDto"][];
         };
         VehicleRecordDto: {
             /** @example 2026-03-23T11:44:18.000000000+00:00 */
@@ -1213,10 +1235,22 @@ export interface components {
             fleetId: string;
             /** @example 966b2aaf-61d6-49f0-bd89-c71cb1e0ab31 */
             id: string;
-            instances?: components["schemas"]["VehicleInstanceRecordDto"][];
             /** @example Prototype Platform */
             name: string;
             /** @example prototype-platform */
+            slug: string;
+            /** @example 20f6a030-c353-45ca-8dfa-f35fa8351dc5 */
+            vehicleTypeId: string;
+        };
+        VehicleTypeRecordDto: {
+            /** @example 2026-03-23T11:44:18.000000000+00:00 */
+            createdAt: string;
+            description?: string | null;
+            /** @example 20f6a030-c353-45ca-8dfa-f35fa8351dc5 */
+            id: string;
+            /** @example Prototype Platform v2 */
+            name: string;
+            /** @example prototype-platform-v2 */
             slug: string;
         };
     };
@@ -2394,7 +2428,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FleetRecordDto"][];
+                    "application/json": components["schemas"]["VehicleContextResponseDto"];
                 };
             };
             /** @description The caller was not authenticated. */
@@ -2417,7 +2451,45 @@ export interface operations {
             };
         };
     };
-    create_vehicle_instance: {
+    list_vehicle_types: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Vehicle types were listed successfully. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleTypeRecordDto"][];
+                };
+            };
+            /** @description The caller was not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The service failed while loading vehicle types. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    create_vehicle_type: {
         parameters: {
             query?: never;
             header?: never;
@@ -2426,17 +2498,17 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateVehicleInstanceRequestDto"];
+                "application/json": components["schemas"]["CreateVehicleTypeRequestDto"];
             };
         };
         responses: {
-            /** @description The vehicle instance was created successfully. */
+            /** @description The vehicle type was created successfully. */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VehicleInstanceRecordDto"];
+                    "application/json": components["schemas"]["VehicleTypeRecordDto"];
                 };
             };
             /** @description The request was invalid. */
@@ -2457,7 +2529,229 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponseDto"];
                 };
             };
-            /** @description The service failed while creating the vehicle instance. */
+            /** @description The service failed while creating the vehicle type. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    list_vehicle_type_team_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Vehicle type id whose team grants should be listed. */
+                vehicle_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Grants loaded successfully. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScopedTeamAccessDto"][];
+                };
+            };
+            /** @description Not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Not allowed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Service failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    grant_vehicle_type_team_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Vehicle type id receiving the grant. */
+                vehicle_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrantScopedTeamAccessRequestDto"];
+            };
+        };
+        responses: {
+            /** @description Grant updated successfully. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Not allowed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Service failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    list_vehicle_type_user_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Vehicle type id whose user grants should be listed. */
+                vehicle_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Grants loaded successfully. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScopedUserAccessDto"][];
+                };
+            };
+            /** @description Not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Not allowed to manage this vehicle type. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Service failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    grant_vehicle_type_user_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Vehicle type id receiving the grant. */
+                vehicle_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrantScopedUserAccessRequestDto"];
+            };
+        };
+        responses: {
+            /** @description Grant updated successfully. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Not allowed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Service failed. */
             500: {
                 headers: {
                     [name: string]: unknown;

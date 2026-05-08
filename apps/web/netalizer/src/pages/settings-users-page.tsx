@@ -48,7 +48,8 @@ export default function SettingsUsersPage() {
     setLoading(true);
     setError(null);
     try {
-      const [teamList, fleets] = await Promise.all([listTeams(), listVehicleContext()]);
+      const [teamList, vehicleContext] = await Promise.all([listTeams(), listVehicleContext()]);
+      const fleets = vehicleContext.fleets;
 
       const fleetGrantResults = await Promise.allSettled(
         fleets.map(async (fleet) => ({

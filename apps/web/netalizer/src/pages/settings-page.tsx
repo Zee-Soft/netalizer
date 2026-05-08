@@ -1,4 +1,4 @@
-import { Shield, Users } from "lucide-react";
+import { Shield, ShieldCheck, Users } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { SettingsLayout } from "@/features/analysis/components/settings-layout";
 import { cn } from "@/lib/utils";
@@ -15,6 +15,12 @@ const settingsLinks = [
     title: "Teams",
     description: "Create teams, manage members, and use them across fleets and vehicles.",
     icon: Shield,
+  },
+  {
+    to: "/settings/access",
+    title: "Access",
+    description: "Grant user and team permissions on fleets and vehicles.",
+    icon: ShieldCheck,
   },
 ];
 
