@@ -655,6 +655,72 @@
         }
       }
     },
+    "/databases/{database_id}": {
+      "delete": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Delete a protocol database",
+        "description": "Deletes a protocol database the authenticated caller owns. Built-in protocols cannot be deleted via this endpoint.",
+        "operationId": "delete_protocol_database",
+        "parameters": [
+          {
+            "name": "database_id",
+            "in": "path",
+            "description": "Identifier of the protocol database to delete.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "400": {
+            "description": "Invalid id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Caller was not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Protocol not found or not owned by the caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Service failed while deleting the protocol.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/evaluate-expression": {
       "post": {
         "tags": [
@@ -1076,6 +1142,241 @@
         }
       }
     },
+    "/global-protocols": {
+      "get": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "List global protocols (built-ins + uploaded)",
+        "operationId": "list_global_protocols",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GlobalProtocolRecordDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Service failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Upload a global protocol",
+        "description": "Stores a cross-platform protocol database that is available to every platform.",
+        "operationId": "upload_global_protocol",
+        "requestBody": {
+          "description": "Multipart form-data payload. The `file` field is required; optional `name` and `slug` fields override the auto-derived values.",
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadGlobalProtocolRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadGlobalProtocolResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Slug already in use.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Service failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/global-protocols/{protocol_id}": {
+      "delete": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Delete a global protocol",
+        "operationId": "delete_global_protocol",
+        "parameters": [
+          {
+            "name": "protocol_id",
+            "in": "path",
+            "description": "Identifier of the global protocol to delete. Built-in protocols cannot be deleted.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "400": {
+            "description": "Invalid id (e.g. built-in protocols cannot be deleted).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Service failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/global-protocols/{protocol_id}/content": {
+      "get": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Fetch a global protocol's raw content",
+        "operationId": "get_global_protocol_content",
+        "parameters": [
+          {
+            "name": "protocol_id",
+            "in": "path",
+            "description": "Identifier of the global protocol. Use `builtin:<relative path>` for compiled-in protocols.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Raw protocol bytes."
+          },
+          "401": {
+            "description": "Not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Service failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/groups": {
       "get": {
         "tags": [
@@ -1274,6 +1575,387 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HealthResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/platforms/{platform_id}/versions": {
+      "get": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "List platform versions",
+        "operationId": "list_platform_versions",
+        "parameters": [
+          {
+            "name": "platform_id",
+            "in": "path",
+            "description": "Platform id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VehiclePlatformVersionRecordDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Service failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Create platform version",
+        "operationId": "create_platform_version",
+        "parameters": [
+          {
+            "name": "platform_id",
+            "in": "path",
+            "description": "Platform id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePlatformVersionRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehiclePlatformVersionRecordDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Service failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/platforms/{platform_id}/versions/latest": {
+      "get": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Get latest platform version",
+        "operationId": "get_latest_platform_version",
+        "parameters": [
+          {
+            "name": "platform_id",
+            "in": "path",
+            "description": "Platform id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehiclePlatformVersionRecordDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No versions exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Service failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/platforms/{platform_id}/versions/{version_id}": {
+      "patch": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Update platform version metadata",
+        "description": "Updates the optional label and notes for an existing platform version.",
+        "operationId": "update_platform_version",
+        "parameters": [
+          {
+            "name": "platform_id",
+            "in": "path",
+            "description": "Platform id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "Platform version id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePlatformVersionRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehiclePlatformVersionRecordDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Version not found for this platform.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Service failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/platforms/{platform_id}/versions/{version_id}/duplicate": {
+      "post": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Duplicate a platform version",
+        "description": "Creates a new platform version that mirrors the source version, copying every protocol database currently associated with that source version.",
+        "operationId": "duplicate_platform_version",
+        "parameters": [
+          {
+            "name": "platform_id",
+            "in": "path",
+            "description": "Platform id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "path",
+            "description": "Source platform version id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePlatformVersionRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehiclePlatformVersionRecordDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Source version not found for this platform.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Service failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
                 }
               }
             }
@@ -1512,7 +2194,7 @@
           "netalizer_server"
         ],
         "summary": "List vehicle types",
-        "operationId": "list_vehicle_types",
+        "operationId": "list_vehicle_platforms",
         "responses": {
           "200": {
             "description": "Vehicle types were listed successfully.",
@@ -1521,7 +2203,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/VehicleTypeRecordDto"
+                    "$ref": "#/components/schemas/VehiclePlatformRecordDto"
                   }
                 }
               }
@@ -1554,12 +2236,12 @@
           "netalizer_server"
         ],
         "summary": "Create a vehicle type",
-        "operationId": "create_vehicle_type",
+        "operationId": "create_vehicle_platform",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreateVehicleTypeRequestDto"
+                "$ref": "#/components/schemas/CreatePlatformRequestDto"
               }
             }
           },
@@ -1571,7 +2253,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VehicleTypeRecordDto"
+                  "$ref": "#/components/schemas/VehiclePlatformRecordDto"
                 }
               }
             }
@@ -1609,16 +2291,16 @@
         }
       }
     },
-    "/vehicle-types/{vehicle_type_id}/teams": {
+    "/vehicle-types/{platform_id}/teams": {
       "get": {
         "tags": [
           "netalizer_server"
         ],
         "summary": "List vehicle type team access",
-        "operationId": "list_vehicle_type_team_access",
+        "operationId": "list_vehicle_platform_team_access",
         "parameters": [
           {
-            "name": "vehicle_type_id",
+            "name": "platform_id",
             "in": "path",
             "description": "Vehicle type id whose team grants should be listed.",
             "required": true,
@@ -1678,10 +2360,10 @@
           "netalizer_server"
         ],
         "summary": "Grant or update vehicle type team access",
-        "operationId": "grant_vehicle_type_team_access",
+        "operationId": "grant_vehicle_platform_team_access",
         "parameters": [
           {
-            "name": "vehicle_type_id",
+            "name": "platform_id",
             "in": "path",
             "description": "Vehicle type id receiving the grant.",
             "required": true,
@@ -1747,16 +2429,16 @@
         }
       }
     },
-    "/vehicle-types/{vehicle_type_id}/users": {
+    "/vehicle-types/{platform_id}/users": {
       "get": {
         "tags": [
           "netalizer_server"
         ],
         "summary": "List vehicle type user access",
-        "operationId": "list_vehicle_type_user_access",
+        "operationId": "list_vehicle_platform_user_access",
         "parameters": [
           {
-            "name": "vehicle_type_id",
+            "name": "platform_id",
             "in": "path",
             "description": "Vehicle type id whose user grants should be listed.",
             "required": true,
@@ -1816,10 +2498,10 @@
           "netalizer_server"
         ],
         "summary": "Grant or update vehicle type user access",
-        "operationId": "grant_vehicle_type_user_access",
+        "operationId": "grant_vehicle_platform_user_access",
         "parameters": [
           {
-            "name": "vehicle_type_id",
+            "name": "platform_id",
             "in": "path",
             "description": "Vehicle type id receiving the grant.",
             "required": true,
@@ -2454,6 +3136,19 @@
             "description": "External auth subject that owns the uploaded capture.",
             "example": "5ac0f3db-bad0-4e60-a2eb-5e899ce5296f"
           },
+          "platformId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional vehicle type resolved from the attached vehicle."
+          },
+          "platformName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "totalMessageCount": {
             "type": "integer",
             "format": "int64",
@@ -2473,19 +3168,6 @@
             "description": "Optional vehicle that the capture was attached to."
           },
           "vehicleName": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "vehicleTypeId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional vehicle type resolved from the attached vehicle."
-          },
-          "vehicleTypeName": {
             "type": [
               "string",
               "null"
@@ -2545,6 +3227,46 @@
           }
         }
       },
+      "CreatePlatformRequestDto": {
+        "type": "object",
+        "required": [
+          "name",
+          "slug"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "example": "Prototype Platform v2"
+          },
+          "slug": {
+            "type": "string",
+            "example": "prototype-platform-v2"
+          }
+        }
+      },
+      "CreatePlatformVersionRequestDto": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "CreateTeamRequestDto": {
         "type": "object",
         "required": [
@@ -2578,7 +3300,7 @@
         "type": "object",
         "required": [
           "fleetId",
-          "vehicleTypeId",
+          "platformId",
           "name",
           "slug"
         ],
@@ -2597,36 +3319,19 @@
             "type": "string",
             "example": "Prototype Platform"
           },
-          "slug": {
-            "type": "string",
-            "example": "prototype-platform"
-          },
-          "vehicleTypeId": {
+          "platformId": {
             "type": "string",
             "example": "20f6a030-c353-45ca-8dfa-f35fa8351dc5"
-          }
-        }
-      },
-      "CreateVehicleTypeRequestDto": {
-        "type": "object",
-        "required": [
-          "name",
-          "slug"
-        ],
-        "properties": {
-          "description": {
+          },
+          "platformVersionId": {
             "type": [
               "string",
               "null"
             ]
           },
-          "name": {
-            "type": "string",
-            "example": "Prototype Platform v2"
-          },
           "slug": {
             "type": "string",
-            "example": "prototype-platform-v2"
+            "example": "prototype-platform"
           }
         }
       },
@@ -2885,6 +3590,52 @@
             "items": {
               "$ref": "#/components/schemas/VehicleRecordDto"
             }
+          }
+        }
+      },
+      "GlobalProtocolRecordDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "fileKind",
+          "fileSize",
+          "checksumSha256",
+          "storageKey",
+          "createdAt"
+        ],
+        "properties": {
+          "checksumSha256": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "fileKind": {
+            "type": "string"
+          },
+          "fileSize": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "storageKey": {
+            "type": "string"
           }
         }
       },
@@ -3359,7 +4110,9 @@
           "fileSize",
           "checksumSha256",
           "fileKind",
-          "scopeKind",
+          "platformId",
+          "platformVersionId",
+          "platformVersionNumber",
           "uploadedAt"
         ],
         "properties": {
@@ -3400,25 +4153,34 @@
             "type": "string",
             "example": "5ac0f3db-bad0-4e60-a2eb-5e899ce5296f"
           },
-          "scopeKind": {
+          "platformId": {
             "type": "string",
-            "example": "vehicle_type"
+            "example": "20f6a030-c353-45ca-8dfa-f35fa8351dc5"
+          },
+          "platformName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "platformVersionId": {
+            "type": "string",
+            "example": "f00b1234-c353-45ca-8dfa-f35fa8351dc5"
+          },
+          "platformVersionLabel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "platformVersionNumber": {
+            "type": "integer",
+            "format": "int32",
+            "example": 1
           },
           "uploadedAt": {
             "type": "string",
             "example": "2026-03-25T09:15:02.000000000+00:00"
-          },
-          "vehicleTypeId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "vehicleTypeName": {
-            "type": [
-              "string",
-              "null"
-            ]
           }
         }
       },
@@ -3689,6 +4451,23 @@
           }
         }
       },
+      "UpdatePlatformVersionRequestDto": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "UploadCaptureResponseDto": {
         "type": "object",
         "required": [
@@ -3706,7 +4485,7 @@
           }
         }
       },
-      "UploadProtocolDatabaseRequestDto": {
+      "UploadGlobalProtocolRequestDto": {
         "type": "object",
         "required": [
           "file"
@@ -3716,13 +4495,46 @@
             "type": "string",
             "format": "binary"
           },
-          "scope_kind": {
+          "name": {
             "type": [
               "string",
               "null"
             ]
           },
-          "vehicle_type_id": {
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "UploadGlobalProtocolResponseDto": {
+        "type": "object",
+        "required": [
+          "protocol"
+        ],
+        "properties": {
+          "protocol": {
+            "$ref": "#/components/schemas/GlobalProtocolRecordDto"
+          }
+        }
+      },
+      "UploadProtocolDatabaseRequestDto": {
+        "type": "object",
+        "required": [
+          "file",
+          "platform_id"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary"
+          },
+          "platform_id": {
+            "type": "string"
+          },
+          "platform_version_id": {
             "type": [
               "string",
               "null"
@@ -3745,7 +4557,7 @@
         "type": "object",
         "required": [
           "fleets",
-          "vehicleTypes"
+          "platforms"
         ],
         "properties": {
           "fleets": {
@@ -3754,58 +4566,15 @@
               "$ref": "#/components/schemas/FleetRecordDto"
             }
           },
-          "vehicleTypes": {
+          "platforms": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/VehicleTypeRecordDto"
+              "$ref": "#/components/schemas/VehiclePlatformRecordDto"
             }
           }
         }
       },
-      "VehicleRecordDto": {
-        "type": "object",
-        "required": [
-          "id",
-          "fleetId",
-          "vehicleTypeId",
-          "name",
-          "slug",
-          "createdAt"
-        ],
-        "properties": {
-          "createdAt": {
-            "type": "string",
-            "example": "2026-03-23T11:44:18.000000000+00:00"
-          },
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "fleetId": {
-            "type": "string",
-            "example": "1123d6e3-981b-4e53-af19-b3ae95db52c7"
-          },
-          "id": {
-            "type": "string",
-            "example": "966b2aaf-61d6-49f0-bd89-c71cb1e0ab31"
-          },
-          "name": {
-            "type": "string",
-            "example": "Prototype Platform"
-          },
-          "slug": {
-            "type": "string",
-            "example": "prototype-platform"
-          },
-          "vehicleTypeId": {
-            "type": "string",
-            "example": "20f6a030-c353-45ca-8dfa-f35fa8351dc5"
-          }
-        }
-      },
-      "VehicleTypeRecordDto": {
+      "VehiclePlatformRecordDto": {
         "type": "object",
         "required": [
           "id",
@@ -3835,6 +4604,102 @@
           "slug": {
             "type": "string",
             "example": "prototype-platform-v2"
+          }
+        }
+      },
+      "VehiclePlatformVersionRecordDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "platformId",
+          "versionNumber",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "example": "2026-03-23T11:44:18.000000000+00:00"
+          },
+          "id": {
+            "type": "string",
+            "example": "f00b1234-c353-45ca-8dfa-f35fa8351dc5"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "platformId": {
+            "type": "string",
+            "example": "20f6a030-c353-45ca-8dfa-f35fa8351dc5"
+          },
+          "versionNumber": {
+            "type": "integer",
+            "format": "int32",
+            "example": 1
+          }
+        }
+      },
+      "VehicleRecordDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "fleetId",
+          "platformId",
+          "name",
+          "slug",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "example": "2026-03-23T11:44:18.000000000+00:00"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fleetId": {
+            "type": "string",
+            "example": "1123d6e3-981b-4e53-af19-b3ae95db52c7"
+          },
+          "id": {
+            "type": "string",
+            "example": "966b2aaf-61d6-49f0-bd89-c71cb1e0ab31"
+          },
+          "name": {
+            "type": "string",
+            "example": "Prototype Platform"
+          },
+          "platformId": {
+            "type": "string",
+            "example": "20f6a030-c353-45ca-8dfa-f35fa8351dc5"
+          },
+          "platformVersionId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "platformVersionNumber": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "slug": {
+            "type": "string",
+            "example": "prototype-platform"
           }
         }
       }

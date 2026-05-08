@@ -9,22 +9,13 @@ import {
 } from "@/features/analysis/lib/parser-client";
 import type {
   ProtocolDatabaseRecord,
-  VehicleTypeRecord,
+  PlatformRecord,
 } from "@/features/analysis/types/analysis";
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function scopeLabel(scopeKind: string) {
-  switch (scopeKind) {
-    case "vehicle_type":
-      return "Vehicle Type";
-    default:
-      return "User";
-  }
 }
 
 function fileKindLabel(fileKind: string) {
@@ -39,15 +30,11 @@ function fileKindLabel(fileKind: string) {
 }
 
 function matchesProtocolSelection(
-  database: Pick<ProtocolDatabaseRecord, "scopeKind" | "vehicleTypeId">,
-  selection: { vehicleTypeId: string },
+  database: Pick<ProtocolDatabaseRecord, "platformId">,
+  selection: { platformId: string },
 ) {
-  if (!selection.vehicleTypeId) return true;
-  if (database.scopeKind === "user") return true;
-  if (database.scopeKind === "vehicle_type") {
-    return database.vehicleTypeId === selection.vehicleTypeId;
-  }
-  return false;
+  if (!selection.platformId) return true;
+  return database.platformId === selection.platformId;
 }
 
 export default function ProtocolsPage() {
@@ -56,8 +43,8 @@ export default function ProtocolsPage() {
   const [contextPending, setContextPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [databases, setDatabases] = useState<ProtocolDatabaseRecord[]>([]);
-  const [vehicleTypes, setVehicleTypes] = useState<VehicleTypeRecord[]>([]);
-  const [selectedVehicleTypeId, setSelectedVehicleTypeId] = useState("");
+  const [platforms, setPlatforms] = useState<PlatformRecord[]>([]);
+  const [selectedPlatformId, setSelectedPlatformId] = useState("");
 
   const refresh = useCallback(async () => {
     setDatabasesPending(true);
@@ -69,7 +56,7 @@ export default function ProtocolsPage() {
         listVehicleContext(),
       ]);
       setDatabases(databaseList);
-      setVehicleTypes(context.vehicleTypes);
+      setPlatforms(context.platforms);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to load protocols");
     } finally {
@@ -82,27 +69,26 @@ export default function ProtocolsPage() {
     void refresh();
   }, [refresh]);
 
-  const selectedVehicleType = useMemo(
-    () => vehicleTypes.find((vt) => vt.id === selectedVehicleTypeId) ?? null,
-    [vehicleTypes, selectedVehicleTypeId],
+  const selectedPlatform = useMemo(
+    () => platforms.find((vt) => vt.id === selectedPlatformId) ?? null,
+    [platforms, selectedPlatformId],
   );
 
   const filteredDatabases = useMemo(
     () =>
       databases.filter((database) =>
-        matchesProtocolSelection(database, { vehicleTypeId: selectedVehicleTypeId }),
+        matchesProtocolSelection(database, { platformId: selectedPlatformId }),
       ),
-    [databases, selectedVehicleTypeId],
+    [databases, selectedPlatformId],
   );
 
-  const selectionSummary = selectedVehicleType?.name ?? "Protocol library";
+  const selectionSummary = selectedPlatform?.name ?? "Protocol library";
 
   const editorHref = useMemo(() => {
     const params = new URLSearchParams();
-    params.set("scopeKind", selectedVehicleTypeId ? "vehicle_type" : "user");
-    if (selectedVehicleTypeId) params.set("vehicleTypeId", selectedVehicleTypeId);
+    if (selectedPlatformId) params.set("platformId", selectedPlatformId);
     return `/protocols/editor${params.size > 0 ? `?${params.toString()}` : ""}`;
-  }, [selectedVehicleTypeId]);
+  }, [selectedPlatformId]);
 
   return (
     <AnalysisShell active="protocols" selectionSummary={selectionSummary}>
@@ -139,14 +125,14 @@ export default function ProtocolsPage() {
             </div>
             <div className="flex flex-col gap-2 px-4 py-3">
               <label className="flex flex-col gap-1">
-                <span className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Vehicle Type</span>
+                <span className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Platform</span>
                 <select
-                  value={selectedVehicleTypeId}
-                  onChange={(event) => setSelectedVehicleTypeId(event.target.value)}
+                  value={selectedPlatformId}
+                  onChange={(event) => setSelectedPlatformId(event.target.value)}
                   className="h-8 w-full border border-border bg-background/70 px-2 text-[11px] outline-none transition-colors focus:border-primary/40"
                 >
-                  <option value="">All vehicle types</option>
-                  {vehicleTypes.map((vt) => (
+                  <option value="">All platforms</option>
+                  {platforms.map((vt) => (
                     <option key={vt.id} value={vt.id}>{vt.name}</option>
                   ))}
                 </select>
@@ -181,8 +167,7 @@ export default function ProtocolsPage() {
                 const openProtocol = () => {
                   const params = new URLSearchParams();
                   params.set("databaseId", database.id);
-                  if (database.vehicleTypeId) params.set("vehicleTypeId", database.vehicleTypeId);
-                  params.set("scopeKind", database.scopeKind || "user");
+                  if (database.platformId) params.set("platformId", database.platformId);
                   navigate(`/protocols/editor?${params.toString()}`);
                 };
                 return (
@@ -198,7 +183,7 @@ export default function ProtocolsPage() {
                       <span className="truncate text-[12px] font-medium text-foreground">{database.name}</span>
                     </div>
                     <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
-                      {fileKindLabel(database.fileKind)} · {scopeLabel(database.scopeKind)} · {database.vehicleTypeName || "User baseline"} · {formatBytes(database.fileSize)} · {new Date(database.uploadedAt).toLocaleString()}
+                      {fileKindLabel(database.fileKind)} · {database.platformName || "—"} · v{database.platformVersionNumber} · {formatBytes(database.fileSize)} · {new Date(database.uploadedAt).toLocaleString()}
                     </div>
                   </div>
                   <span className="h-7 shrink-0 rounded border border-border px-2.5 text-[10px] leading-7 text-foreground">

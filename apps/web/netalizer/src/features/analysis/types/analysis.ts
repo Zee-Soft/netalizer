@@ -28,7 +28,11 @@ export type CaptureRecord = Schemas['CaptureRecordDto']
 
 export type ProtocolDatabaseRecord = Schemas['ProtocolDatabaseRecordDto']
 
-export type VehicleTypeRecord = Schemas['VehicleTypeRecordDto']
+export type PlatformRecord = Schemas['VehiclePlatformRecordDto']
+
+export type PlatformVersionRecord = Schemas['VehiclePlatformVersionRecordDto']
+
+export type GlobalProtocolRecord = Schemas['GlobalProtocolRecordDto']
 
 export type VehicleRecord = Schemas['VehicleRecordDto']
 
@@ -38,7 +42,7 @@ export type FleetRecord = Omit<Schemas['FleetRecordDto'], 'vehicles'> & {
 
 export type VehicleContext = {
 	fleets: FleetRecord[]
-	vehicleTypes: VehicleTypeRecord[]
+	platforms: PlatformRecord[]
 }
 
 export interface AccessPolicy {
@@ -120,20 +124,22 @@ export type CreateVehicleInput = Omit<Schemas['CreateVehicleRequestDto'], 'descr
 	description?: string
 }
 
-export type CreateVehicleTypeInput = Omit<
-	Schemas['CreateVehicleTypeRequestDto'],
+export type CreatePlatformInput = Omit<
+	Schemas['CreatePlatformRequestDto'],
 	'description'
 > & {
 	description?: string
 }
+
+export type CreatePlatformVersionInput = Schemas['CreatePlatformVersionRequestDto']
 
 export interface CaptureUploadOptions {
 	vehicleId?: string | null
 }
 
 export interface ProtocolDatabaseUploadOptions {
-	scopeKind?: 'user' | 'vehicle_type'
-	vehicleTypeId?: string | null
+	platformId: string
+	platformVersionId?: string | null
 }
 
 export type UploadProtocolDatabaseResponse = Omit<Schemas['UploadProtocolDatabaseResponseDto'], 'database'> & {

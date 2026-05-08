@@ -152,6 +152,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/databases/{database_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a protocol database
+         * @description Deletes a protocol database the authenticated caller owns. Built-in protocols cannot be deleted via this endpoint.
+         */
+        delete: operations["delete_protocol_database"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/evaluate-expression": {
         parameters: {
             query?: never;
@@ -245,6 +265,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/global-protocols": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List global protocols (built-ins + uploaded) */
+        get: operations["list_global_protocols"];
+        put?: never;
+        /**
+         * Upload a global protocol
+         * @description Stores a cross-platform protocol database that is available to every platform.
+         */
+        post: operations["upload_global_protocol"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/global-protocols/{protocol_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a global protocol */
+        delete: operations["delete_global_protocol"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/global-protocols/{protocol_id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fetch a global protocol's raw content */
+        get: operations["get_global_protocol_content"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/groups": {
         parameters: {
             query?: never;
@@ -303,6 +378,81 @@ export interface paths {
         get: operations["health"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platforms/{platform_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List platform versions */
+        get: operations["list_platform_versions"];
+        put?: never;
+        /** Create platform version */
+        post: operations["create_platform_version"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platforms/{platform_id}/versions/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get latest platform version */
+        get: operations["get_latest_platform_version"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platforms/{platform_id}/versions/{version_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update platform version metadata
+         * @description Updates the optional label and notes for an existing platform version.
+         */
+        patch: operations["update_platform_version"];
+        trace?: never;
+    };
+    "/platforms/{platform_id}/versions/{version_id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Duplicate a platform version
+         * @description Creates a new platform version that mirrors the source version, copying every protocol database currently associated with that source version.
+         */
+        post: operations["duplicate_platform_version"];
         delete?: never;
         options?: never;
         head?: never;
@@ -381,17 +531,17 @@ export interface paths {
             cookie?: never;
         };
         /** List vehicle types */
-        get: operations["list_vehicle_types"];
+        get: operations["list_vehicle_platforms"];
         put?: never;
         /** Create a vehicle type */
-        post: operations["create_vehicle_type"];
+        post: operations["create_vehicle_platform"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/vehicle-types/{vehicle_type_id}/teams": {
+    "/vehicle-types/{platform_id}/teams": {
         parameters: {
             query?: never;
             header?: never;
@@ -399,17 +549,17 @@ export interface paths {
             cookie?: never;
         };
         /** List vehicle type team access */
-        get: operations["list_vehicle_type_team_access"];
+        get: operations["list_vehicle_platform_team_access"];
         put?: never;
         /** Grant or update vehicle type team access */
-        post: operations["grant_vehicle_type_team_access"];
+        post: operations["grant_vehicle_platform_team_access"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/vehicle-types/{vehicle_type_id}/users": {
+    "/vehicle-types/{platform_id}/users": {
         parameters: {
             query?: never;
             header?: never;
@@ -417,10 +567,10 @@ export interface paths {
             cookie?: never;
         };
         /** List vehicle type user access */
-        get: operations["list_vehicle_type_user_access"];
+        get: operations["list_vehicle_platform_user_access"];
         put?: never;
         /** Grant or update vehicle type user access */
-        post: operations["grant_vehicle_type_user_access"];
+        post: operations["grant_vehicle_platform_user_access"];
         delete?: never;
         options?: never;
         head?: never;
@@ -623,6 +773,9 @@ export interface components {
              * @example 5ac0f3db-bad0-4e60-a2eb-5e899ce5296f
              */
             ownerSubject: string;
+            /** @description Optional vehicle type resolved from the attached vehicle. */
+            platformId?: string | null;
+            platformName?: string | null;
             /**
              * Format: int64
              * @description Total number of decoded messages available for this capture.
@@ -637,9 +790,6 @@ export interface components {
             /** @description Optional vehicle that the capture was attached to. */
             vehicleId?: string | null;
             vehicleName?: string | null;
-            /** @description Optional vehicle type resolved from the attached vehicle. */
-            vehicleTypeId?: string | null;
-            vehicleTypeName?: string | null;
         };
         CreateFleetRequestDto: {
             description?: string | null;
@@ -665,6 +815,17 @@ export interface components {
              */
             slug?: string | null;
         };
+        CreatePlatformRequestDto: {
+            description?: string | null;
+            /** @example Prototype Platform v2 */
+            name: string;
+            /** @example prototype-platform-v2 */
+            slug: string;
+        };
+        CreatePlatformVersionRequestDto: {
+            label?: string | null;
+            notes?: string | null;
+        };
         CreateTeamRequestDto: {
             /**
              * @description Optional free-form description explaining the purpose of the team.
@@ -688,16 +849,10 @@ export interface components {
             fleetId: string;
             /** @example Prototype Platform */
             name: string;
-            /** @example prototype-platform */
-            slug: string;
             /** @example 20f6a030-c353-45ca-8dfa-f35fa8351dc5 */
-            vehicleTypeId: string;
-        };
-        CreateVehicleTypeRequestDto: {
-            description?: string | null;
-            /** @example Prototype Platform v2 */
-            name: string;
-            /** @example prototype-platform-v2 */
+            platformId: string;
+            platformVersionId?: string | null;
+            /** @example prototype-platform */
             slug: string;
         };
         ErrorResponseDto: {
@@ -819,6 +974,18 @@ export interface components {
             /** @example validation-fleet */
             slug: string;
             vehicles?: components["schemas"]["VehicleRecordDto"][];
+        };
+        GlobalProtocolRecordDto: {
+            checksumSha256: string;
+            contentType?: string | null;
+            createdAt: string;
+            fileKind: string;
+            /** Format: int64 */
+            fileSize: number;
+            id: string;
+            name: string;
+            slug: string;
+            storageKey: string;
         };
         GrantScopedTeamAccessRequestDto: {
             /** @description Explicit action permissions to grant on the selected fleet or vehicle. */
@@ -1075,12 +1242,19 @@ export interface components {
             ownerDisplayName?: string | null;
             /** @example 5ac0f3db-bad0-4e60-a2eb-5e899ce5296f */
             ownerSubject: string;
-            /** @example vehicle_type */
-            scopeKind: string;
+            /** @example 20f6a030-c353-45ca-8dfa-f35fa8351dc5 */
+            platformId: string;
+            platformName?: string | null;
+            /** @example f00b1234-c353-45ca-8dfa-f35fa8351dc5 */
+            platformVersionId: string;
+            platformVersionLabel?: string | null;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            platformVersionNumber: number;
             /** @example 2026-03-25T09:15:02.000000000+00:00 */
             uploadedAt: string;
-            vehicleTypeId?: string | null;
-            vehicleTypeName?: string | null;
         };
         ProtocolSummaryDto: {
             /**
@@ -1208,24 +1382,63 @@ export interface components {
              */
             subject: string;
         };
+        UpdatePlatformVersionRequestDto: {
+            label?: string | null;
+            notes?: string | null;
+        };
         UploadCaptureResponseDto: {
             /** @description Persistent capture metadata created by the upload. */
             capture: components["schemas"]["CaptureRecordDto"];
             /** @description First page of decoded messages returned immediately so the client can render without an extra round trip. */
             firstPage: components["schemas"]["ParsedCaptureMessagesPageDto"];
         };
+        UploadGlobalProtocolRequestDto: {
+            /** Format: binary */
+            file: string;
+            name?: string | null;
+            slug?: string | null;
+        };
+        UploadGlobalProtocolResponseDto: {
+            protocol: components["schemas"]["GlobalProtocolRecordDto"];
+        };
         UploadProtocolDatabaseRequestDto: {
             /** Format: binary */
             file: string;
-            scope_kind?: string | null;
-            vehicle_type_id?: string | null;
+            platform_id: string;
+            platform_version_id?: string | null;
         };
         UploadProtocolDatabaseResponseDto: {
             database: components["schemas"]["ProtocolDatabaseRecordDto"];
         };
         VehicleContextResponseDto: {
             fleets: components["schemas"]["FleetRecordDto"][];
-            vehicleTypes: components["schemas"]["VehicleTypeRecordDto"][];
+            platforms: components["schemas"]["VehiclePlatformRecordDto"][];
+        };
+        VehiclePlatformRecordDto: {
+            /** @example 2026-03-23T11:44:18.000000000+00:00 */
+            createdAt: string;
+            description?: string | null;
+            /** @example 20f6a030-c353-45ca-8dfa-f35fa8351dc5 */
+            id: string;
+            /** @example Prototype Platform v2 */
+            name: string;
+            /** @example prototype-platform-v2 */
+            slug: string;
+        };
+        VehiclePlatformVersionRecordDto: {
+            /** @example 2026-03-23T11:44:18.000000000+00:00 */
+            createdAt: string;
+            /** @example f00b1234-c353-45ca-8dfa-f35fa8351dc5 */
+            id: string;
+            label?: string | null;
+            notes?: string | null;
+            /** @example 20f6a030-c353-45ca-8dfa-f35fa8351dc5 */
+            platformId: string;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            versionNumber: number;
         };
         VehicleRecordDto: {
             /** @example 2026-03-23T11:44:18.000000000+00:00 */
@@ -1237,20 +1450,12 @@ export interface components {
             id: string;
             /** @example Prototype Platform */
             name: string;
+            /** @example 20f6a030-c353-45ca-8dfa-f35fa8351dc5 */
+            platformId: string;
+            platformVersionId?: string | null;
+            /** Format: int32 */
+            platformVersionNumber?: number | null;
             /** @example prototype-platform */
-            slug: string;
-            /** @example 20f6a030-c353-45ca-8dfa-f35fa8351dc5 */
-            vehicleTypeId: string;
-        };
-        VehicleTypeRecordDto: {
-            /** @example 2026-03-23T11:44:18.000000000+00:00 */
-            createdAt: string;
-            description?: string | null;
-            /** @example 20f6a030-c353-45ca-8dfa-f35fa8351dc5 */
-            id: string;
-            /** @example Prototype Platform v2 */
-            name: string;
-            /** @example prototype-platform-v2 */
             slug: string;
         };
     };
@@ -1750,6 +1955,63 @@ export interface operations {
             };
         };
     };
+    delete_protocol_database: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of the protocol database to delete. */
+                database_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid id. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Caller was not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Protocol not found or not owned by the caller. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Service failed while deleting the protocol. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
     evaluate_expression: {
         parameters: {
             query?: never;
@@ -2089,6 +2351,210 @@ export interface operations {
             };
         };
     };
+    list_global_protocols: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GlobalProtocolRecordDto"][];
+                };
+            };
+            /** @description Not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Service failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    upload_global_protocol: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Multipart form-data payload. The `file` field is required; optional `name` and `slug` fields override the auto-derived values. */
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["UploadGlobalProtocolRequestDto"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadGlobalProtocolResponseDto"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Slug already in use. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Service failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    delete_global_protocol: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of the global protocol to delete. Built-in protocols cannot be deleted. */
+                protocol_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid id (e.g. built-in protocols cannot be deleted). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Service failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    get_global_protocol_content: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of the global protocol. Use `builtin:<relative path>` for compiled-in protocols. */
+                protocol_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Raw protocol bytes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Service failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
     list_groups: {
         parameters: {
             query?: never;
@@ -2257,6 +2723,290 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthResponseDto"];
+                };
+            };
+        };
+    };
+    list_platform_versions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Platform id */
+                platform_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehiclePlatformVersionRecordDto"][];
+                };
+            };
+            /** @description Not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Service failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    create_platform_version: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Platform id */
+                platform_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePlatformVersionRequestDto"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehiclePlatformVersionRecordDto"];
+                };
+            };
+            /** @description Not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Service failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    get_latest_platform_version: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Platform id */
+                platform_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehiclePlatformVersionRecordDto"];
+                };
+            };
+            /** @description Not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description No versions exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Service failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    update_platform_version: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Platform id */
+                platform_id: string;
+                /** @description Platform version id */
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePlatformVersionRequestDto"];
+            };
+        };
+        responses: {
+            /** @description Updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehiclePlatformVersionRecordDto"];
+                };
+            };
+            /** @description Not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Version not found for this platform. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Service failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
+    duplicate_platform_version: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Platform id */
+                platform_id: string;
+                /** @description Source platform version id */
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePlatformVersionRequestDto"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehiclePlatformVersionRecordDto"];
+                };
+            };
+            /** @description Not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Source version not found for this platform. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Service failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
                 };
             };
         };
@@ -2451,7 +3201,7 @@ export interface operations {
             };
         };
     };
-    list_vehicle_types: {
+    list_vehicle_platforms: {
         parameters: {
             query?: never;
             header?: never;
@@ -2466,7 +3216,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VehicleTypeRecordDto"][];
+                    "application/json": components["schemas"]["VehiclePlatformRecordDto"][];
                 };
             };
             /** @description The caller was not authenticated. */
@@ -2489,7 +3239,7 @@ export interface operations {
             };
         };
     };
-    create_vehicle_type: {
+    create_vehicle_platform: {
         parameters: {
             query?: never;
             header?: never;
@@ -2498,7 +3248,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateVehicleTypeRequestDto"];
+                "application/json": components["schemas"]["CreatePlatformRequestDto"];
             };
         };
         responses: {
@@ -2508,7 +3258,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VehicleTypeRecordDto"];
+                    "application/json": components["schemas"]["VehiclePlatformRecordDto"];
                 };
             };
             /** @description The request was invalid. */
@@ -2540,13 +3290,13 @@ export interface operations {
             };
         };
     };
-    list_vehicle_type_team_access: {
+    list_vehicle_platform_team_access: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 /** @description Vehicle type id whose team grants should be listed. */
-                vehicle_type_id: string;
+                platform_id: string;
             };
             cookie?: never;
         };
@@ -2590,13 +3340,13 @@ export interface operations {
             };
         };
     };
-    grant_vehicle_type_team_access: {
+    grant_vehicle_platform_team_access: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 /** @description Vehicle type id receiving the grant. */
-                vehicle_type_id: string;
+                platform_id: string;
             };
             cookie?: never;
         };
@@ -2651,13 +3401,13 @@ export interface operations {
             };
         };
     };
-    list_vehicle_type_user_access: {
+    list_vehicle_platform_user_access: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 /** @description Vehicle type id whose user grants should be listed. */
-                vehicle_type_id: string;
+                platform_id: string;
             };
             cookie?: never;
         };
@@ -2701,13 +3451,13 @@ export interface operations {
             };
         };
     };
-    grant_vehicle_type_user_access: {
+    grant_vehicle_platform_user_access: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 /** @description Vehicle type id receiving the grant. */
-                vehicle_type_id: string;
+                platform_id: string;
             };
             cookie?: never;
         };

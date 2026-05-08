@@ -3,7 +3,8 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 const MessagesPage = lazy(() => import("@/features/analysis/pages/messages-page"));
 const SignalsPage = lazy(() => import("@/features/analysis/pages/signals-page"));
-const ProtocolsPage = lazy(() => import("@/pages/protocols-page"));
+const PlatformsLayout = lazy(() => import("@/pages/platforms-layout"));
+const PlatformsPage = lazy(() => import("@/pages/platforms-page"));
 const ProtocolEditorPage = lazy(() => import("@/pages/protocol-editor-page"));
 const SettingsPage = lazy(() => import("@/pages/settings-page"));
 const SettingsUsersPage = lazy(() => import("@/pages/settings-users-page"));
@@ -11,7 +12,6 @@ const SettingsTeamsPage = lazy(() => import("@/pages/settings-teams-page"));
 const SettingsTeamDetailPage = lazy(() => import("@/pages/settings-team-detail-page"));
 const SettingsAccessPage = lazy(() => import("@/pages/settings-access-page"));
 const FleetsPage = lazy(() => import("@/pages/fleets-page"));
-const CapturesPage = lazy(() => import("@/pages/captures-page"));
 const MessagesDataSelectPage = lazy(
   () => import("@/features/analysis/pages/messages-data-select-page"),
 );
@@ -35,12 +35,12 @@ export default function App() {
         <Suspense fallback={<AppFallback />}>
           <Routes>
             <Route path="/" element={<Navigate to="/fleets" replace />} />
-            <Route path="/upload" element={<Navigate to="/fleets" replace />} />
-            <Route path="/analysis" element={<Navigate to="/fleets" replace />} />
             <Route path="/fleets" element={<FleetsPage />} />
-            <Route path="/captures" element={<CapturesPage />} />
-            <Route path="/protocols" element={<ProtocolsPage />} />
-            <Route path="/protocols/editor" element={<ProtocolEditorPage />} />
+            <Route path="/captures" element={<Navigate to="/fleets" replace />} />
+            <Route path="/platforms" element={<PlatformsLayout />}>
+              <Route index element={<PlatformsPage />} />
+              <Route path="editor" element={<ProtocolEditorPage />} />
+            </Route>
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/settings/users" element={<SettingsUsersPage />} />
             <Route path="/settings/teams" element={<SettingsTeamsPage />} />
@@ -50,8 +50,6 @@ export default function App() {
             <Route path="/messages/data-select" element={<MessagesDataSelectPage />} />
             <Route path="/signals" element={<SignalsPage />} />
             <Route path="/signals/data-select" element={<SignalsDataSelectPage />} />
-            <Route path="/vehicles" element={<Navigate to="/fleets" replace />} />
-            <Route path="/databases" element={<Navigate to="/fleets" replace />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </Suspense>

@@ -276,7 +276,7 @@ impl GroupRoleDto {
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct VehicleTypeRecordDto {
+pub struct VehiclePlatformRecordDto {
     #[schema(example = "20f6a030-c353-45ca-8dfa-f35fa8351dc5")]
     pub id: String,
     #[schema(example = "Prototype Platform v2")]
@@ -297,7 +297,11 @@ pub struct VehicleRecordDto {
     #[schema(example = "1123d6e3-981b-4e53-af19-b3ae95db52c7")]
     pub fleet_id: String,
     #[schema(example = "20f6a030-c353-45ca-8dfa-f35fa8351dc5")]
-    pub vehicle_type_id: String,
+    pub platform_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub platform_version_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub platform_version_number: Option<i32>,
     #[schema(example = "Prototype Platform")]
     pub name: String,
     #[schema(example = "prototype-platform")]
@@ -329,7 +333,7 @@ pub struct FleetRecordDto {
 #[serde(rename_all = "camelCase")]
 pub struct VehicleContextResponseDto {
     pub fleets: Vec<FleetRecordDto>,
-    pub vehicle_types: Vec<VehicleTypeRecordDto>,
+    pub platforms: Vec<VehiclePlatformRecordDto>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -421,9 +425,9 @@ pub struct CaptureRecordDto {
     pub vehicle_name: Option<String>,
     /// Optional vehicle type resolved from the attached vehicle.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub vehicle_type_id: Option<String>,
+    pub platform_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub vehicle_type_name: Option<String>,
+    pub platform_name: Option<String>,
     /// Effective permission of the current caller with respect to this capture.
     #[schema(example = "owner")]
     pub effective_permission: String,
@@ -448,14 +452,85 @@ pub struct ProtocolDatabaseRecordDto {
     pub checksum_sha256: String,
     #[schema(example = "andf")]
     pub file_kind: String,
-    #[schema(example = "vehicle_type")]
-    pub scope_kind: String,
+    #[schema(example = "20f6a030-c353-45ca-8dfa-f35fa8351dc5")]
+    pub platform_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub vehicle_type_id: Option<String>,
+    pub platform_name: Option<String>,
+    #[schema(example = "f00b1234-c353-45ca-8dfa-f35fa8351dc5")]
+    pub platform_version_id: String,
+    #[schema(example = 1)]
+    pub platform_version_number: i32,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub vehicle_type_name: Option<String>,
+    pub platform_version_label: Option<String>,
     #[schema(example = "2026-03-25T09:15:02.000000000+00:00")]
     pub uploaded_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct VehiclePlatformVersionRecordDto {
+    #[schema(example = "f00b1234-c353-45ca-8dfa-f35fa8351dc5")]
+    pub id: String,
+    #[schema(example = "20f6a030-c353-45ca-8dfa-f35fa8351dc5")]
+    pub platform_id: String,
+    #[schema(example = 1)]
+    pub version_number: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+    #[schema(example = "2026-03-23T11:44:18.000000000+00:00")]
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreatePlatformVersionRequestDto {
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdatePlatformVersionRequestDto {
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GlobalProtocolRecordDto {
+    pub id: String,
+    pub name: String,
+    pub slug: String,
+    pub file_kind: String,
+    pub file_size: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content_type: Option<String>,
+    pub checksum_sha256: String,
+    pub storage_key: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadGlobalProtocolResponseDto {
+    pub protocol: GlobalProtocolRecordDto,
+}
+
+#[derive(Debug, ToSchema)]
+pub struct UploadGlobalProtocolRequestDto {
+    #[schema(value_type = String, format = Binary)]
+    #[allow(dead_code)]
+    pub file: String,
+    #[allow(dead_code)]
+    pub name: Option<String>,
+    #[allow(dead_code)]
+    pub slug: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -470,9 +545,9 @@ pub struct UploadProtocolDatabaseRequestDto {
     #[allow(dead_code)]
     pub file: String,
     #[allow(dead_code)]
-    pub scope_kind: Option<String>,
+    pub platform_id: String,
     #[allow(dead_code)]
-    pub vehicle_type_id: Option<String>,
+    pub platform_version_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -818,7 +893,9 @@ pub struct CreateVehicleRequestDto {
     #[schema(example = "1123d6e3-981b-4e53-af19-b3ae95db52c7")]
     pub fleet_id: String,
     #[schema(example = "20f6a030-c353-45ca-8dfa-f35fa8351dc5")]
-    pub vehicle_type_id: String,
+    pub platform_id: String,
+    #[serde(default)]
+    pub platform_version_id: Option<String>,
     #[schema(example = "Prototype Platform")]
     pub name: String,
     #[schema(example = "prototype-platform")]
@@ -829,7 +906,7 @@ pub struct CreateVehicleRequestDto {
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct CreateVehicleTypeRequestDto {
+pub struct CreatePlatformRequestDto {
     #[schema(example = "Prototype Platform v2")]
     pub name: String,
     #[schema(example = "prototype-platform-v2")]

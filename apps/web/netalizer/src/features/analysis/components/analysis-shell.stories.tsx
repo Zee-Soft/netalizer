@@ -39,11 +39,11 @@ export const Messages: Story = {
 
 export const NoCapture: Story = {
   args: {
-    active: "vehicles",
+    active: "fleets",
     hasVehicleDataSelection: false,
     capture: null,
     selectionSummary: null,
-    children: "Vehicles workspace content",
+    children: "Fleet workspace content",
   },
   render: (args) => (
     <AnalysisShell {...args}>

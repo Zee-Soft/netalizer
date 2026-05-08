@@ -29,9 +29,11 @@ const sampleDatabases: ProtocolDatabaseRecord[] = [
     fileSize: 88213,
     checksumSha256: "mock-db-checksum",
     fileKind: "dbc",
-    scopeKind: "vehicle_type",
-    vehicleTypeId: "type-1",
-    vehicleTypeName: "Prototype Platform",
+    platformId: "type-1",
+    platformName: "Prototype Platform",
+    platformVersionId: "version-1",
+    platformVersionNumber: 1,
+    platformVersionLabel: "Initial",
     uploadedAt: "2026-03-25T12:00:00.000Z",
   },
 ];
@@ -48,7 +50,7 @@ const sampleVehicleContext = {
         {
           id: "vehicle-1",
           fleetId: "fleet-1",
-          vehicleTypeId: "type-1",
+          platformId: "type-1",
           name: "Mule 07",
           slug: "mule-07",
           description: "Primary development vehicle",
@@ -57,7 +59,7 @@ const sampleVehicleContext = {
       ],
     },
   ],
-  vehicleTypes: [
+  platforms: [
     {
       id: "type-1",
       name: "Prototype Platform",

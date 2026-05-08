@@ -92,6 +92,24 @@ impl CaptureStorage {
         Ok(bytes)
     }
 
+    pub async fn put_global_protocol(
+        &self,
+        protocol_id: Uuid,
+        file_name: &str,
+        bytes: &[u8],
+    ) -> Result<String> {
+        let key = format!(
+            "global-protocols/{}/{}",
+            protocol_id,
+            sanitize_segment(file_name)
+        );
+        let path = ObjectPath::from(key.clone());
+        self.store
+            .put(&path, Bytes::copy_from_slice(bytes).into())
+            .await?;
+        Ok(key)
+    }
+
     pub async fn put_decoded_sector<T: Serialize>(
         &self,
         capture_id: Uuid,

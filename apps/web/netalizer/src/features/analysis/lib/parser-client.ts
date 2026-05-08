@@ -13,20 +13,23 @@ import type {
 	CreateTeamInput,
 	CreateFleetInput,
 	CreateVehicleInput,
-	CreateVehicleTypeInput,
+	CreatePlatformInput,
+	CreatePlatformVersionInput,
 	ErrorResponse,
 	FleetRecord,
+	GlobalProtocolRecord,
 	ParsedCapture,
 	ParsedCaptureMessagesPage,
 	ParsedMessage,
 	ProtocolDatabaseUploadOptions,
 	ProtocolDatabaseRecord,
+	PlatformRecord,
+	PlatformVersionRecord,
 	SignalValue,
 	TeamRecord,
 	UploadCaptureResponse,
 	UploadProtocolDatabaseResponse,
 	VehicleContext,
-	VehicleTypeRecord,
 } from '@/features/analysis/types/analysis'
 
 interface PersistedSignalPoint {
@@ -51,7 +54,12 @@ type ListDatabasesApiResponse = JsonResponse<operations['list_databases'], 200>
 type ListVehicleContextApiResponse = JsonResponse<operations['list_vehicle_context'], 200>
 type CreateFleetApiResponse = JsonResponse<operations['create_fleet'], 201>
 type CreateVehicleApiResponse = JsonResponse<operations['create_vehicle'], 201>
-type CreateVehicleTypeApiResponse = JsonResponse<operations['create_vehicle_type'], 201>
+type CreatePlatformApiResponse = JsonResponse<operations['create_vehicle_platform'], 201>
+type ListPlatformVersionsApiResponse = JsonResponse<operations['list_platform_versions'], 200>
+type CreatePlatformVersionApiResponse = JsonResponse<operations['create_platform_version'], 201>
+type GetLatestPlatformVersionApiResponse = JsonResponse<operations['get_latest_platform_version'], 200>
+type ListGlobalProtocolsApiResponse = JsonResponse<operations['list_global_protocols'], 200>
+type UploadGlobalProtocolApiResponse = JsonResponse<operations['upload_global_protocol'], 201>
 type ListCapturesApiResponse = JsonResponse<operations['list_captures'], 200>
 type ListCaptureMessagesApiResponse = JsonResponse<operations['list_capture_messages'], 200>
 type EvaluateExpressionApiResponse = JsonResponse<operations['evaluate_expression'], 200>
@@ -108,7 +116,7 @@ function normalizeFleetRecord(
 function normalizeVehicleContext(payload: ListVehicleContextApiResponse): VehicleContext {
 	return {
 		fleets: (payload.fleets ?? []).map(normalizeFleetRecord),
-		vehicleTypes: payload.vehicleTypes ?? [],
+		platforms: payload.platforms ?? [],
 	}
 }
 
@@ -145,8 +153,8 @@ async function uploadDatabaseViaApi(
 ): Promise<UploadProtocolDatabaseResponse> {
 	const formData = new FormData()
 	formData.append('file', file)
-	if (options?.scopeKind) formData.append('scopeKind', options.scopeKind)
-	if (options?.vehicleTypeId) formData.append('vehicleTypeId', options.vehicleTypeId)
+	if (options?.platformId) formData.append('platformId', options.platformId)
+	if (options?.platformVersionId) formData.append('platformVersionId', options.platformVersionId)
 
 	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/databases`, {
 		method: 'POST',
@@ -222,11 +230,11 @@ async function createVehicleViaApi(input: CreateVehicleInput, apiBaseUrl: string
 	return response.json() as Promise<CreateVehicleApiResponse>
 }
 
-async function createVehicleTypeViaApi(
-	input: CreateVehicleTypeInput,
+async function createVehiclePlatformViaApi(
+	input: CreatePlatformInput,
 	apiBaseUrl: string,
-): Promise<CreateVehicleTypeApiResponse> {
-	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/vehicle-types`, {
+): Promise<CreatePlatformApiResponse> {
+	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/platforms`, {
 		method: 'POST',
 		headers: buildHeaders('application/json'),
 		body: JSON.stringify(input),
@@ -234,10 +242,117 @@ async function createVehicleTypeViaApi(
 
 	if (!response.ok) {
 		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
-		throw new Error(maybeJson?.error ?? `Vehicle type create failed with status ${response.status}`)
+		throw new Error(maybeJson?.error ?? `Platform create failed with status ${response.status}`)
 	}
 
-	return response.json() as Promise<CreateVehicleTypeApiResponse>
+	return response.json() as Promise<CreatePlatformApiResponse>
+}
+
+async function listPlatformVersionsViaApi(
+	platformId: string,
+	apiBaseUrl: string,
+): Promise<PlatformVersionRecord[]> {
+	const response = await fetch(
+		`${apiBaseUrl.replace(/\/$/, '')}/platforms/${platformId}/versions`,
+		{ method: 'GET', headers: buildHeaders() },
+	)
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Platform versions request failed with status ${response.status}`)
+	}
+
+	return response.json() as Promise<ListPlatformVersionsApiResponse>
+}
+
+async function createPlatformVersionViaApi(
+	platformId: string,
+	input: CreatePlatformVersionInput,
+	apiBaseUrl: string,
+): Promise<PlatformVersionRecord> {
+	const response = await fetch(
+		`${apiBaseUrl.replace(/\/$/, '')}/platforms/${platformId}/versions`,
+		{
+			method: 'POST',
+			headers: buildHeaders('application/json'),
+			body: JSON.stringify(input),
+		},
+	)
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Platform version create failed with status ${response.status}`)
+	}
+
+	return response.json() as Promise<CreatePlatformVersionApiResponse>
+}
+
+async function getLatestPlatformVersionViaApi(
+	platformId: string,
+	apiBaseUrl: string,
+): Promise<PlatformVersionRecord> {
+	const response = await fetch(
+		`${apiBaseUrl.replace(/\/$/, '')}/platforms/${platformId}/versions/latest`,
+		{ method: 'GET', headers: buildHeaders() },
+	)
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Latest platform version request failed with status ${response.status}`)
+	}
+
+	return response.json() as Promise<GetLatestPlatformVersionApiResponse>
+}
+
+async function listGlobalProtocolsViaApi(apiBaseUrl: string): Promise<GlobalProtocolRecord[]> {
+	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/global-protocols`, {
+		method: 'GET',
+		headers: buildHeaders(),
+	})
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Global protocols request failed with status ${response.status}`)
+	}
+
+	return response.json() as Promise<ListGlobalProtocolsApiResponse>
+}
+
+async function uploadGlobalProtocolViaApi(
+	file: File,
+	apiBaseUrl: string,
+	options?: { name?: string; slug?: string },
+): Promise<GlobalProtocolRecord> {
+	const formData = new FormData()
+	formData.append('file', file)
+	if (options?.name) formData.append('name', options.name)
+	if (options?.slug) formData.append('slug', options.slug)
+
+	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/global-protocols`, {
+		method: 'POST',
+		headers: buildHeaders(),
+		body: formData,
+	})
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Global protocol upload failed with status ${response.status}`)
+	}
+
+	const payload = await response.json() as UploadGlobalProtocolApiResponse
+	return payload.protocol
+}
+
+async function deleteGlobalProtocolViaApi(protocolId: string, apiBaseUrl: string): Promise<void> {
+	const response = await fetch(
+		`${apiBaseUrl.replace(/\/$/, '')}/global-protocols/${encodeURIComponent(protocolId)}`,
+		{ method: 'DELETE', headers: buildHeaders() },
+	)
+
+	if (!response.ok && response.status !== 204) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Global protocol delete failed with status ${response.status}`)
+	}
 }
 
 async function listTeamsViaApi(apiBaseUrl: string): Promise<TeamRecord[]> {
@@ -710,11 +825,124 @@ export async function createVehicle(input: CreateVehicleInput): Promise<CreateVe
 	return createVehicleViaApi(input, apiBaseUrl)
 }
 
-export async function createVehicleType(
-	input: CreateVehicleTypeInput,
-): Promise<VehicleTypeRecord> {
+export async function createPlatform(
+	input: CreatePlatformInput,
+): Promise<PlatformRecord> {
 	const apiBaseUrl = getApiBaseUrl()
-	return createVehicleTypeViaApi(input, apiBaseUrl)
+	return createVehiclePlatformViaApi(input, apiBaseUrl)
+}
+
+export async function listPlatformVersions(platformId: string): Promise<PlatformVersionRecord[]> {
+	const apiBaseUrl = getApiBaseUrl()
+	return listPlatformVersionsViaApi(platformId, apiBaseUrl)
+}
+
+export async function createPlatformVersion(
+	platformId: string,
+	input: CreatePlatformVersionInput,
+): Promise<PlatformVersionRecord> {
+	const apiBaseUrl = getApiBaseUrl()
+	return createPlatformVersionViaApi(platformId, input, apiBaseUrl)
+}
+
+export async function duplicatePlatformVersion(
+	platformId: string,
+	versionId: string,
+	input: CreatePlatformVersionInput = {},
+): Promise<PlatformVersionRecord> {
+	const apiBaseUrl = getApiBaseUrl()
+	const response = await fetch(
+		`${apiBaseUrl.replace(/\/$/, '')}/platforms/${encodeURIComponent(platformId)}/versions/${encodeURIComponent(versionId)}/duplicate`,
+		{
+			method: 'POST',
+			headers: buildHeaders('application/json'),
+			body: JSON.stringify(input),
+		},
+	)
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(
+			maybeJson?.error ?? `Platform version duplicate failed with status ${response.status}`,
+		)
+	}
+	return response.json() as Promise<PlatformVersionRecord>
+}
+
+export async function updatePlatformVersion(
+	platformId: string,
+	versionId: string,
+	input: { label?: string; notes?: string },
+): Promise<PlatformVersionRecord> {
+	const apiBaseUrl = getApiBaseUrl()
+	const response = await fetch(
+		`${apiBaseUrl.replace(/\/$/, '')}/platforms/${encodeURIComponent(platformId)}/versions/${encodeURIComponent(versionId)}`,
+		{
+			method: 'PATCH',
+			headers: buildHeaders('application/json'),
+			body: JSON.stringify(input),
+		},
+	)
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(
+			maybeJson?.error ?? `Platform version update failed with status ${response.status}`,
+		)
+	}
+	return response.json() as Promise<PlatformVersionRecord>
+}
+
+export async function getLatestPlatformVersion(platformId: string): Promise<PlatformVersionRecord> {
+	const apiBaseUrl = getApiBaseUrl()
+	return getLatestPlatformVersionViaApi(platformId, apiBaseUrl)
+}
+
+export async function listGlobalProtocols(): Promise<GlobalProtocolRecord[]> {
+	const apiBaseUrl = getApiBaseUrl()
+	return listGlobalProtocolsViaApi(apiBaseUrl)
+}
+
+export async function uploadGlobalProtocol(
+	file: File,
+	options?: { name?: string; slug?: string },
+): Promise<GlobalProtocolRecord> {
+	const apiBaseUrl = getApiBaseUrl()
+	return uploadGlobalProtocolViaApi(file, apiBaseUrl, options)
+}
+
+export async function deleteGlobalProtocol(protocolId: string): Promise<void> {
+	const apiBaseUrl = getApiBaseUrl()
+	return deleteGlobalProtocolViaApi(protocolId, apiBaseUrl)
+}
+
+export async function deleteProtocolDatabase(databaseId: string): Promise<void> {
+	const apiBaseUrl = getApiBaseUrl()
+	const response = await fetch(
+		`${apiBaseUrl.replace(/\/$/, '')}/databases/${encodeURIComponent(databaseId)}`,
+		{ method: 'DELETE', headers: buildHeaders() },
+	)
+	if (!response.ok && response.status !== 204) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Protocol delete failed with status ${response.status}`)
+	}
+}
+
+export async function fetchGlobalProtocolContent(
+	protocolId: string,
+): Promise<{ content: string; fileName: string }> {
+	const apiBaseUrl = getApiBaseUrl()
+	const response = await fetch(
+		`${apiBaseUrl.replace(/\/$/, '')}/global-protocols/${encodeURIComponent(protocolId)}/content`,
+		{ method: 'GET', headers: buildHeaders() },
+	)
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Global protocol fetch failed with status ${response.status}`)
+	}
+	const disposition = response.headers.get('content-disposition') ?? ''
+	const match = disposition.match(/filename="?([^";]+)"?/i)
+	const fileName = match?.[1] ?? protocolId.replace(/^builtin:/, '')
+	const content = await response.text()
+	return { content, fileName }
 }
 
 export async function listTeams(): Promise<TeamRecord[]> {

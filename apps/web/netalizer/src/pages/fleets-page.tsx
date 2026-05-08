@@ -1,5 +1,14 @@
-import { Plus, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Activity,
+  CarFront,
+  ChevronDown,
+  ChevronRight,
+  FolderOpen,
+  Plus,
+  RefreshCw,
+  UploadCloud,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AnalysisShell } from "@/features/analysis/components/analysis-shell";
 import { Button } from "@/components/ui/button";
@@ -12,42 +21,41 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   createFleet,
   createVehicle,
-  createVehicleType,
+  fetchCaptureMessages,
+  listCaptures,
+  listPlatformVersions,
   listVehicleContext,
   loadCaptureSession,
+  saveCaptureSession,
+  uploadCapture,
 } from "@/features/analysis/lib/parser-client";
 import type {
+  CaptureRecord,
   CreateFleetInput,
   CreateVehicleInput,
-  CreateVehicleTypeInput,
   FleetRecord,
-  VehicleTypeRecord,
+  PlatformRecord,
+  PlatformVersionRecord,
+  VehicleRecord,
 } from "@/features/analysis/types/analysis";
-
-type FleetSubTab = "fleets" | "vehicles" | "types";
-
-const DEFAULT_FLEET_FORM: CreateFleetInput = { name: "", slug: "", description: "" };
-const DEFAULT_VEHICLE_FORM: CreateVehicleInput = {
-  fleetId: "",
-  vehicleTypeId: "",
-  name: "",
-  slug: "",
-  description: "",
-};
-const DEFAULT_VEHICLE_TYPE_FORM: CreateVehicleTypeInput = {
-  name: "",
-  slug: "",
-  description: "",
-};
 
 const inputClass =
   "h-8 w-full border border-border bg-background/70 px-2 text-[12px] outline-none transition-colors focus:border-primary/40";
 const textareaClass =
   "min-h-20 w-full border border-border bg-background/70 px-2 py-1.5 text-[12px] leading-5 outline-none transition-colors focus:border-primary/40";
+
+const DEFAULT_FLEET_FORM: CreateFleetInput = { name: "", slug: "", description: "" };
+const DEFAULT_VEHICLE_FORM: CreateVehicleInput = {
+  fleetId: "",
+  platformId: "",
+  platformVersionId: "",
+  name: "",
+  slug: "",
+  description: "",
+};
 
 function slugify(value: string) {
   return value
@@ -57,25 +65,36 @@ function slugify(value: string) {
     .replace(/^-+|-+$/g, "");
 }
 
-type TextInputProps = {
+function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+type Selection =
+  | { kind: "none" }
+  | { kind: "fleet"; fleetId: string }
+  | { kind: "vehicle"; fleetId: string; vehicleId: string }
+  | { kind: "capture"; fleetId: string; vehicleId: string; captureId: string };
+
+type TextProps = {
   value: string | null | undefined;
   onValue: (next: string) => void;
   placeholder?: string;
-  className?: string;
 };
 
-function TextInput({ value, onValue, placeholder, className }: TextInputProps) {
+function TextInput({ value, onValue, placeholder }: TextProps) {
   return (
     <input
       value={value ?? ""}
       onChange={(e) => onValue(e.target.value)}
       placeholder={placeholder}
-      className={className ?? inputClass}
+      className={inputClass}
     />
   );
 }
 
-function TextArea({ value, onValue, placeholder }: TextInputProps) {
+function TextArea({ value, onValue, placeholder }: TextProps) {
   return (
     <textarea
       value={value ?? ""}
@@ -86,8 +105,6 @@ function TextArea({ value, onValue, placeholder }: TextInputProps) {
   );
 }
 
-type SelectOption = { value: string; label: string };
-
 function Select({
   value,
   onValue,
@@ -96,7 +113,7 @@ function Select({
 }: {
   value: string;
   onValue: (next: string) => void;
-  options: SelectOption[];
+  options: { value: string; label: string }[];
   placeholder?: string;
 }) {
   return (
@@ -120,61 +137,47 @@ export default function FleetsPage() {
   const session = loadCaptureSession();
 
   const [fleets, setFleets] = useState<FleetRecord[]>([]);
-  const [vehicleTypes, setVehicleTypes] = useState<VehicleTypeRecord[]>([]);
+  const [platforms, setPlatforms] = useState<PlatformRecord[]>([]);
+  const [captures, setCaptures] = useState<CaptureRecord[]>([]);
   const [contextPending, setContextPending] = useState(false);
+  const [capturesPending, setCapturesPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [subTab, setSubTab] = useState<FleetSubTab>("fleets");
-
-  const [selection, setSelection] = useState({
-    fleetId: "",
-    vehicleId: "",
-    vehicleTypeId: "",
-  });
+  const [selection, setSelection] = useState<Selection>({ kind: "none" });
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   const [fleetDialogOpen, setFleetDialogOpen] = useState(false);
-  const [vehicleDialogOpen, setVehicleDialogOpen] = useState(false);
-  const [vehicleTypeDialogOpen, setVehicleTypeDialogOpen] = useState(false);
-
   const [fleetForm, setFleetForm] = useState<CreateFleetInput>(DEFAULT_FLEET_FORM);
-  const [vehicleForm, setVehicleForm] = useState<CreateVehicleInput>(DEFAULT_VEHICLE_FORM);
-  const [vehicleTypeForm, setVehicleTypeForm] =
-    useState<CreateVehicleTypeInput>(DEFAULT_VEHICLE_TYPE_FORM);
-
   const [fleetSaving, setFleetSaving] = useState(false);
+
+  const [vehicleDialogOpen, setVehicleDialogOpen] = useState(false);
+  const [vehicleForm, setVehicleForm] = useState<CreateVehicleInput>(DEFAULT_VEHICLE_FORM);
   const [vehicleSaving, setVehicleSaving] = useState(false);
-  const [vehicleTypeSaving, setVehicleTypeSaving] = useState(false);
+  const [versionsByPlatform, setVersionsByPlatform] = useState<
+    Record<string, PlatformVersionRecord[]>
+  >({});
 
-  const allVehicles = useMemo(
-    () => fleets.flatMap((f) => f.vehicles.map((v) => ({ fleet: f, vehicle: v }))),
-    [fleets],
+  const ensurePlatformVersions = useCallback(
+    async (platformId: string) => {
+      if (!platformId) return [] as PlatformVersionRecord[];
+      const existing = versionsByPlatform[platformId];
+      if (existing) return existing;
+      try {
+        const list = await listPlatformVersions(platformId);
+        setVersionsByPlatform((prev) => ({ ...prev, [platformId]: list }));
+        return list;
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Unable to load versions");
+        return [] as PlatformVersionRecord[];
+      }
+    },
+    [versionsByPlatform],
   );
 
-  const selectedFleet = useMemo(
-    () => fleets.find((f) => f.id === selection.fleetId) ?? null,
-    [fleets, selection.fleetId],
-  );
-
-  const selectedVehicle = useMemo(
-    () =>
-      allVehicles.find((entry) => entry.vehicle.id === selection.vehicleId)?.vehicle ?? null,
-    [allVehicles, selection.vehicleId],
-  );
-
-  const selectedVehicleType = useMemo(
-    () => vehicleTypes.find((vt) => vt.id === selection.vehicleTypeId) ?? null,
-    [vehicleTypes, selection.vehicleTypeId],
-  );
-
-  const selectionSummary = useMemo(() => {
-    if (selectedVehicle) {
-      return `${selectedFleet?.name ?? "Fleet"} / ${selectedVehicle.name}`;
-    }
-    if (selectedFleet) return selectedFleet.name;
-    if (selectedVehicleType) return selectedVehicleType.name;
-    return "Fleets & Vehicles";
-  }, [selectedFleet, selectedVehicle, selectedVehicleType]);
+  const [captureLoading, setCaptureLoading] = useState(false);
+  const [openingCaptureId, setOpeningCaptureId] = useState<string | null>(null);
+  const captureInputRef = useRef<HTMLInputElement>(null);
 
   const refreshHierarchy = useCallback(async () => {
     setContextPending(true);
@@ -182,7 +185,7 @@ export default function FleetsPage() {
     try {
       const ctx = await listVehicleContext();
       setFleets(ctx.fleets);
-      setVehicleTypes(ctx.vehicleTypes);
+      setPlatforms(ctx.platforms);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to load fleet hierarchy");
     } finally {
@@ -190,16 +193,98 @@ export default function FleetsPage() {
     }
   }, []);
 
+  const refreshCaptures = useCallback(async () => {
+    setCapturesPending(true);
+    setError(null);
+    try {
+      setCaptures(await listCaptures());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to load captures");
+    } finally {
+      setCapturesPending(false);
+    }
+  }, []);
+
   useEffect(() => {
     void refreshHierarchy();
-  }, [refreshHierarchy]);
+    void refreshCaptures();
+  }, [refreshHierarchy, refreshCaptures]);
 
-  // Clear vehicle when not present
+  // Auto-expand the first fleet on first load.
   useEffect(() => {
-    if (!selection.vehicleId) return;
-    if (allVehicles.some((v) => v.vehicle.id === selection.vehicleId)) return;
-    setSelection((s) => ({ ...s, vehicleId: "" }));
-  }, [allVehicles, selection.vehicleId]);
+    if (fleets.length === 0) return;
+    setExpanded((prev) => {
+      if (Object.keys(prev).length > 0) return prev;
+      return { [`fleet:${fleets[0].id}`]: true };
+    });
+  }, [fleets]);
+
+  const capturesByVehicle = useMemo(() => {
+    const map = new Map<string, CaptureRecord[]>();
+    for (const capture of captures) {
+      if (!capture.vehicleId) continue;
+      const list = map.get(capture.vehicleId) ?? [];
+      list.push(capture);
+      map.set(capture.vehicleId, list);
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
+    }
+    return map;
+  }, [captures]);
+
+  const selectedFleet: FleetRecord | null = useMemo(() => {
+    if (selection.kind === "none") return null;
+    return fleets.find((f) => f.id === selection.fleetId) ?? null;
+  }, [fleets, selection]);
+
+  const selectedVehicle: VehicleRecord | null = useMemo(() => {
+    if (
+      selection.kind !== "vehicle" &&
+      selection.kind !== "capture"
+    ) {
+      return null;
+    }
+    return (
+      selectedFleet?.vehicles.find((v) => v.id === selection.vehicleId) ?? null
+    );
+  }, [selectedFleet, selection]);
+
+  const selectedCapture: CaptureRecord | null = useMemo(() => {
+    if (selection.kind !== "capture") return null;
+    return captures.find((c) => c.id === selection.captureId) ?? null;
+  }, [captures, selection]);
+
+  // Load versions for the platform whenever the vehicle dialog references a new platform.
+  useEffect(() => {
+    if (!vehicleDialogOpen || !vehicleForm.platformId) return;
+    void ensurePlatformVersions(vehicleForm.platformId);
+  }, [ensurePlatformVersions, vehicleDialogOpen, vehicleForm.platformId]);
+
+  // Load versions for the selected vehicle's platform so we can display its version label.
+  useEffect(() => {
+    if (!selectedVehicle?.platformId) return;
+    void ensurePlatformVersions(selectedVehicle.platformId);
+  }, [ensurePlatformVersions, selectedVehicle?.platformId]);
+
+  const selectionSummary = useMemo(() => {
+    switch (selection.kind) {
+      case "capture":
+        return selectedCapture
+          ? `${selectedFleet?.name ?? "Fleet"} / ${selectedVehicle?.name ?? "Vehicle"} / ${selectedCapture.fileName}`
+          : "Capture";
+      case "vehicle":
+        return `${selectedFleet?.name ?? "Fleet"} / ${selectedVehicle?.name ?? "Vehicle"}`;
+      case "fleet":
+        return selectedFleet?.name ?? "Fleet";
+      default:
+        return "Fleet workspace";
+    }
+  }, [selection, selectedFleet, selectedVehicle, selectedCapture]);
+
+  const toggle = (key: string) => {
+    setExpanded((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const submitFleet = useCallback(async () => {
     if (!fleetForm.name.trim()) {
@@ -226,8 +311,8 @@ export default function FleetsPage() {
   }, [fleetForm, refreshHierarchy]);
 
   const submitVehicle = useCallback(async () => {
-    if (!vehicleForm.fleetId || !vehicleForm.vehicleTypeId || !vehicleForm.name.trim()) {
-      setError("Fleet, vehicle type, and vehicle name are required.");
+    if (!vehicleForm.fleetId || !vehicleForm.platformId || !vehicleForm.name.trim()) {
+      setError("Fleet, platform, and vehicle name are required.");
       return;
     }
     setVehicleSaving(true);
@@ -237,13 +322,15 @@ export default function FleetsPage() {
         ...vehicleForm,
         name: vehicleForm.name.trim(),
         slug: (vehicleForm.slug?.trim() || slugify(vehicleForm.name)) as string,
+        platformVersionId: vehicleForm.platformVersionId || null,
       });
       setVehicleForm((c) => ({
         ...DEFAULT_VEHICLE_FORM,
         fleetId: c.fleetId,
-        vehicleTypeId: c.vehicleTypeId,
+        platformId: c.platformId,
       }));
       setVehicleDialogOpen(false);
+      setExpanded((prev) => ({ ...prev, [`fleet:${vehicleForm.fleetId}`]: true }));
       await refreshHierarchy();
       setNotice("Vehicle created.");
     } catch (e) {
@@ -253,29 +340,42 @@ export default function FleetsPage() {
     }
   }, [refreshHierarchy, vehicleForm]);
 
-  const submitVehicleType = useCallback(async () => {
-    if (!vehicleTypeForm.name.trim()) {
-      setError("Vehicle type name is required.");
-      return;
-    }
-    setVehicleTypeSaving(true);
-    setError(null);
-    try {
-      await createVehicleType({
-        ...vehicleTypeForm,
-        name: vehicleTypeForm.name.trim(),
-        slug: (vehicleTypeForm.slug?.trim() || slugify(vehicleTypeForm.name)) as string,
-      });
-      setVehicleTypeForm(DEFAULT_VEHICLE_TYPE_FORM);
-      setVehicleTypeDialogOpen(false);
-      await refreshHierarchy();
-      setNotice("Vehicle type created.");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to create vehicle type");
-    } finally {
-      setVehicleTypeSaving(false);
-    }
-  }, [refreshHierarchy, vehicleTypeForm]);
+  const uploadCaptureFile = useCallback(
+    async (file: File, vehicleId: string) => {
+      setCaptureLoading(true);
+      setError(null);
+      try {
+        await uploadCapture(file, { vehicleId });
+        await refreshCaptures();
+        setExpanded((prev) => ({ ...prev, [`vehicle:${vehicleId}`]: true }));
+        setNotice(`Uploaded ${file.name}`);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Unable to upload capture");
+      } finally {
+        setCaptureLoading(false);
+      }
+    },
+    [refreshCaptures],
+  );
+
+  const openCapture = useCallback(
+    async (capture: CaptureRecord) => {
+      setOpeningCaptureId(capture.id);
+      setError(null);
+      try {
+        const page = await fetchCaptureMessages(capture.id, { offset: 0, limit: 100 });
+        saveCaptureSession({ capture, page });
+        navigate("/messages");
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Unable to open capture");
+      } finally {
+        setOpeningCaptureId(null);
+      }
+    },
+    [navigate],
+  );
+
+  const refreshing = contextPending || capturesPending;
 
   return (
     <AnalysisShell
@@ -300,8 +400,10 @@ export default function FleetsPage() {
               Fleet Workspace
             </div>
             <div className="truncate text-[12px] font-medium text-foreground">
-              Fleets &amp; Vehicles
-              <span className="ml-2 font-normal text-muted-foreground">{selectionSummary}</span>
+              Fleets, vehicles &amp; captures
+              <span className="ml-2 font-normal text-muted-foreground">
+                {selectionSummary}
+              </span>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
@@ -310,11 +412,50 @@ export default function FleetsPage() {
               variant="outline"
               size="sm"
               className="h-8 gap-1.5 px-3 text-[11px]"
-              onClick={() => void refreshHierarchy()}
-              disabled={contextPending}
+              onClick={() => {
+                setFleetForm(DEFAULT_FLEET_FORM);
+                setFleetDialogOpen(true);
+              }}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              New fleet
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 px-3 text-[11px]"
+              onClick={() => {
+                setVehicleForm({
+                  ...DEFAULT_VEHICLE_FORM,
+                  fleetId:
+                    selection.kind === "fleet" ||
+                    selection.kind === "vehicle" ||
+                    selection.kind === "capture"
+                      ? selection.fleetId
+                      : fleets[0]?.id ?? "",
+                  platformId: platforms[0]?.id ?? "",
+                });
+                setVehicleDialogOpen(true);
+              }}
+              disabled={fleets.length === 0 || platforms.length === 0}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              New vehicle
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 px-3 text-[11px]"
+              onClick={() => {
+                void refreshHierarchy();
+                void refreshCaptures();
+              }}
+              disabled={refreshing}
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              {contextPending ? "Refreshing…" : "Refresh"}
+              {refreshing ? "Refreshing…" : "Refresh"}
             </Button>
           </div>
         </div>
@@ -330,168 +471,255 @@ export default function FleetsPage() {
           </div>
         ) : null}
 
-        <div className="flex h-10 shrink-0 items-center justify-between border-b border-border bg-card/20 px-4">
-          <Tabs value={subTab} onValueChange={(v) => setSubTab(v as FleetSubTab)}>
-            <TabsList className="h-7 bg-transparent p-0">
-              <TabsTrigger value="fleets" className="px-3 text-[11px]">
-                Fleets
-              </TabsTrigger>
-              <TabsTrigger value="vehicles" className="px-3 text-[11px]">
-                Vehicles
-              </TabsTrigger>
-              <TabsTrigger value="types" className="px-3 text-[11px]">
-                Vehicle Types
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="h-7 gap-1.5 px-3 text-[11px]"
-            onClick={() => {
-              if (subTab === "fleets") setFleetDialogOpen(true);
-              else if (subTab === "vehicles") {
-                setVehicleForm((c) => ({
-                  ...c,
-                  fleetId: c.fleetId || fleets[0]?.id || "",
-                  vehicleTypeId: c.vehicleTypeId || vehicleTypes[0]?.id || "",
-                }));
-                setVehicleDialogOpen(true);
-              } else setVehicleTypeDialogOpen(true);
-            }}
-          >
-            <Plus className="h-3.5 w-3.5" />
-            {subTab === "fleets"
-              ? "New fleet"
-              : subTab === "vehicles"
-                ? "New vehicle"
-                : "New vehicle type"}
-          </Button>
+        <div className="grid h-full min-h-0 flex-1 grid-cols-[320px_1fr] overflow-hidden">
+          {/* Left: tree */}
+          <div className="flex min-h-0 flex-col overflow-y-auto border-r border-border">
+            <div className="flex h-8 shrink-0 items-center justify-between border-b border-border bg-card/20 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+              <span>Hierarchy</span>
+              <span className="tabular-nums">
+                {fleets.length} fleet{fleets.length === 1 ? "" : "s"}
+              </span>
+            </div>
+            {fleets.length === 0 ? (
+              <div className="px-3 py-6 text-[11px] text-muted-foreground">
+                {contextPending ? "Loading…" : "No fleets yet."}
+              </div>
+            ) : (
+              <ul className="py-1">
+                {fleets.map((fleet) => {
+                  const fleetKey = `fleet:${fleet.id}`;
+                  const isFleetExpanded = expanded[fleetKey] ?? false;
+                  const isFleetSelected =
+                    selection.kind !== "none" &&
+                    selection.fleetId === fleet.id &&
+                    selection.kind === "fleet";
+                  return (
+                    <li key={fleet.id}>
+                      <div
+                        className={`flex items-center gap-1 px-1 ${
+                          isFleetSelected ? "bg-primary/10" : ""
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => toggle(fleetKey)}
+                          className="flex h-6 w-5 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground"
+                          aria-label={isFleetExpanded ? "Collapse" : "Expand"}
+                        >
+                          {isFleetExpanded ? (
+                            <ChevronDown className="h-3 w-3" />
+                          ) : (
+                            <ChevronRight className="h-3 w-3" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelection({ kind: "fleet", fleetId: fleet.id })
+                          }
+                          className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left"
+                        >
+                          <FolderOpen className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                          <span className="truncate text-[12px] font-medium text-foreground">
+                            {fleet.name}
+                          </span>
+                          <span className="ml-auto text-[10px] text-muted-foreground tabular-nums">
+                            {fleet.vehicles.length}
+                          </span>
+                        </button>
+                      </div>
+                      {isFleetExpanded ? (
+                        <ul className="ml-5 border-l border-border/60">
+                          {fleet.vehicles.length === 0 ? (
+                            <li className="px-3 py-1 text-[11px] text-muted-foreground">
+                              No vehicles
+                            </li>
+                          ) : (
+                            fleet.vehicles.map((vehicle) => {
+                              const vehicleKey = `vehicle:${vehicle.id}`;
+                              const isVehicleExpanded =
+                                expanded[vehicleKey] ?? false;
+                              const isVehicleSelected =
+                                selection.kind === "vehicle" &&
+                                selection.vehicleId === vehicle.id;
+                              const vehicleCaptures =
+                                capturesByVehicle.get(vehicle.id) ?? [];
+                              return (
+                                <li key={vehicle.id}>
+                                  <div
+                                    className={`flex items-center gap-1 px-1 ${
+                                      isVehicleSelected ? "bg-primary/10" : ""
+                                    }`}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => toggle(vehicleKey)}
+                                      className="flex h-6 w-5 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground"
+                                      aria-label={
+                                        isVehicleExpanded ? "Collapse" : "Expand"
+                                      }
+                                    >
+                                      {isVehicleExpanded ? (
+                                        <ChevronDown className="h-3 w-3" />
+                                      ) : (
+                                        <ChevronRight className="h-3 w-3" />
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setSelection({
+                                          kind: "vehicle",
+                                          fleetId: fleet.id,
+                                          vehicleId: vehicle.id,
+                                        })
+                                      }
+                                      className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left"
+                                    >
+                                      <CarFront className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                                      <span className="truncate text-[12px] text-foreground">
+                                        {vehicle.name}
+                                      </span>
+                                      <span className="ml-auto text-[10px] text-muted-foreground tabular-nums">
+                                        {vehicleCaptures.length}
+                                      </span>
+                                    </button>
+                                  </div>
+                                  {isVehicleExpanded ? (
+                                    <ul className="ml-5 border-l border-border/60">
+                                      {vehicleCaptures.length === 0 ? (
+                                        <li className="px-3 py-1 text-[11px] text-muted-foreground">
+                                          {capturesPending
+                                            ? "Loading…"
+                                            : "No captures"}
+                                        </li>
+                                      ) : (
+                                        vehicleCaptures.map((capture) => {
+                                          const isCaptureSelected =
+                                            selection.kind === "capture" &&
+                                            selection.captureId === capture.id;
+                                          return (
+                                            <li key={capture.id}>
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setSelection({
+                                                    kind: "capture",
+                                                    fleetId: fleet.id,
+                                                    vehicleId: vehicle.id,
+                                                    captureId: capture.id,
+                                                  })
+                                                }
+                                                className={`flex w-full items-center gap-2 px-2 py-1 text-left ${
+                                                  isCaptureSelected
+                                                    ? "bg-primary/10"
+                                                    : ""
+                                                }`}
+                                              >
+                                                <Activity className="h-3 w-3 shrink-0 text-muted-foreground" />
+                                                <span className="truncate text-[11px] text-foreground">
+                                                  {capture.fileName}
+                                                </span>
+                                              </button>
+                                            </li>
+                                          );
+                                        })
+                                      )}
+                                    </ul>
+                                  ) : null}
+                                </li>
+                              );
+                            })
+                          )}
+                        </ul>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+
+          {/* Right: detail */}
+          <div className="flex min-h-0 flex-col overflow-hidden">
+            {selection.kind === "none" ? (
+              <EmptyDetail />
+            ) : selection.kind === "fleet" && selectedFleet ? (
+              <FleetDetail
+                fleet={selectedFleet}
+                platforms={platforms}
+                onAddVehicle={() => {
+                  setVehicleForm({
+                    ...DEFAULT_VEHICLE_FORM,
+                    fleetId: selectedFleet.id,
+                    platformId: platforms[0]?.id ?? "",
+                  });
+                  setVehicleDialogOpen(true);
+                }}
+                onSelectVehicle={(vehicleId) =>
+                  setSelection({
+                    kind: "vehicle",
+                    fleetId: selectedFleet.id,
+                    vehicleId,
+                  })
+                }
+              />
+            ) : (selection.kind === "vehicle" || selection.kind === "capture") &&
+              selectedFleet &&
+              selectedVehicle ? (
+              <VehicleDetail
+                fleet={selectedFleet}
+                vehicle={selectedVehicle}
+                platform={
+                  platforms.find((p) => p.id === selectedVehicle.platformId) ?? null
+                }
+                platformVersion={
+                  selectedVehicle.platformVersionId
+                    ? (versionsByPlatform[selectedVehicle.platformId]?.find(
+                        (v) => v.id === selectedVehicle.platformVersionId,
+                      ) ?? null)
+                    : null
+                }
+                captures={capturesByVehicle.get(selectedVehicle.id) ?? []}
+                capturesPending={capturesPending}
+                captureLoading={captureLoading}
+                openingCaptureId={openingCaptureId}
+                selectedCaptureId={
+                  selection.kind === "capture" ? selection.captureId : null
+                }
+                onSelectCapture={(captureId) =>
+                  setSelection({
+                    kind: "capture",
+                    fleetId: selectedFleet.id,
+                    vehicleId: selectedVehicle.id,
+                    captureId,
+                  })
+                }
+                onUpload={() => captureInputRef.current?.click()}
+                onOpen={openCapture}
+              />
+            ) : null}
+          </div>
         </div>
 
-        {subTab === "fleets" ? (
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-            {contextPending ? (
-              <div className="px-4 py-6 text-[11px] text-muted-foreground">Loading…</div>
-            ) : fleets.length === 0 ? (
-              <div className="px-4 py-10 text-center text-[11px] text-muted-foreground">
-                No fleets yet.
-              </div>
-            ) : (
-              fleets.map((fleet) => (
-                <button
-                  key={fleet.id}
-                  type="button"
-                  onClick={() =>
-                    setSelection((s) => ({
-                      ...s,
-                      fleetId: s.fleetId === fleet.id ? "" : fleet.id,
-                      vehicleId: "",
-                    }))
-                  }
-                  className={`flex items-center justify-between gap-4 border-b border-border px-4 py-2 text-left last:border-b-0 transition-colors hover:bg-accent/20 ${
-                    selection.fleetId === fleet.id ? "bg-primary/10" : ""
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="truncate text-[12px] font-medium text-foreground">
-                      {fleet.name}
-                    </div>
-                    <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
-                      {fleet.slug} · {fleet.vehicles.length} vehicle
-                      {fleet.vehicles.length === 1 ? "" : "s"}
-                      {fleet.description ? ` · ${fleet.description}` : ""}
-                    </div>
-                  </div>
-                </button>
-              ))
-            )}
-          </div>
-        ) : null}
-
-        {subTab === "vehicles" ? (
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-            {contextPending ? (
-              <div className="px-4 py-6 text-[11px] text-muted-foreground">Loading…</div>
-            ) : allVehicles.length === 0 ? (
-              <div className="px-4 py-10 text-center text-[11px] text-muted-foreground">
-                No vehicles yet.
-              </div>
-            ) : (
-              allVehicles.map(({ fleet, vehicle }) => {
-                const typeName =
-                  vehicleTypes.find((vt) => vt.id === vehicle.vehicleTypeId)?.name ?? "—";
-                return (
-                  <button
-                    key={vehicle.id}
-                    type="button"
-                    onClick={() =>
-                      setSelection((s) => ({
-                        ...s,
-                        fleetId: fleet.id,
-                        vehicleId: s.vehicleId === vehicle.id ? "" : vehicle.id,
-                      }))
-                    }
-                    className={`flex items-center justify-between gap-4 border-b border-border px-4 py-2 text-left last:border-b-0 transition-colors hover:bg-accent/20 ${
-                      selection.vehicleId === vehicle.id ? "bg-primary/10" : ""
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="truncate text-[12px] font-medium text-foreground">
-                        {vehicle.name}
-                      </div>
-                      <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
-                        {fleet.name} · {typeName}
-                        {vehicle.description ? ` · ${vehicle.description}` : ""}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })
-            )}
-          </div>
-        ) : null}
-
-        {subTab === "types" ? (
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-            {contextPending ? (
-              <div className="px-4 py-6 text-[11px] text-muted-foreground">Loading…</div>
-            ) : vehicleTypes.length === 0 ? (
-              <div className="px-4 py-10 text-center text-[11px] text-muted-foreground">
-                No vehicle types yet.
-              </div>
-            ) : (
-              vehicleTypes.map((vt) => (
-                <button
-                  key={vt.id}
-                  type="button"
-                  onClick={() =>
-                    setSelection((s) => ({
-                      ...s,
-                      vehicleTypeId: s.vehicleTypeId === vt.id ? "" : vt.id,
-                    }))
-                  }
-                  className={`flex items-center justify-between gap-4 border-b border-border px-4 py-2 text-left last:border-b-0 transition-colors hover:bg-accent/20 ${
-                    selection.vehicleTypeId === vt.id ? "bg-primary/10" : ""
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="truncate text-[12px] font-medium text-foreground">
-                      {vt.name}
-                    </div>
-                    <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
-                      {vt.slug}
-                      {vt.description ? ` · ${vt.description}` : ""}
-                    </div>
-                  </div>
-                </button>
-              ))
-            )}
-          </div>
-        ) : null}
+        <input
+          ref={captureInputRef}
+          type="file"
+          accept=".pcap,.pcapng,.mf4,.blf,.asc"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            const vehicleId =
+              selection.kind === "vehicle" || selection.kind === "capture"
+                ? selection.vehicleId
+                : null;
+            if (file && vehicleId) void uploadCaptureFile(file, vehicleId);
+            e.target.value = "";
+          }}
+        />
       </section>
 
+      {/* New fleet dialog */}
       <Dialog open={fleetDialogOpen} onOpenChange={setFleetDialogOpen}>
         <DialogPopup>
           <DialogHeader>
@@ -507,7 +735,8 @@ export default function FleetsPage() {
                 setFleetForm((c) => ({
                   ...c,
                   name,
-                  slug: !c.slug || c.slug === slugify(c.name) ? slugify(name) : c.slug,
+                  slug:
+                    !c.slug || c.slug === slugify(c.name) ? slugify(name) : c.slug,
                 }))
               }
               placeholder="Fleet name"
@@ -544,6 +773,7 @@ export default function FleetsPage() {
         </DialogPopup>
       </Dialog>
 
+      {/* New vehicle dialog */}
       <Dialog open={vehicleDialogOpen} onOpenChange={setVehicleDialogOpen}>
         <DialogPopup>
           <DialogHeader>
@@ -558,10 +788,35 @@ export default function FleetsPage() {
               options={fleets.map((f) => ({ value: f.id, label: f.name }))}
             />
             <Select
-              value={vehicleForm.vehicleTypeId}
-              onValue={(v) => setVehicleForm((c) => ({ ...c, vehicleTypeId: v }))}
-              placeholder="Select vehicle type"
-              options={vehicleTypes.map((vt) => ({ value: vt.id, label: vt.name }))}
+              value={vehicleForm.platformId}
+              onValue={(v) =>
+                setVehicleForm((c) => ({
+                  ...c,
+                  platformId: v,
+                  platformVersionId: "",
+                }))
+              }
+              placeholder="Select platform"
+              options={platforms.map((p) => ({ value: p.id, label: p.name }))}
+            />
+            <Select
+              value={vehicleForm.platformVersionId ?? ""}
+              onValue={(v) =>
+                setVehicleForm((c) => ({ ...c, platformVersionId: v }))
+              }
+              placeholder={
+                vehicleForm.platformId
+                  ? "Latest version (auto)"
+                  : "Select a platform first"
+              }
+              options={(versionsByPlatform[vehicleForm.platformId] ?? []).map(
+                (ver) => ({
+                  value: ver.id,
+                  label: `v${ver.versionNumber}${
+                    ver.label ? ` · ${ver.label}` : ""
+                  }`,
+                }),
+              )}
             />
             <TextInput
               value={vehicleForm.name}
@@ -569,7 +824,8 @@ export default function FleetsPage() {
                 setVehicleForm((c) => ({
                   ...c,
                   name,
-                  slug: !c.slug || c.slug === slugify(c.name) ? slugify(name) : c.slug,
+                  slug:
+                    !c.slug || c.slug === slugify(c.name) ? slugify(name) : c.slug,
                 }))
               }
               placeholder="Vehicle name"
@@ -605,58 +861,223 @@ export default function FleetsPage() {
           </DialogFooter>
         </DialogPopup>
       </Dialog>
-
-      <Dialog open={vehicleTypeDialogOpen} onOpenChange={setVehicleTypeDialogOpen}>
-        <DialogPopup>
-          <DialogHeader>
-            <DialogTitle>New vehicle type</DialogTitle>
-            <DialogDescription>
-              A reusable type that vehicles can reference.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogBody className="space-y-2">
-            <TextInput
-              value={vehicleTypeForm.name}
-              onValue={(name) =>
-                setVehicleTypeForm((c) => ({
-                  ...c,
-                  name,
-                  slug: !c.slug || c.slug === slugify(c.name) ? slugify(name) : c.slug,
-                }))
-              }
-              placeholder="Vehicle type name"
-            />
-            <TextInput
-              value={vehicleTypeForm.slug}
-              onValue={(v) => setVehicleTypeForm((c) => ({ ...c, slug: v }))}
-              placeholder="vehicle-type-slug"
-            />
-            <TextArea
-              value={vehicleTypeForm.description}
-              onValue={(v) => setVehicleTypeForm((c) => ({ ...c, description: v }))}
-              placeholder="Description (optional)"
-            />
-          </DialogBody>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setVehicleTypeDialogOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              className="gap-2"
-              disabled={vehicleTypeSaving}
-              onClick={() => void submitVehicleType()}
-            >
-              <Plus className="h-4 w-4" />
-              {vehicleTypeSaving ? "Creating…" : "Create"}
-            </Button>
-          </DialogFooter>
-        </DialogPopup>
-      </Dialog>
     </AnalysisShell>
+  );
+}
+
+function EmptyDetail() {
+  return (
+    <div className="flex min-h-0 flex-1 items-center justify-center px-6 py-10 text-center text-[12px] text-muted-foreground">
+      Select a fleet, vehicle, or capture from the tree to view details.
+    </div>
+  );
+}
+
+function FleetDetail({
+  fleet,
+  platforms,
+  onAddVehicle,
+  onSelectVehicle,
+}: {
+  fleet: FleetRecord;
+  platforms: PlatformRecord[];
+  onAddVehicle: () => void;
+  onSelectVehicle: (vehicleId: string) => void;
+}) {
+  return (
+    <div className="flex min-h-0 flex-col overflow-y-auto">
+      <div className="border-b border-border px-4 py-3">
+        <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+          Fleet
+        </div>
+        <div className="mt-0.5 truncate text-[14px] font-semibold text-foreground">
+          {fleet.name}
+        </div>
+        <div className="mt-1 text-[11px] text-muted-foreground">
+          {fleet.slug}
+          {fleet.description ? ` · ${fleet.description}` : ""}
+        </div>
+      </div>
+      <div className="flex h-8 shrink-0 items-center justify-between border-b border-border bg-card/20 px-4 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+        <span>Vehicles</span>
+        <div className="flex items-center gap-2">
+          <span className="tabular-nums">{fleet.vehicles.length}</span>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-6 gap-1 text-[10px]"
+            onClick={onAddVehicle}
+          >
+            <Plus className="h-3 w-3" />
+            Add
+          </Button>
+        </div>
+      </div>
+      {fleet.vehicles.length === 0 ? (
+        <div className="px-4 py-6 text-[11px] text-muted-foreground">
+          No vehicles in this fleet yet.
+        </div>
+      ) : (
+        fleet.vehicles.map((vehicle) => {
+          const platformName =
+            platforms.find((p) => p.id === vehicle.platformId)?.name ?? "—";
+          return (
+            <button
+              key={vehicle.id}
+              type="button"
+              onClick={() => onSelectVehicle(vehicle.id)}
+              className="flex items-center justify-between gap-4 border-b border-border px-4 py-2 text-left last:border-b-0 hover:bg-accent/20"
+            >
+              <div className="min-w-0">
+                <div className="truncate text-[12px] font-medium text-foreground">
+                  {vehicle.name}
+                </div>
+                <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                  {platformName}
+                  {vehicle.description ? ` · ${vehicle.description}` : ""}
+                </div>
+              </div>
+              <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />
+            </button>
+          );
+        })
+      )}
+    </div>
+  );
+}
+
+function VehicleDetail({
+  fleet,
+  vehicle,
+  platform,
+  platformVersion,
+  captures,
+  capturesPending,
+  captureLoading,
+  openingCaptureId,
+  selectedCaptureId,
+  onSelectCapture,
+  onUpload,
+  onOpen,
+}: {
+  fleet: FleetRecord;
+  vehicle: VehicleRecord;
+  platform: PlatformRecord | null;
+  platformVersion: PlatformVersionRecord | null;
+  captures: CaptureRecord[];
+  capturesPending: boolean;
+  captureLoading: boolean;
+  openingCaptureId: string | null;
+  selectedCaptureId: string | null;
+  onSelectCapture: (captureId: string) => void;
+  onUpload: () => void;
+  onOpen: (capture: CaptureRecord) => Promise<void>;
+}) {
+  return (
+    <div className="flex min-h-0 flex-col overflow-y-auto">
+      <div className="border-b border-border px-4 py-3">
+        <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+          Vehicle
+        </div>
+        <div className="mt-0.5 truncate text-[14px] font-semibold text-foreground">
+          {vehicle.name}
+        </div>
+        <div className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+          <div>
+            <span className="font-semibold text-foreground/70">Fleet:</span>{" "}
+            {fleet.name}
+          </div>
+          <div>
+            <span className="font-semibold text-foreground/70">Platform:</span>{" "}
+            {platform?.name ?? "—"}
+          </div>
+          <div>
+            <span className="font-semibold text-foreground/70">Version:</span>{" "}
+            {platformVersion
+              ? `v${platformVersion.versionNumber}${
+                  platformVersion.label ? ` · ${platformVersion.label}` : ""
+                }`
+              : vehicle.platformVersionId
+                ? "Loading…"
+                : "Latest"}
+          </div>
+          <div className="col-span-2">
+            <span className="font-semibold text-foreground/70">Slug:</span>{" "}
+            {vehicle.slug}
+          </div>
+          {vehicle.description ? (
+            <div className="col-span-2">
+              <span className="font-semibold text-foreground/70">Notes:</span>{" "}
+              {vehicle.description}
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="flex h-8 shrink-0 items-center justify-between border-b border-border bg-card/20 px-4 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+        <span>Captures</span>
+        <div className="flex items-center gap-2">
+          <span className="tabular-nums">{captures.length}</span>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-6 gap-1 text-[10px]"
+            onClick={onUpload}
+            disabled={captureLoading}
+          >
+            <UploadCloud className="h-3 w-3" />
+            {captureLoading ? "Uploading…" : "Upload"}
+          </Button>
+        </div>
+      </div>
+
+      {captures.length === 0 ? (
+        <div className="px-4 py-6 text-[11px] text-muted-foreground">
+          {capturesPending ? "Loading…" : "No captures uploaded for this vehicle yet."}
+        </div>
+      ) : (
+        captures.map((capture) => {
+          const isSelected = selectedCaptureId === capture.id;
+          return (
+            <div
+              key={capture.id}
+              className={`flex items-center justify-between gap-4 border-b border-border last:border-b-0 hover:bg-accent/20 ${
+                isSelected ? "bg-primary/10" : ""
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => onSelectCapture(capture.id)}
+                className="flex min-w-0 flex-1 items-center gap-2 px-4 py-2 text-left"
+              >
+                <Activity className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                <div className="min-w-0">
+                  <div className="truncate text-[12px] font-medium text-foreground">
+                    {capture.fileName}
+                  </div>
+                  <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                    {formatBytes(capture.fileSize)} ·{" "}
+                    {new Date(capture.uploadedAt).toLocaleString()}
+                    {typeof capture.totalMessageCount === "number"
+                      ? ` · ${capture.totalMessageCount} messages`
+                      : ""}
+                  </div>
+                </div>
+              </button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="mr-3 h-7 px-3 text-[11px]"
+                disabled={openingCaptureId === capture.id}
+                onClick={() => void onOpen(capture)}
+              >
+                {openingCaptureId === capture.id ? "Opening…" : "Open"}
+              </Button>
+            </div>
+          );
+        })
+      )}
+    </div>
   );
 }

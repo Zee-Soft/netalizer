@@ -1,5 +1,4 @@
 import {
- ArrowLeft,
  ChevronDown,
  ChevronLeft,
  ChevronRight,
@@ -17,8 +16,7 @@ import {
 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import YAML from "yaml";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import { AnalysisShell } from "@/features/analysis/components/analysis-shell";
+import { useNavigate, useOutletContext, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogPopup, DialogHeader, DialogTitle, DialogBody } from "@/components/ui/dialog";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
@@ -38,15 +36,18 @@ import {
 import { InlineExpressionEditor } from "@/features/analysis/components/expression-dialog/manual-expression-editor";
 import type { SignalEntry } from "@/features/analysis/components/expression-dialog/signal-catalog";
 import {
+ fetchGlobalProtocolContent,
  fetchProtocolDatabaseContent,
  listProtocolDatabases,
  listVehicleContext,
+ uploadGlobalProtocol,
  uploadProtocolDatabase,
 } from "@/features/analysis/lib/parser-client";
 import type {
  ProtocolDatabaseRecord,
  ProtocolDatabaseUploadOptions,
- VehicleTypeRecord,
+ PlatformRecord,
+ GlobalProtocolRecord,
 } from "@/features/analysis/types/analysis";
 
 const ANDF_DRAFT_STORAGE_KEY = "netalizer.andfStudioDraft";
@@ -226,7 +227,57 @@ function serializeProtocolModel(model: ProtocolModel): string {
  return YAML.stringify(out);
 }
 
-type ScopeKind = "user" | "vehicle_type";
+function tagFromName(value: string): string {
+ return value.toLowerCase().trim().replace(/\s+/g, "_");
+}
+
+function extractHookLocationsFromYaml(raw: string): string[] {
+ if (!raw || !raw.trim()) return [];
+ let doc: unknown;
+ try {
+ doc = YAML.parse(raw);
+ } catch {
+ return [];
+ }
+ if (!doc || typeof doc !== "object" || Array.isArray(doc)) return [];
+ const obj = doc as Record<string, unknown>;
+ const out: string[] = [];
+
+ const collectFromFields = (decodingTag: string, fields: unknown) => {
+ if (!Array.isArray(fields)) return;
+ for (const entry of fields) {
+ if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+ const f = entry as Record<string, unknown>;
+ if (typeof f.type === "string" && f.type === "hook") {
+ const fieldTag =
+ (typeof f.tag === "string" && f.tag) ||
+ (typeof f.name === "string" && tagFromName(f.name)) ||
+ "";
+ if (fieldTag) out.push(`${decodingTag}.${fieldTag}`);
+ }
+ // Nested groups can also contain hook fields.
+ if (Array.isArray(f.fields)) collectFromFields(decodingTag, f.fields);
+ }
+ };
+
+ const visitDecodings = (group: unknown) => {
+ if (!group || typeof group !== "object" || Array.isArray(group)) return;
+ for (const [key, value] of Object.entries(group as Record<string, unknown>)) {
+ if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+ const d = value as Record<string, unknown>;
+ const dtag =
+ (typeof d.tag === "string" && d.tag) ||
+ (typeof d.name === "string" && tagFromName(d.name)) ||
+ tagFromName(key);
+ collectFromFields(dtag, d.fields);
+ }
+ };
+
+ visitDecodings(obj.decodings);
+ visitDecodings(obj.variables);
+ return out;
+}
+
 type FileKind = "andf" | "dbc" | "vsdb";
 
 function detectFileKind(name: string): FileKind {
@@ -242,15 +293,6 @@ function formatBytes(bytes: number) {
  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function scopeLabel(scopeKind: string) {
- switch (scopeKind) {
-  case "vehicle_type":
-   return "Vehicle Type";
-  default:
-   return "User";
- }
-}
-
 function fileKindLabel(fileKind: string) {
  switch (fileKind) {
  case "andf":
@@ -263,31 +305,30 @@ function fileKindLabel(fileKind: string) {
 }
 
 function matchesProtocolSelection(
- database: Pick<ProtocolDatabaseRecord, "scopeKind" | "vehicleTypeId">,
- selection: { vehicleTypeId: string },
+ database: Pick<ProtocolDatabaseRecord, "platformId">,
+ selection: { platformId: string },
 ) {
- if (!selection.vehicleTypeId) return true;
- if (database.scopeKind === "user") return true;
- if (database.scopeKind === "vehicle_type") {
-  return database.vehicleTypeId === selection.vehicleTypeId;
- }
- return false;
+ if (!selection.platformId) return true;
+ return database.platformId === selection.platformId;
 }
 
 export default function ProtocolEditorPage() {
  const navigate = useNavigate();
  const [searchParams] = useSearchParams();
- const initialScopeKind = searchParams.get("scopeKind");
- const normalizedScopeKind: ScopeKind =
-  initialScopeKind === "vehicle_type" ? "vehicle_type" : "user";
+ const outletContext = useOutletContext<
+ {
+ refresh?: () => Promise<void>;
+ databases?: ProtocolDatabaseRecord[];
+ globalProtocols?: GlobalProtocolRecord[];
+ } | null
+ >();
 
  const databaseInputRef = useRef<HTMLInputElement>(null);
  const andfInputRef = useRef<HTMLInputElement>(null);
 
- const [vehicleTypes, setVehicleTypes] = useState<VehicleTypeRecord[]>([]);
+ const [platforms, setPlatforms] = useState<PlatformRecord[]>([]);
  const [databases, setDatabases] = useState<ProtocolDatabaseRecord[]>([]);
- const [scopeKind, setScopeKind] = useState<ScopeKind>(normalizedScopeKind);
- const [selectedVehicleTypeId, setSelectedVehicleTypeId] = useState(searchParams.get("vehicleTypeId") ?? "");
+ const [selectedPlatformId, setSelectedPlatformId] = useState(searchParams.get("platformId") ?? "");
  const [studioTab, setStudioTab] = useState("editor");
  const [databaseLoading, setDatabaseLoading] = useState(false);
  const [andfSaving, setAndfSaving] = useState(false);
@@ -300,6 +341,7 @@ export default function ProtocolEditorPage() {
  const [rawDraft, setRawDraft] = useState("");
  const [loadedDatabaseId, setLoadedDatabaseId] = useState<string | null>(null);
  const [loadedDatabaseName, setLoadedDatabaseName] = useState<string | null>(null);
+ const [loadedGlobalProtocolId, setLoadedGlobalProtocolId] = useState<string | null>(null);
  const [loadedFileKind, setLoadedFileKind] = useState<FileKind>("andf");
  const [expandedDecodings, setExpandedDecodings] = useState<Record<string, boolean>>({});
  const [extendedModalStack, setExtendedModalStack] = useState<string[]>([]);
@@ -335,11 +377,14 @@ export default function ProtocolEditorPage() {
 
  useEffect(() => {
  const databaseId = searchParams.get("databaseId");
- if (!databaseId) return;
+ const globalProtocolId = searchParams.get("globalProtocolId");
+ if (!databaseId && !globalProtocolId) return;
  let cancelled = false;
  void (async () => {
  try {
- const { content, fileName } = await fetchProtocolDatabaseContent(databaseId);
+ const { content, fileName } = globalProtocolId
+ ? await fetchGlobalProtocolContent(globalProtocolId)
+ : await fetchProtocolDatabaseContent(databaseId!);
  if (cancelled) return;
  const kind = detectFileKind(fileName);
  if (kind === "andf") {
@@ -348,8 +393,9 @@ export default function ProtocolEditorPage() {
  setRawDraft(content);
  }
  setAndfName(fileName);
- setLoadedDatabaseId(databaseId);
+ setLoadedDatabaseId(globalProtocolId ?? databaseId);
  setLoadedDatabaseName(fileName);
+ setLoadedGlobalProtocolId(globalProtocolId ?? null);
  setLoadedFileKind(kind);
  setStudioTab("editor");
  setNotice(`Loaded ${fileName}`);
@@ -364,10 +410,16 @@ export default function ProtocolEditorPage() {
  }, [searchParams, applyAndfYaml]);
 
  useEffect(() => {
-  if (selectedVehicleTypeId && !vehicleTypes.some((vt) => vt.id === selectedVehicleTypeId)) {
-   setSelectedVehicleTypeId("");
+  const param = searchParams.get("platformId") ?? "";
+  setSelectedPlatformId((current) => (current === param ? current : param));
+ }, [searchParams]);
+
+ useEffect(() => {
+  if (platforms.length === 0) return;
+  if (selectedPlatformId && !platforms.some((vt) => vt.id === selectedPlatformId)) {
+   setSelectedPlatformId("");
   }
- }, [selectedVehicleTypeId, vehicleTypes]);
+ }, [selectedPlatformId, platforms]);
 
  const refresh = useCallback(async () => {
  setDatabasesPending(true);
@@ -379,7 +431,7 @@ export default function ProtocolEditorPage() {
  listVehicleContext(),
  ]);
  setDatabases(databaseList);
- setVehicleTypes(context.vehicleTypes);
+ setPlatforms(context.platforms);
  } catch (caught) {
  setDatabaseError(caught instanceof Error ? caught.message : "Unable to load protocol editor context");
  } finally {
@@ -392,28 +444,15 @@ export default function ProtocolEditorPage() {
  void refresh();
  }, [refresh]);
 
- const selectedVehicleType = useMemo(
-  () => vehicleTypes.find((vt) => vt.id === selectedVehicleTypeId) ?? null,
-  [selectedVehicleTypeId, vehicleTypes],
- );
-
- const renderedScopeSummary = (() => {
-  if (scopeKind === "vehicle_type") return selectedVehicleType?.name ?? "Choose a vehicle type";
-  return "Applies to your base protocol set";
- })();
-
  const buildScopeOptions = useCallback((): ProtocolDatabaseUploadOptions => {
-  if (scopeKind === "vehicle_type") {
-   return { scopeKind, vehicleTypeId: selectedVehicleTypeId || undefined };
-  }
-  return { scopeKind: "user" };
- }, [scopeKind, selectedVehicleTypeId]);
+  return { platformId: selectedPlatformId };
+ }, [selectedPlatformId]);
 
  const filteredDatabases = useMemo(
   () => databases.filter((database) => matchesProtocolSelection(database, {
-   vehicleTypeId: selectedVehicleTypeId,
+   platformId: selectedPlatformId,
   })),
-  [databases, selectedVehicleTypeId],
+  [databases, selectedPlatformId],
  );
 
  const processDatabaseFile = useCallback(async (file: File) => {
@@ -457,6 +496,7 @@ export default function ProtocolEditorPage() {
  setAndfName(file.name || "custom-protocol.yml");
  setLoadedDatabaseId(null);
  setLoadedDatabaseName(null);
+ setLoadedGlobalProtocolId(null);
  setLoadedFileKind(kind);
  setNotice(`Loaded ${file.name} into the editor.`);
  } catch (caught) {
@@ -496,6 +536,92 @@ export default function ProtocolEditorPage() {
  });
  setNotice("Added a new hook.");
  }, []);
+
+ // Hook-location autocomplete: collect every `type: hook` field from peer protocols
+ // on this version + every global protocol, plus the special root and the user's own draft.
+ const peerDatabases = useMemo(() => {
+ const all = outletContext?.databases ?? [];
+ const currentRecord = loadedDatabaseId
+ ? all.find((db) => db.id === loadedDatabaseId)
+ : null;
+ const currentVersionId =
+ currentRecord?.platformVersionId ?? null;
+ if (loadedGlobalProtocolId) return [];
+ if (currentVersionId) {
+ return all.filter(
+ (db) => db.platformVersionId === currentVersionId && db.id !== loadedDatabaseId,
+ );
+ }
+ if (selectedPlatformId) {
+ return all.filter(
+ (db) => db.platformId === selectedPlatformId && db.id !== loadedDatabaseId,
+ );
+ }
+ return [];
+ }, [
+ outletContext?.databases,
+ loadedDatabaseId,
+ loadedGlobalProtocolId,
+ selectedPlatformId,
+ ]);
+
+ const peerGlobals = useMemo(
+ () =>
+ (outletContext?.globalProtocols ?? []).filter(
+ (gp) => gp.id !== loadedGlobalProtocolId,
+ ),
+ [outletContext?.globalProtocols, loadedGlobalProtocolId],
+ );
+
+ const [peerHookLocations, setPeerHookLocations] = useState<string[]>([]);
+ const peerContentCache = useRef<Map<string, string>>(new Map());
+
+ useEffect(() => {
+ let cancelled = false;
+ const dbIds = peerDatabases.map((db) => db.id);
+ const globalIds = peerGlobals.map((gp) => gp.id);
+ void (async () => {
+ const collected: string[] = [];
+ for (const id of dbIds) {
+ try {
+ let yaml = peerContentCache.current.get(`db:${id}`);
+ if (yaml === undefined) {
+ const result = await fetchProtocolDatabaseContent(id);
+ yaml = result.content;
+ peerContentCache.current.set(`db:${id}`, yaml);
+ }
+ collected.push(...extractHookLocationsFromYaml(yaml));
+ } catch {
+ // Skip peers we cannot read.
+ }
+ if (cancelled) return;
+ }
+ for (const id of globalIds) {
+ try {
+ let yaml = peerContentCache.current.get(`gp:${id}`);
+ if (yaml === undefined) {
+ const result = await fetchGlobalProtocolContent(id);
+ yaml = result.content;
+ peerContentCache.current.set(`gp:${id}`, yaml);
+ }
+ collected.push(...extractHookLocationsFromYaml(yaml));
+ } catch {
+ // Skip peers we cannot read.
+ }
+ if (cancelled) return;
+ }
+ if (!cancelled) setPeerHookLocations(collected);
+ })();
+ return () => {
+ cancelled = true;
+ };
+ }, [peerDatabases, peerGlobals]);
+
+ const availableHookLocations = useMemo(() => {
+ const own = extractHookLocationsFromYaml(andfDraft);
+ const set = new Set<string>(["parser.main", ...own, ...peerHookLocations]);
+ return Array.from(set).sort((a, b) => a.localeCompare(b));
+ }, [andfDraft, peerHookLocations]);
 
  const updateDecoding = useCallback((id: string, patch: Partial<Omit<ProtocolDecoding, "id">>) => {
  setProtocolModel((current) => ({
@@ -713,6 +839,7 @@ export default function ProtocolEditorPage() {
  setAndfName("custom-protocol.yml");
  setLoadedDatabaseId(null);
  setLoadedDatabaseName(null);
+ setLoadedGlobalProtocolId(null);
  setLoadedFileKind("andf");
  setExpandedDecodings({});
  setDatabaseError(null);
@@ -720,6 +847,21 @@ export default function ProtocolEditorPage() {
  }, []);
 
  const saveDraft = useCallback(async () => {
+ const isEditingGlobal = loadedGlobalProtocolId !== null;
+ const isBuiltinGlobal =
+ isEditingGlobal && loadedGlobalProtocolId!.startsWith("builtin:");
+ if (isBuiltinGlobal) {
+ setDatabaseError(
+ "Built-in global protocols are read-only. Use 'New' to create a copy, then save it under a platform.",
+ );
+ return;
+ }
+ if (!isEditingGlobal && !selectedPlatformId) {
+ setDatabaseError(
+ "Select a platform from the tree before saving this protocol.",
+ );
+ return;
+ }
  setAndfSaving(true);
  setDatabaseError(null);
  setNotice(null);
@@ -731,20 +873,39 @@ export default function ProtocolEditorPage() {
  ? "custom-protocol.vsdb"
  : "custom-protocol.yml";
  const file = new File([currentDraft], andfName || fallbackName, { type: mime });
+ if (isEditingGlobal) {
+ const uploaded = await uploadGlobalProtocol(file, { name: andfName || undefined });
+ setLoadedGlobalProtocolId(uploaded.id);
+ setLoadedDatabaseId(uploaded.id);
+ setLoadedDatabaseName(uploaded.name);
+ setNotice(`Saved global protocol ${uploaded.name}.`);
+ void outletContext?.refresh?.();
+ return;
+ }
  const uploaded = await uploadProtocolDatabase(file, buildScopeOptions());
  setDatabases((current) => [uploaded, ...current.filter((item) => item.id !== uploaded.id)]);
  setLoadedDatabaseId(uploaded.id);
  setLoadedDatabaseName(uploaded.name);
  setNotice(loadedDatabaseId ? `Saved changes to ${uploaded.name}.` : "Persisted protocol successfully.");
+ void outletContext?.refresh?.();
  } catch (caught) {
  setDatabaseError(caught instanceof Error ? caught.message : "Unable to persist protocol draft");
  } finally {
  setAndfSaving(false);
  }
- }, [currentDraft, andfName, buildScopeOptions, loadedDatabaseId, loadedFileKind]);
+ }, [
+ andfName,
+ buildScopeOptions,
+ currentDraft,
+ loadedDatabaseId,
+ loadedFileKind,
+ loadedGlobalProtocolId,
+ outletContext,
+ selectedPlatformId,
+ ]);
 
  return (
- <AnalysisShell active="protocols" selectionSummary={`${scopeLabel(scopeKind)} · ${renderedScopeSummary}`}>
+ <>
  <section className="flex h-full min-h-0 flex-col overflow-hidden">
  <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4">
  <div className="flex min-w-0 items-center gap-2">
@@ -761,6 +922,11 @@ export default function ProtocolEditorPage() {
  <span className="shrink-0 border border-border bg-background/60 px-1.5 py-px font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
  {fileKindLabel(loadedFileKind)}
  </span>
+ {!selectedPlatformId ? (
+ <span className="shrink-0 border border-amber-500/40 bg-amber-500/10 px-1.5 py-px text-[9px] uppercase tracking-[0.14em] text-amber-300">
+ No platform selected
+ </span>
+ ) : null}
  </div>
  <div className="flex shrink-0 items-center gap-1.5">
  <ProtocolActionsMenu
@@ -769,10 +935,6 @@ export default function ProtocolEditorPage() {
  onCopy={() => void copyDraft()}
  onExport={downloadDraft}
  />
- <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 px-3 text-[11px]" onClick={() => navigate("/protocols")}>
- <ArrowLeft className="h-3.5 w-3.5" />
- Library
- </Button>
  <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 px-3 text-[11px]" onClick={() => void refresh()} disabled={databasesPending || contextPending}>
  <Database className="h-3.5 w-3.5" />
  {databasesPending || contextPending ? "Refreshing…" : "Refresh"}
@@ -780,87 +942,8 @@ export default function ProtocolEditorPage() {
  </div>
  </div>
 
- <div className="grid min-h-0 flex-1 overflow-hidden xl:grid-cols-[260px_minmax(0,1fr)]">
- <div className="flex min-h-0 flex-col overflow-y-auto border-b border-border xl:border-b-0 xl:border-r">
- <div className="flex h-8 shrink-0 items-center border-b border-border bg-card/20 px-4 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
- Protocol Scope
- </div>
- <div className="flex flex-col gap-2 px-4 py-3">
- <label className="flex flex-col gap-1">
- <span className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Scope kind</span>
- <select
- value={scopeKind}
- onChange={(event) => {
-  const nextScope = event.target.value as ScopeKind;
-  setScopeKind(nextScope);
-  if (nextScope === "user") {
-   setSelectedVehicleTypeId("");
-  }
- }}
- className="h-8 w-full border border-border bg-background/70 px-2 text-[11px] outline-none transition-colors focus:border-primary/40"
- >
- <option value="user">User baseline</option>
- <option value="vehicle_type">Vehicle type</option>
- </select>
- </label>
-
- {scopeKind === "vehicle_type" ? (
- <label className="flex flex-col gap-1">
-  <span className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Vehicle type</span>
-  <select
-   value={selectedVehicleTypeId}
-   onChange={(event) => setSelectedVehicleTypeId(event.target.value)}
-   className="h-8 w-full border border-border bg-background/70 px-2 text-[11px] outline-none transition-colors focus:border-primary/40"
-  >
-   <option value="">Select vehicle type</option>
-   {vehicleTypes.map((vt) => (
-    <option key={vt.id} value={vt.id}>{vt.name}</option>
-   ))}
-  </select>
- </label>
- ) : null}
- </div>
-
- <div className="flex h-8 shrink-0 items-center justify-between border-y border-border bg-card/20 px-4 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
- <span className="font-semibold">Scope Protocols</span>
- <span className="tabular-nums">{filteredDatabases.length}</span>
- </div>
- <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
- {databasesPending ? (
- <div className="px-4 py-3 text-[11px] text-muted-foreground">Loading protocols…</div>
- ) : filteredDatabases.length > 0 ? filteredDatabases.map((database) => {
- const openProtocol = () => {
- const params = new URLSearchParams();
- params.set("databaseId", database.id);
- if (selectedVehicleTypeId) params.set("vehicleTypeId", selectedVehicleTypeId);
- params.set("scopeKind", database.scopeKind || "user");
- navigate(`/protocols/editor?${params.toString()}`);
- };
- return (
- <button
- key={database.id}
- type="button"
- onClick={openProtocol}
- className="block w-full border-b border-border px-4 py-1.5 text-left transition-colors last:border-b-0 hover:bg-accent/20 focus:bg-accent/30 focus:outline-none"
- >
- <div className="flex items-center justify-between gap-2">
- <span className="min-w-0 truncate text-[11px] font-medium text-foreground">{database.name}</span>
- <span className="shrink-0 border border-border px-1.5 py-px text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
- {fileKindLabel(database.fileKind)}
- </span>
- </div>
- <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
- {scopeLabel(database.scopeKind)} · {database.vehicleTypeName || "User baseline"}
- </div>
- </button>
- );
- }) : (
- <div className="px-4 py-6 text-center text-[11px] text-muted-foreground">No protocols for this target yet.</div>
- )}
- </div>
- </div>
-
- <div className="min-h-0 flex flex-col overflow-hidden">
+ <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+ <div className="min-h-0 flex flex-1 flex-col overflow-hidden">
  <Tabs value={studioTab} onValueChange={setStudioTab} className="flex h-full min-h-0 flex-col gap-0">
  {databaseError ? (
  <div className="shrink-0 border-b border-destructive/30 bg-destructive/8 px-2 py-1 text-[11px] text-red-300">
@@ -930,9 +1013,8 @@ export default function ProtocolEditorPage() {
  const openProtocol = () => {
  const params = new URLSearchParams();
  params.set("databaseId", database.id);
- if (selectedVehicleTypeId) params.set("vehicleTypeId", selectedVehicleTypeId);
- params.set("scopeKind", database.scopeKind || "user");
- navigate(`/protocols/editor?${params.toString()}`);
+ if (selectedPlatformId) params.set("platformId", selectedPlatformId);
+ navigate(`/platforms/editor?${params.toString()}`);
  };
  return (
  <button key={database.id} type="button" onClick={openProtocol} className="flex w-full items-center justify-between gap-4 border border-border bg-background/55 px-4 py-3 text-left transition-colors hover:bg-accent/20 focus:outline-none focus:ring-1 focus:ring-primary/40">
@@ -1019,6 +1101,7 @@ export default function ProtocolEditorPage() {
  onChange={(event) => updateHook(hook.id, { location: event.target.value })}
  className="h-8 w-full border border-border bg-background/70 px-2 font-mono text-[11px] outline-none transition-colors focus:border-primary/40"
  placeholder="parser.main"
+ list="netalizer-hook-locations"
  />
  {protocolModel.decodings.length > 0 ? (
  <select
@@ -1355,6 +1438,11 @@ export default function ProtocolEditorPage() {
  </div>
  </div>
  </section>
+ <datalist id="netalizer-hook-locations">
+ {availableHookLocations.map((loc) => (
+ <option key={loc} value={loc} />
+ ))}
+ </datalist>
  <ExtendedDecodingModal
  stack={extendedModalStack}
  decodings={protocolModel.decodings}
@@ -1368,7 +1456,7 @@ export default function ProtocolEditorPage() {
  onPop={() => setExtendedModalStack((stack) => stack.slice(0, -1))}
  onClose={() => setExtendedModalStack([])}
  />
- </AnalysisShell>
+ </>
  );
 }
 

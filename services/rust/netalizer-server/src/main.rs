@@ -31,25 +31,27 @@ use indexmap::IndexMap;
 use message_parser::MessageParser;
 use protocol_to_hook::{ExpressionValue, gen_expression, validate_expression};
 use repository::{
-    CaptureDecodeSectorWrite, DbCapture, DbCaptureDecodeSector, DbFleet, DbGroupMember,
-    DbGroupMembership, DbProtocolDatabase, DbScopedTeamAccess, DbScopedUserAccess, DbUser,
-    DbVehicle, DbVehicleType, Repository, ScopedAccessPolicy,
+    CaptureDecodeSectorWrite, DbCapture, DbCaptureDecodeSector, DbFleet, DbGlobalProtocol,
+    DbGroupMember, DbGroupMembership, DbProtocolDatabase, DbScopedTeamAccess, DbScopedUserAccess,
+    DbUser, DbVehicle, DbVehiclePlatform, DbVehiclePlatformVersion, Repository, ScopedAccessPolicy,
 };
 use response::{
     AccessPolicyDto, AddGroupMemberRequestDto, AddTeamMemberRequestDto, CaptureGroupGrantDto,
-    CaptureRecordDto, CreateFleetRequestDto, CreateGroupRequestDto, CreateTeamRequestDto,
-    CreateVehicleRequestDto, CreateVehicleTypeRequestDto, ErrorResponseDto,
-    EvaluateCaptureSignalPointDto, EvaluateCaptureSignalRequestDto,
+    CaptureRecordDto, CreateFleetRequestDto, CreateGroupRequestDto, CreatePlatformRequestDto,
+    CreatePlatformVersionRequestDto, CreateTeamRequestDto, CreateVehicleRequestDto,
+    ErrorResponseDto, EvaluateCaptureSignalPointDto, EvaluateCaptureSignalRequestDto,
     EvaluateCaptureSignalResponseDto, EvaluateExpressionRequestDto, EvaluateExpressionResponseDto,
     EvaluateSignalPointDto, EvaluateSignalRequestDto, EvaluateSignalResponseDto,
-    ExpressionFilterMessageDto, FleetRecordDto, GrantScopedTeamAccessRequestDto,
-    GrantScopedUserAccessRequestDto, GroupDto, GroupMemberDto, GroupRoleDto, HealthResponseDto,
-    MessagePageFiltersDto, ParseCaptureRequestDto, ParsedCaptureDto, ParsedCaptureMessagesPageDto,
-    ParsedMessageDto, PermissionLevelDto, ProtocolDatabaseRecordDto, ProtocolSummaryDto,
-    ScopedTeamAccessDto, ScopedUserAccessDto, ShareCaptureWithGroupRequestDto, SignalNodeDto,
-    SignalValueDto, TeamDto, TeamMemberDto, UploadCaptureResponseDto,
-    UploadProtocolDatabaseRequestDto, UploadProtocolDatabaseResponseDto, VehicleRecordDto,
-    VehicleTypeRecordDto, VehicleContextResponseDto,
+    ExpressionFilterMessageDto, FleetRecordDto, GlobalProtocolRecordDto,
+    GrantScopedTeamAccessRequestDto, GrantScopedUserAccessRequestDto, GroupDto, GroupMemberDto,
+    GroupRoleDto, HealthResponseDto, MessagePageFiltersDto, ParseCaptureRequestDto,
+    ParsedCaptureDto, ParsedCaptureMessagesPageDto, ParsedMessageDto, PermissionLevelDto,
+    ProtocolDatabaseRecordDto, ProtocolSummaryDto, ScopedTeamAccessDto, ScopedUserAccessDto,
+    ShareCaptureWithGroupRequestDto, SignalNodeDto, SignalValueDto, TeamDto, TeamMemberDto,
+    UpdatePlatformVersionRequestDto, UploadCaptureResponseDto, UploadGlobalProtocolRequestDto,
+    UploadGlobalProtocolResponseDto, UploadProtocolDatabaseRequestDto,
+    UploadProtocolDatabaseResponseDto, VehicleContextResponseDto, VehiclePlatformRecordDto,
+    VehiclePlatformVersionRecordDto, VehicleRecordDto,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -92,12 +94,22 @@ struct AppState {
         grant_vehicle_user_access,
         list_vehicle_team_access,
         grant_vehicle_team_access,
-        create_vehicle_type,
-        list_vehicle_types,
-        list_vehicle_type_user_access,
-        grant_vehicle_type_user_access,
-        list_vehicle_type_team_access,
-        grant_vehicle_type_team_access,
+        create_vehicle_platform,
+        list_vehicle_platforms,
+        list_vehicle_platform_user_access,
+        grant_vehicle_platform_user_access,
+        list_vehicle_platform_team_access,
+        grant_vehicle_platform_team_access,
+        list_platform_versions,
+        get_latest_platform_version,
+        create_platform_version,
+        duplicate_platform_version,
+        update_platform_version,
+        list_global_protocols,
+        upload_global_protocol,
+        delete_global_protocol,
+        get_global_protocol_content,
+        delete_protocol_database,
         list_captures,
         delete_capture,
         parse_saved_capture,
@@ -117,7 +129,7 @@ struct AppState {
         UploadProtocolDatabaseRequestDto,
         CreateFleetRequestDto,
         CreateVehicleRequestDto,
-        CreateVehicleTypeRequestDto,
+        CreatePlatformRequestDto,
         ParsedCaptureDto,
         ParsedMessageDto,
         ProtocolSummaryDto,
@@ -139,7 +151,13 @@ struct AppState {
         ProtocolDatabaseRecordDto,
         FleetRecordDto,
         VehicleRecordDto,
-        VehicleTypeRecordDto,
+        VehiclePlatformRecordDto,
+        VehiclePlatformVersionRecordDto,
+        CreatePlatformVersionRequestDto,
+        UpdatePlatformVersionRequestDto,
+        GlobalProtocolRecordDto,
+        UploadGlobalProtocolRequestDto,
+        UploadGlobalProtocolResponseDto,
         VehicleContextResponseDto,
         ScopedUserAccessDto,
         UploadCaptureResponseDto,
@@ -188,14 +206,14 @@ struct UploadedMultipartPayload {
 #[derive(Debug, Clone, Copy, Default)]
 struct VehicleScopeContext {
     vehicle_id: Option<Uuid>,
-    vehicle_type_id: Option<Uuid>,
+    platform_id: Option<Uuid>,
 }
 
 impl VehicleScopeContext {
     fn from_vehicle(vehicle: &DbVehicle) -> Self {
         Self {
             vehicle_id: Some(vehicle.id),
-            vehicle_type_id: Some(vehicle.vehicle_type_id),
+            platform_id: Some(vehicle.platform_id),
         }
     }
 }
@@ -275,6 +293,10 @@ async fn main() -> Result<()> {
             axum::routing::post(evaluate_capture_signal),
         )
         .route("/databases", get(list_databases).post(upload_database))
+        .route(
+            "/databases/:database_id",
+            axum::routing::delete(delete_protocol_database),
+        )
         .route("/databases/:database_id/content", get(get_database_content))
         .route("/vehicle-context", get(list_vehicle_context))
         .route("/fleets", axum::routing::post(create_fleet))
@@ -296,16 +318,44 @@ async fn main() -> Result<()> {
             get(list_vehicle_team_access).post(grant_vehicle_team_access),
         )
         .route(
-            "/vehicle-types",
-            get(list_vehicle_types).post(create_vehicle_type),
+            "/platforms",
+            get(list_vehicle_platforms).post(create_vehicle_platform),
         )
         .route(
-            "/vehicle-types/:vehicle_type_id/users",
-            get(list_vehicle_type_user_access).post(grant_vehicle_type_user_access),
+            "/platforms/:platform_id/users",
+            get(list_vehicle_platform_user_access).post(grant_vehicle_platform_user_access),
         )
         .route(
-            "/vehicle-types/:vehicle_type_id/teams",
-            get(list_vehicle_type_team_access).post(grant_vehicle_type_team_access),
+            "/platforms/:platform_id/teams",
+            get(list_vehicle_platform_team_access).post(grant_vehicle_platform_team_access),
+        )
+        .route(
+            "/platforms/:platform_id/versions",
+            get(list_platform_versions).post(create_platform_version),
+        )
+        .route(
+            "/platforms/:platform_id/versions/:version_id/duplicate",
+            axum::routing::post(duplicate_platform_version),
+        )
+        .route(
+            "/platforms/:platform_id/versions/:version_id",
+            axum::routing::patch(update_platform_version),
+        )
+        .route(
+            "/platforms/:platform_id/versions/latest",
+            get(get_latest_platform_version),
+        )
+        .route(
+            "/global-protocols",
+            get(list_global_protocols).post(upload_global_protocol),
+        )
+        .route(
+            "/global-protocols/:protocol_id",
+            axum::routing::delete(delete_global_protocol),
+        )
+        .route(
+            "/global-protocols/:protocol_id/content",
+            get(get_global_protocol_content),
         )
         .route("/captures", get(list_captures).post(upload_capture))
         .route("/captures/:capture_id/parsed", get(parse_saved_capture))
@@ -640,29 +690,28 @@ async fn upload_capture(
 ) -> ApiResult<impl IntoResponse> {
     let current_user = require_authenticated_user(&headers, &state).await?;
     let upload = read_multipart_upload(multipart).await?;
-    let vehicle_scope = if let Some(vehicle_id) =
-        parse_optional_uuid_field(&upload.fields, "vehicleId")?
-    {
-        let vehicle = state
-            .repository
-            .get_vehicle(vehicle_id, current_user.record.id)
-            .await
-            .map_err(internal_error)?
-            .ok_or_else(|| bad_request_error("Selected vehicle was not found"))?;
-        if !state
-            .repository
-            .user_can_write_vehicle(vehicle_id, current_user.record.id)
-            .await
-            .map_err(internal_error)?
-        {
-            return Err(forbidden_error(
-                "You do not have permission to upload captures for this vehicle",
-            ));
-        }
-        VehicleScopeContext::from_vehicle(&vehicle)
-    } else {
-        VehicleScopeContext::default()
-    };
+    let vehicle_scope =
+        if let Some(vehicle_id) = parse_optional_uuid_field(&upload.fields, "vehicleId")? {
+            let vehicle = state
+                .repository
+                .get_vehicle(vehicle_id, current_user.record.id)
+                .await
+                .map_err(internal_error)?
+                .ok_or_else(|| bad_request_error("Selected vehicle was not found"))?;
+            if !state
+                .repository
+                .user_can_write_vehicle(vehicle_id, current_user.record.id)
+                .await
+                .map_err(internal_error)?
+            {
+                return Err(forbidden_error(
+                    "You do not have permission to upload captures for this vehicle",
+                ));
+            }
+            VehicleScopeContext::from_vehicle(&vehicle)
+        } else {
+            VehicleScopeContext::default()
+        };
     let parser = build_message_parser_for_scope(&state, current_user.record.id, vehicle_scope)
         .await
         .map_err(internal_error)?;
@@ -763,9 +812,9 @@ async fn list_vehicle_context(
         .list_vehicles_for_user(current_user.record.id)
         .await
         .map_err(internal_error)?;
-    let vehicle_types = state
+    let vehicle_platforms = state
         .repository
-        .list_vehicle_types_for_user(current_user.record.id)
+        .list_vehicle_platforms_for_user(current_user.record.id)
         .await
         .map_err(internal_error)?;
 
@@ -785,16 +834,16 @@ async fn list_vehicle_context(
         })
         .collect::<Vec<_>>();
 
-    let vehicle_types = vehicle_types
+    let platforms = vehicle_platforms
         .iter()
-        .map(map_vehicle_type_record)
+        .map(map_vehicle_platform_record)
         .collect::<Vec<_>>();
 
     Ok((
         StatusCode::OK,
         Json(VehicleContextResponseDto {
             fleets: hierarchy,
-            vehicle_types,
+            platforms,
         }),
     ))
 }
@@ -1095,7 +1144,7 @@ async fn create_vehicle(
 ) -> ApiResult<impl IntoResponse> {
     let current_user = require_authenticated_user(&headers, &state).await?;
     let fleet_id = parse_uuid_value(&request.fleet_id, "fleetId")?;
-    let vehicle_type_id = parse_uuid_value(&request.vehicle_type_id, "vehicleTypeId")?;
+    let platform_id = parse_uuid_value(&request.platform_id, "platformId")?;
     if !state
         .repository
         .user_can_write_fleet(fleet_id, current_user.record.id)
@@ -1108,7 +1157,7 @@ async fn create_vehicle(
     }
     if state
         .repository
-        .get_vehicle_type(vehicle_type_id, current_user.record.id)
+        .get_vehicle_platform(platform_id, current_user.record.id)
         .await
         .map_err(internal_error)?
         .is_none()
@@ -1117,12 +1166,17 @@ async fn create_vehicle(
     }
     let name = require_non_empty_text(&request.name, "name")?;
     let slug = require_non_empty_text(&request.slug, "slug")?;
+    let platform_version_id = match request.platform_version_id.as_deref() {
+        Some(value) if !value.is_empty() => Some(parse_uuid_value(value, "platformVersionId")?),
+        _ => None,
+    };
     let vehicle = state
         .repository
         .create_vehicle(
             current_user.record.id,
             fleet_id,
-            vehicle_type_id,
+            platform_id,
+            platform_version_id,
             name,
             slug,
             request
@@ -1134,10 +1188,7 @@ async fn create_vehicle(
         .await
         .map_err(internal_error)?;
 
-    Ok((
-        StatusCode::CREATED,
-        Json(map_vehicle_record(&vehicle)),
-    ))
+    Ok((StatusCode::CREATED, Json(map_vehicle_record(&vehicle))))
 }
 
 #[utoipa::path(
@@ -1379,25 +1430,25 @@ async fn grant_vehicle_team_access(
     path = "/vehicle-types",
     tag = "netalizer_server",
     summary = "Create a vehicle type",
-    request_body = CreateVehicleTypeRequestDto,
+    request_body = CreatePlatformRequestDto,
     responses(
-        (status = 201, description = "The vehicle type was created successfully.", body = VehicleTypeRecordDto),
+        (status = 201, description = "The vehicle type was created successfully.", body = VehiclePlatformRecordDto),
         (status = 400, description = "The request was invalid.", body = ErrorResponseDto),
         (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
         (status = 500, description = "The service failed while creating the vehicle type.", body = ErrorResponseDto)
     )
 )]
-async fn create_vehicle_type(
+async fn create_vehicle_platform(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(request): Json<CreateVehicleTypeRequestDto>,
+    Json(request): Json<CreatePlatformRequestDto>,
 ) -> ApiResult<impl IntoResponse> {
     let current_user = require_authenticated_user(&headers, &state).await?;
     let name = require_non_empty_text(&request.name, "name")?;
     let slug = require_non_empty_text(&request.slug, "slug")?;
-    let vehicle_type = state
+    let vehicle_platform = state
         .repository
-        .create_vehicle_type(
+        .create_vehicle_platform(
             current_user.record.id,
             name,
             slug,
@@ -1412,7 +1463,7 @@ async fn create_vehicle_type(
 
     Ok((
         StatusCode::CREATED,
-        Json(map_vehicle_type_record(&vehicle_type)),
+        Json(map_vehicle_platform_record(&vehicle_platform)),
     ))
 }
 
@@ -1422,35 +1473,613 @@ async fn create_vehicle_type(
     tag = "netalizer_server",
     summary = "List vehicle types",
     responses(
-        (status = 200, description = "Vehicle types were listed successfully.", body = [VehicleTypeRecordDto]),
+        (status = 200, description = "Vehicle types were listed successfully.", body = [VehiclePlatformRecordDto]),
         (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
         (status = 500, description = "The service failed while loading vehicle types.", body = ErrorResponseDto)
     )
 )]
-async fn list_vehicle_types(
+async fn list_vehicle_platforms(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> ApiResult<impl IntoResponse> {
     let current_user = require_authenticated_user(&headers, &state).await?;
-    let vehicle_types = state
+    let vehicle_platforms = state
         .repository
-        .list_vehicle_types_for_user(current_user.record.id)
+        .list_vehicle_platforms_for_user(current_user.record.id)
         .await
         .map_err(internal_error)?;
-    let response = vehicle_types
+    let response = vehicle_platforms
         .iter()
-        .map(map_vehicle_type_record)
+        .map(map_vehicle_platform_record)
         .collect::<Vec<_>>();
     Ok((StatusCode::OK, Json(response)))
 }
 
 #[utoipa::path(
     get,
-    path = "/vehicle-types/{vehicle_type_id}/users",
+    path = "/platforms/{platform_id}/versions",
+    tag = "netalizer_server",
+    summary = "List platform versions",
+    params(("platform_id" = String, Path, description = "Platform id")),
+    responses(
+        (status = 200, description = "OK", body = [VehiclePlatformVersionRecordDto]),
+        (status = 401, description = "Not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "Forbidden.", body = ErrorResponseDto),
+        (status = 500, description = "Service failed.", body = ErrorResponseDto)
+    )
+)]
+async fn list_platform_versions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(platform_id): AxumPath<Uuid>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if state
+        .repository
+        .get_vehicle_platform(platform_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+        .is_none()
+    {
+        return Err(forbidden_error("Platform not found"));
+    }
+    let versions = state
+        .repository
+        .list_platform_versions(platform_id)
+        .await
+        .map_err(internal_error)?;
+    let response = versions
+        .iter()
+        .map(map_platform_version_record)
+        .collect::<Vec<_>>();
+    Ok((StatusCode::OK, Json(response)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/platforms/{platform_id}/versions/latest",
+    tag = "netalizer_server",
+    summary = "Get latest platform version",
+    params(("platform_id" = String, Path, description = "Platform id")),
+    responses(
+        (status = 200, description = "OK", body = VehiclePlatformVersionRecordDto),
+        (status = 404, description = "No versions exist.", body = ErrorResponseDto),
+        (status = 401, description = "Not authenticated.", body = ErrorResponseDto),
+        (status = 500, description = "Service failed.", body = ErrorResponseDto)
+    )
+)]
+async fn get_latest_platform_version(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(platform_id): AxumPath<Uuid>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if state
+        .repository
+        .get_vehicle_platform(platform_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+        .is_none()
+    {
+        return Err(forbidden_error("Platform not found"));
+    }
+    let version = state
+        .repository
+        .get_latest_platform_version(platform_id)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("No platform versions exist"))?;
+    Ok((StatusCode::OK, Json(map_platform_version_record(&version))))
+}
+
+#[utoipa::path(
+    post,
+    path = "/platforms/{platform_id}/versions",
+    tag = "netalizer_server",
+    summary = "Create platform version",
+    params(("platform_id" = String, Path, description = "Platform id")),
+    request_body = CreatePlatformVersionRequestDto,
+    responses(
+        (status = 201, description = "Created", body = VehiclePlatformVersionRecordDto),
+        (status = 401, description = "Not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "Forbidden.", body = ErrorResponseDto),
+        (status = 500, description = "Service failed.", body = ErrorResponseDto)
+    )
+)]
+async fn create_platform_version(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(platform_id): AxumPath<Uuid>,
+    Json(request): Json<CreatePlatformVersionRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_write_vehicle_platform(platform_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to create versions for this platform",
+        ));
+    }
+    let label = request
+        .label
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let notes = request
+        .notes
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let version = state
+        .repository
+        .create_platform_version(platform_id, label, notes, current_user.record.id)
+        .await
+        .map_err(internal_error)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(map_platform_version_record(&version)),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/platforms/{platform_id}/versions/{version_id}/duplicate",
+    tag = "netalizer_server",
+    summary = "Duplicate a platform version",
+    description = "Creates a new platform version that mirrors the source version, copying every protocol database currently associated with that source version.",
+    params(
+        ("platform_id" = String, Path, description = "Platform id"),
+        ("version_id" = String, Path, description = "Source platform version id")
+    ),
+    request_body = CreatePlatformVersionRequestDto,
+    responses(
+        (status = 201, description = "Created", body = VehiclePlatformVersionRecordDto),
+        (status = 401, description = "Not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "Forbidden.", body = ErrorResponseDto),
+        (status = 404, description = "Source version not found for this platform.", body = ErrorResponseDto),
+        (status = 500, description = "Service failed.", body = ErrorResponseDto)
+    )
+)]
+async fn duplicate_platform_version(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath((platform_id, version_id)): AxumPath<(Uuid, Uuid)>,
+    Json(request): Json<CreatePlatformVersionRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_write_vehicle_platform(platform_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to duplicate versions of this platform",
+        ));
+    }
+
+    let source_versions = state
+        .repository
+        .list_platform_versions(platform_id)
+        .await
+        .map_err(internal_error)?;
+    let source = source_versions
+        .into_iter()
+        .find(|v| v.id == version_id)
+        .ok_or_else(|| not_found_error("Source version not found for this platform"))?;
+
+    let label = request
+        .label
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            source
+                .label
+                .as_deref()
+                .map(|value| format!("{value} (copy)"))
+        });
+    let notes = request
+        .notes
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .or(source.notes.clone());
+
+    let new_version = state
+        .repository
+        .create_platform_version(
+            platform_id,
+            label.as_deref(),
+            notes.as_deref(),
+            current_user.record.id,
+        )
+        .await
+        .map_err(internal_error)?;
+
+    let sources = state
+        .repository
+        .list_protocol_databases_for_version(platform_id, version_id)
+        .await
+        .map_err(internal_error)?;
+
+    for src in sources {
+        let bytes = state
+            .storage
+            .get_protocol_database(&src.s3_key)
+            .await
+            .map_err(internal_error)?;
+        let new_object_id = Uuid::new_v4();
+        let new_key = state
+            .storage
+            .put_protocol_database(
+                &current_user.record.external_subject,
+                new_object_id,
+                &src.name,
+                &bytes,
+            )
+            .await
+            .map_err(internal_error)?;
+        if let Err(error) = state
+            .repository
+            .create_protocol_database(
+                current_user.record.id,
+                &src.name,
+                src.content_type.as_deref(),
+                src.file_size,
+                state.storage.bucket(),
+                &new_key,
+                &src.checksum_sha256,
+                &src.file_kind,
+                platform_id,
+                new_version.id,
+            )
+            .await
+        {
+            log::warn!(
+                "Failed to insert duplicated protocol_database row for {}: {error:#}",
+                src.id
+            );
+            let _ = state.storage.delete_object(&new_key).await;
+            return Err(internal_error(error));
+        }
+    }
+
+    Ok((
+        StatusCode::CREATED,
+        Json(map_platform_version_record(&new_version)),
+    ))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/platforms/{platform_id}/versions/{version_id}",
+    tag = "netalizer_server",
+    summary = "Update platform version metadata",
+    description = "Updates the optional label and notes for an existing platform version.",
+    params(
+        ("platform_id" = String, Path, description = "Platform id"),
+        ("version_id" = String, Path, description = "Platform version id")
+    ),
+    request_body = UpdatePlatformVersionRequestDto,
+    responses(
+        (status = 200, description = "Updated", body = VehiclePlatformVersionRecordDto),
+        (status = 401, description = "Not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "Forbidden.", body = ErrorResponseDto),
+        (status = 404, description = "Version not found for this platform.", body = ErrorResponseDto),
+        (status = 500, description = "Service failed.", body = ErrorResponseDto)
+    )
+)]
+async fn update_platform_version(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath((platform_id, version_id)): AxumPath<(Uuid, Uuid)>,
+    Json(request): Json<UpdatePlatformVersionRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_write_vehicle_platform(platform_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to update versions for this platform",
+        ));
+    }
+    let label = request
+        .label
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let notes = request
+        .notes
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let updated = state
+        .repository
+        .update_platform_version(platform_id, version_id, label, notes)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Version not found for this platform"))?;
+    Ok((StatusCode::OK, Json(map_platform_version_record(&updated))))
+}
+
+#[utoipa::path(
+    get,
+    path = "/global-protocols",
+    tag = "netalizer_server",
+    summary = "List global protocols (built-ins + uploaded)",
+    responses(
+        (status = 200, description = "OK", body = [GlobalProtocolRecordDto]),
+        (status = 401, description = "Not authenticated.", body = ErrorResponseDto),
+        (status = 500, description = "Service failed.", body = ErrorResponseDto)
+    )
+)]
+async fn list_global_protocols(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let _ = require_authenticated_user(&headers, &state).await?;
+    let mut records = enumerate_builtin_protocols(state.protocol_root.as_ref().as_path());
+    let stored = state
+        .repository
+        .list_global_protocols()
+        .await
+        .map_err(internal_error)?;
+    records.extend(stored.iter().map(map_global_protocol_record));
+    Ok((StatusCode::OK, Json(records)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/global-protocols",
+    tag = "netalizer_server",
+    summary = "Upload a global protocol",
+    description = "Stores a cross-platform protocol database that is available to every platform.",
+    request_body(
+        content = UploadGlobalProtocolRequestDto,
+        content_type = "multipart/form-data",
+        description = "Multipart form-data payload. The `file` field is required; optional `name` and `slug` fields override the auto-derived values."
+    ),
+    responses(
+        (status = 201, description = "Created.", body = UploadGlobalProtocolResponseDto),
+        (status = 400, description = "Invalid request.", body = ErrorResponseDto),
+        (status = 401, description = "Not authenticated.", body = ErrorResponseDto),
+        (status = 409, description = "Slug already in use.", body = ErrorResponseDto),
+        (status = 500, description = "Service failed.", body = ErrorResponseDto)
+    )
+)]
+async fn upload_global_protocol(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    multipart: Multipart,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let upload = read_multipart_upload(multipart).await?;
+
+    let extension = Path::new(&upload.file.file_name)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.to_ascii_lowercase());
+    let file_kind = match extension.as_deref() {
+        Some("dbc") => "dbc",
+        Some("vsdb") => "vsdb",
+        Some("yml") | Some("yaml") => "andf",
+        _ => {
+            return Err(bad_request_error(
+                "Only .dbc, .vsdb, .yml, and .yaml protocol files are supported",
+            ));
+        }
+    };
+
+    let display_name = upload
+        .fields
+        .get("name")
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| upload.file.file_name.clone());
+
+    let requested_slug = upload
+        .fields
+        .get("slug")
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| display_name.clone());
+    let slug = slugify(&requested_slug);
+
+    if state
+        .repository
+        .global_protocol_slug_exists(&slug)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err((
+            StatusCode::CONFLICT,
+            Json(ErrorResponseDto {
+                error: format!("A global protocol with slug `{slug}` already exists"),
+            }),
+        ));
+    }
+
+    let protocol_id = Uuid::new_v4();
+    let checksum_sha256 = sha256_hex(&upload.file.bytes);
+    let s3_key = state
+        .storage
+        .put_global_protocol(protocol_id, &upload.file.file_name, &upload.file.bytes)
+        .await
+        .map_err(internal_error)?;
+
+    let record = state
+        .repository
+        .create_global_protocol(
+            &display_name,
+            &slug,
+            file_kind,
+            upload.file.bytes.len() as i64,
+            upload.file.content_type.as_deref(),
+            &checksum_sha256,
+            &s3_key,
+            current_user.record.id,
+        )
+        .await
+        .map_err(internal_error)?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(UploadGlobalProtocolResponseDto {
+            protocol: map_global_protocol_record(&record),
+        }),
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/global-protocols/{protocol_id}",
+    tag = "netalizer_server",
+    summary = "Delete a global protocol",
+    params(
+        ("protocol_id" = String, Path, description = "Identifier of the global protocol to delete. Built-in protocols cannot be deleted.")
+    ),
+    responses(
+        (status = 204, description = "Deleted."),
+        (status = 400, description = "Invalid id (e.g. built-in protocols cannot be deleted).", body = ErrorResponseDto),
+        (status = 401, description = "Not authenticated.", body = ErrorResponseDto),
+        (status = 404, description = "Not found.", body = ErrorResponseDto),
+        (status = 500, description = "Service failed.", body = ErrorResponseDto)
+    )
+)]
+async fn delete_global_protocol(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(protocol_id): AxumPath<String>,
+) -> ApiResult<impl IntoResponse> {
+    let _ = require_authenticated_user(&headers, &state).await?;
+
+    if protocol_id.starts_with("builtin:") {
+        return Err(bad_request_error(
+            "Built-in protocols are read-only and cannot be deleted",
+        ));
+    }
+
+    let id = parse_uuid_value(&protocol_id, "protocol_id")?;
+    let removed = state
+        .repository
+        .delete_global_protocol(id)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Global protocol not found"))?;
+
+    if let Err(error) = state.storage.delete_object(&removed.s3_key).await {
+        log::warn!(
+            "Failed to delete global protocol object {}: {error:#}",
+            removed.s3_key
+        );
+    }
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get,
+    path = "/global-protocols/{protocol_id}/content",
+    tag = "netalizer_server",
+    summary = "Fetch a global protocol's raw content",
+    params(
+        ("protocol_id" = String, Path, description = "Identifier of the global protocol. Use `builtin:<relative path>` for compiled-in protocols.")
+    ),
+    responses(
+        (status = 200, description = "Raw protocol bytes."),
+        (status = 401, description = "Not authenticated.", body = ErrorResponseDto),
+        (status = 404, description = "Not found.", body = ErrorResponseDto),
+        (status = 500, description = "Service failed.", body = ErrorResponseDto)
+    )
+)]
+async fn get_global_protocol_content(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(protocol_id): AxumPath<String>,
+) -> ApiResult<impl IntoResponse> {
+    let _ = require_authenticated_user(&headers, &state).await?;
+
+    if let Some(relative) = protocol_id.strip_prefix("builtin:") {
+        let root = state.protocol_root.as_ref().as_path();
+        let candidate = root.join(relative);
+        let canonical_root = root.canonicalize().map_err(internal_error)?;
+        let canonical = candidate
+            .canonicalize()
+            .map_err(|_| not_found_error("Builtin protocol not found"))?;
+        if !canonical.starts_with(&canonical_root) {
+            return Err(not_found_error("Builtin protocol not found"));
+        }
+        let bytes = std::fs::read(&canonical).map_err(internal_error)?;
+        let name = canonical
+            .file_name()
+            .map(|value| value.to_string_lossy().into_owned())
+            .unwrap_or_else(|| relative.to_string());
+        return Ok((
+            StatusCode::OK,
+            [
+                (
+                    axum::http::header::CONTENT_TYPE,
+                    "text/plain; charset=utf-8".to_string(),
+                ),
+                (
+                    axum::http::header::CONTENT_DISPOSITION,
+                    format!("inline; filename=\"{name}\""),
+                ),
+            ],
+            bytes,
+        ));
+    }
+
+    let id = parse_uuid_value(&protocol_id, "protocol_id")?;
+    let record = state
+        .repository
+        .get_global_protocol(id)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Global protocol not found"))?;
+    let bytes = state
+        .storage
+        .get_protocol_database(&record.s3_key)
+        .await
+        .map_err(internal_error)?;
+
+    Ok((
+        StatusCode::OK,
+        [
+            (
+                axum::http::header::CONTENT_TYPE,
+                record
+                    .content_type
+                    .clone()
+                    .unwrap_or_else(|| "application/octet-stream".to_string()),
+            ),
+            (
+                axum::http::header::CONTENT_DISPOSITION,
+                format!("inline; filename=\"{}\"", record.name),
+            ),
+        ],
+        bytes.to_vec(),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/vehicle-types/{platform_id}/users",
     tag = "netalizer_server",
     summary = "List vehicle type user access",
     params(
-        ("vehicle_type_id" = String, Path, description = "Vehicle type id whose user grants should be listed.")
+        ("platform_id" = String, Path, description = "Vehicle type id whose user grants should be listed.")
     ),
     responses(
         (status = 200, description = "Grants loaded successfully.", body = [ScopedUserAccessDto]),
@@ -1459,15 +2088,15 @@ async fn list_vehicle_types(
         (status = 500, description = "Service failed.", body = ErrorResponseDto)
     )
 )]
-async fn list_vehicle_type_user_access(
+async fn list_vehicle_platform_user_access(
     State(state): State<AppState>,
     headers: HeaderMap,
-    AxumPath(vehicle_type_id): AxumPath<Uuid>,
+    AxumPath(platform_id): AxumPath<Uuid>,
 ) -> ApiResult<impl IntoResponse> {
     let current_user = require_authenticated_user(&headers, &state).await?;
     if !state
         .repository
-        .user_can_manage_vehicle_type(vehicle_type_id, current_user.record.id)
+        .user_can_manage_vehicle_platform(platform_id, current_user.record.id)
         .await
         .map_err(internal_error)?
     {
@@ -1477,7 +2106,7 @@ async fn list_vehicle_type_user_access(
     }
     let grants = state
         .repository
-        .list_vehicle_type_user_access(vehicle_type_id)
+        .list_vehicle_platform_user_access(platform_id)
         .await
         .map_err(internal_error)?;
     Ok((
@@ -1493,11 +2122,11 @@ async fn list_vehicle_type_user_access(
 
 #[utoipa::path(
     post,
-    path = "/vehicle-types/{vehicle_type_id}/users",
+    path = "/vehicle-types/{platform_id}/users",
     tag = "netalizer_server",
     summary = "Grant or update vehicle type user access",
     params(
-        ("vehicle_type_id" = String, Path, description = "Vehicle type id receiving the grant.")
+        ("platform_id" = String, Path, description = "Vehicle type id receiving the grant.")
     ),
     request_body = GrantScopedUserAccessRequestDto,
     responses(
@@ -1508,16 +2137,16 @@ async fn list_vehicle_type_user_access(
         (status = 500, description = "Service failed.", body = ErrorResponseDto)
     )
 )]
-async fn grant_vehicle_type_user_access(
+async fn grant_vehicle_platform_user_access(
     State(state): State<AppState>,
     headers: HeaderMap,
-    AxumPath(vehicle_type_id): AxumPath<Uuid>,
+    AxumPath(platform_id): AxumPath<Uuid>,
     Json(request): Json<GrantScopedUserAccessRequestDto>,
 ) -> ApiResult<impl IntoResponse> {
     let current_user = require_authenticated_user(&headers, &state).await?;
     if !state
         .repository
-        .user_can_manage_vehicle_type(vehicle_type_id, current_user.record.id)
+        .user_can_manage_vehicle_platform(platform_id, current_user.record.id)
         .await
         .map_err(internal_error)?
     {
@@ -1545,8 +2174,8 @@ async fn grant_vehicle_type_user_access(
         .map_err(internal_error)?;
     state
         .repository
-        .grant_vehicle_type_user_access(
-            vehicle_type_id,
+        .grant_vehicle_platform_user_access(
+            platform_id,
             target_user.id,
             current_user.record.id,
             map_access_policy(permissions),
@@ -1558,11 +2187,11 @@ async fn grant_vehicle_type_user_access(
 
 #[utoipa::path(
     get,
-    path = "/vehicle-types/{vehicle_type_id}/teams",
+    path = "/vehicle-types/{platform_id}/teams",
     tag = "netalizer_server",
     summary = "List vehicle type team access",
     params(
-        ("vehicle_type_id" = String, Path, description = "Vehicle type id whose team grants should be listed.")
+        ("platform_id" = String, Path, description = "Vehicle type id whose team grants should be listed.")
     ),
     responses(
         (status = 200, description = "Grants loaded successfully.", body = [ScopedTeamAccessDto]),
@@ -1571,15 +2200,15 @@ async fn grant_vehicle_type_user_access(
         (status = 500, description = "Service failed.", body = ErrorResponseDto)
     )
 )]
-async fn list_vehicle_type_team_access(
+async fn list_vehicle_platform_team_access(
     State(state): State<AppState>,
     headers: HeaderMap,
-    AxumPath(vehicle_type_id): AxumPath<Uuid>,
+    AxumPath(platform_id): AxumPath<Uuid>,
 ) -> ApiResult<impl IntoResponse> {
     let current_user = require_authenticated_user(&headers, &state).await?;
     if !state
         .repository
-        .user_can_manage_vehicle_type(vehicle_type_id, current_user.record.id)
+        .user_can_manage_vehicle_platform(platform_id, current_user.record.id)
         .await
         .map_err(internal_error)?
     {
@@ -1589,7 +2218,7 @@ async fn list_vehicle_type_team_access(
     }
     let grants = state
         .repository
-        .list_vehicle_type_team_access(vehicle_type_id)
+        .list_vehicle_platform_team_access(platform_id)
         .await
         .map_err(internal_error)?;
     Ok((
@@ -1605,11 +2234,11 @@ async fn list_vehicle_type_team_access(
 
 #[utoipa::path(
     post,
-    path = "/vehicle-types/{vehicle_type_id}/teams",
+    path = "/vehicle-types/{platform_id}/teams",
     tag = "netalizer_server",
     summary = "Grant or update vehicle type team access",
     params(
-        ("vehicle_type_id" = String, Path, description = "Vehicle type id receiving the grant.")
+        ("platform_id" = String, Path, description = "Vehicle type id receiving the grant.")
     ),
     request_body = GrantScopedTeamAccessRequestDto,
     responses(
@@ -1620,16 +2249,16 @@ async fn list_vehicle_type_team_access(
         (status = 500, description = "Service failed.", body = ErrorResponseDto)
     )
 )]
-async fn grant_vehicle_type_team_access(
+async fn grant_vehicle_platform_team_access(
     State(state): State<AppState>,
     headers: HeaderMap,
-    AxumPath(vehicle_type_id): AxumPath<Uuid>,
+    AxumPath(platform_id): AxumPath<Uuid>,
     Json(request): Json<GrantScopedTeamAccessRequestDto>,
 ) -> ApiResult<impl IntoResponse> {
     let current_user = require_authenticated_user(&headers, &state).await?;
     if !state
         .repository
-        .user_can_manage_vehicle_type(vehicle_type_id, current_user.record.id)
+        .user_can_manage_vehicle_platform(platform_id, current_user.record.id)
         .await
         .map_err(internal_error)?
     {
@@ -1654,8 +2283,8 @@ async fn grant_vehicle_type_team_access(
     }
     state
         .repository
-        .grant_vehicle_type_team_access(
-            vehicle_type_id,
+        .grant_vehicle_platform_team_access(
+            platform_id,
             team_id,
             current_user.record.id,
             map_access_policy(permissions),
@@ -1688,8 +2317,10 @@ async fn list_databases(
         .await
         .map_err(internal_error)?;
 
-    let mut records = enumerate_builtin_protocols(state.protocol_root.as_ref().as_path());
-    records.extend(databases.iter().map(map_protocol_database_record));
+    let records = databases
+        .iter()
+        .map(map_protocol_database_record)
+        .collect::<Vec<_>>();
 
     Ok((StatusCode::OK, Json(records)))
 }
@@ -1734,8 +2365,36 @@ async fn upload_database(
             ));
         }
     };
-    let protocol_scope =
-        resolve_protocol_scope(&state, current_user.record.id, &upload.fields).await?;
+    let platform_id_str = upload
+        .fields
+        .get("platformId")
+        .map(String::as_str)
+        .ok_or_else(|| bad_request_error("`platformId` is required"))?;
+    let platform_id = parse_uuid_value(platform_id_str, "platformId")?;
+    if !state
+        .repository
+        .user_can_write_vehicle_platform(platform_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to upload protocols for this platform",
+        ));
+    }
+    let platform_version_id = match upload.fields.get("platformVersionId") {
+        Some(value) if !value.trim().is_empty() => parse_uuid_value(value, "platformVersionId")?,
+        _ => state
+            .repository
+            .get_latest_platform_version(platform_id)
+            .await
+            .map_err(internal_error)?
+            .ok_or_else(|| {
+                bad_request_error(
+                    "Platform has no versions yet. Create a version before uploading protocols.",
+                )
+            })?
+            .id,
+    };
 
     let object_id = Uuid::new_v4();
     let checksum_sha256 = sha256_hex(&upload.file.bytes);
@@ -1761,8 +2420,8 @@ async fn upload_database(
             &s3_key,
             &checksum_sha256,
             file_kind,
-            &protocol_scope.scope_kind,
-            protocol_scope.vehicle_type_id,
+            platform_id,
+            platform_version_id,
         )
         .await
         .map_err(internal_error)?;
@@ -1844,6 +2503,53 @@ async fn get_database_content(
         ],
         bytes.to_vec(),
     ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/databases/{database_id}",
+    tag = "netalizer_server",
+    summary = "Delete a protocol database",
+    description = "Deletes a protocol database the authenticated caller owns. Built-in protocols cannot be deleted via this endpoint.",
+    params(
+        ("database_id" = String, Path, description = "Identifier of the protocol database to delete.")
+    ),
+    responses(
+        (status = 204, description = "Deleted."),
+        (status = 400, description = "Invalid id.", body = ErrorResponseDto),
+        (status = 401, description = "Caller was not authenticated.", body = ErrorResponseDto),
+        (status = 404, description = "Protocol not found or not owned by the caller.", body = ErrorResponseDto),
+        (status = 500, description = "Service failed while deleting the protocol.", body = ErrorResponseDto)
+    )
+)]
+async fn delete_protocol_database(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(database_id): AxumPath<String>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+
+    if database_id.starts_with("builtin:") {
+        return Err(bad_request_error(
+            "Built-in protocols are read-only and cannot be deleted",
+        ));
+    }
+
+    let database_uuid =
+        Uuid::parse_str(&database_id).map_err(|_| bad_request_error("Invalid protocol id"))?;
+
+    let s3_key = state
+        .repository
+        .delete_protocol_database(database_uuid, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Protocol not found"))?;
+
+    if let Err(error) = state.storage.delete_object(&s3_key).await {
+        log::warn!("Failed to delete protocol database object {s3_key}: {error:#}");
+    }
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(
@@ -2480,7 +3186,13 @@ async fn build_message_parser_for_scope(
             .tempfile()?;
         file.write_all(bytes.as_ref())?;
         file.flush()?;
-        parser.load_file(file.path().to_path_buf())?;
+        if let Err(error) = parser.load_file(file.path().to_path_buf()) {
+            log::warn!(
+                "Skipping protocol database {} ({}): {error:#}",
+                database.id,
+                database.name,
+            );
+        }
     }
 
     Ok(parser)
@@ -2495,11 +3207,7 @@ fn select_effective_protocol_databases(
         .filter(|database| protocol_database_matches_scope(database, scope))
         .collect::<Vec<_>>();
 
-    matched.sort_by(|left, right| {
-        protocol_scope_rank(left.scope_kind.as_str())
-            .cmp(&protocol_scope_rank(right.scope_kind.as_str()))
-            .then(left.uploaded_at.cmp(&right.uploaded_at))
-    });
+    matched.sort_by(|left, right| left.uploaded_at.cmp(&right.uploaded_at));
 
     matched
 }
@@ -2508,21 +3216,9 @@ fn protocol_database_matches_scope(
     database: &DbProtocolDatabase,
     scope: VehicleScopeContext,
 ) -> bool {
-    match database.scope_kind.as_str() {
-        "user" => true,
-        "vehicle_type" => scope
-            .vehicle_type_id
-            .is_some_and(|vehicle_type_id| database.vehicle_type_id == Some(vehicle_type_id)),
-        _ => false,
-    }
-}
-
-fn protocol_scope_rank(scope_kind: &str) -> u8 {
-    match scope_kind {
-        "user" => 0,
-        "vehicle_type" => 1,
-        _ => u8::MAX,
-    }
+    scope
+        .platform_id
+        .is_some_and(|platform_id| database.platform_id == platform_id)
 }
 
 fn evaluate_message_expression(
@@ -2590,18 +3286,14 @@ fn load_protocol_dir(dir: &Path, parser: &mut MessageParser) -> Result<()> {
     Ok(())
 }
 
-fn enumerate_builtin_protocols(root: &Path) -> Vec<ProtocolDatabaseRecordDto> {
+fn enumerate_builtin_protocols(root: &Path) -> Vec<GlobalProtocolRecordDto> {
     let mut records = Vec::new();
     collect_builtin_protocols(root, root, &mut records);
     records.sort_by(|left, right| left.name.cmp(&right.name));
     records
 }
 
-fn collect_builtin_protocols(
-    root: &Path,
-    dir: &Path,
-    records: &mut Vec<ProtocolDatabaseRecordDto>,
-) {
+fn collect_builtin_protocols(root: &Path, dir: &Path, records: &mut Vec<GlobalProtocolRecordDto>) {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(error) => {
@@ -2655,19 +3347,16 @@ fn collect_builtin_protocols(
             .unwrap_or_else(chrono::Utc::now)
             .to_rfc3339();
 
-        records.push(ProtocolDatabaseRecordDto {
+        records.push(GlobalProtocolRecordDto {
             id: format!("builtin:{relative}"),
-            owner_subject: "system:builtin".to_string(),
-            owner_display_name: Some("Built-in".to_string()),
-            name,
-            content_type: None,
-            file_size: metadata.len() as i64,
-            checksum_sha256: String::new(),
+            name: name.clone(),
+            slug: relative.clone(),
             file_kind: file_kind.to_string(),
-            scope_kind: "user".to_string(),
-            vehicle_type_id: None,
-            vehicle_type_name: None,
-            uploaded_at,
+            file_size: metadata.len() as i64,
+            content_type: None,
+            checksum_sha256: String::new(),
+            storage_key: format!("builtin:{relative}"),
+            created_at: uploaded_at,
         });
     }
 }
@@ -2923,11 +3612,6 @@ fn bearer_token(headers: &HeaderMap) -> Option<String> {
     Some(token.to_string())
 }
 
-struct ProtocolScopeSelection {
-    scope_kind: String,
-    vehicle_type_id: Option<Uuid>,
-}
-
 async fn read_multipart_upload(mut multipart: Multipart) -> ApiResult<UploadedMultipartPayload> {
     let mut file = None;
     let mut fields = HashMap::new();
@@ -2958,65 +3642,6 @@ async fn read_multipart_upload(mut multipart: Multipart) -> ApiResult<UploadedMu
 
     let file = file.ok_or_else(|| bad_request_error("multipart field `file` is required"))?;
     Ok(UploadedMultipartPayload { file, fields })
-}
-
-async fn resolve_protocol_scope(
-    state: &AppState,
-    user_id: Uuid,
-    fields: &HashMap<String, String>,
-) -> ApiResult<ProtocolScopeSelection> {
-    let scope_kind = normalize_scope_kind(fields.get("scopeKind").map(String::as_str))?;
-    let vehicle_type_id = parse_optional_uuid_field(fields, "vehicleTypeId")?;
-
-    match scope_kind.as_str() {
-        "user" => {
-            if vehicle_type_id.is_some() {
-                return Err(bad_request_error(
-                    "User-scoped protocols cannot target a vehicle type",
-                ));
-            }
-            Ok(ProtocolScopeSelection {
-                scope_kind,
-                vehicle_type_id: None,
-            })
-        }
-        "vehicle_type" => {
-            let vehicle_type_id = vehicle_type_id.ok_or_else(|| {
-                bad_request_error(
-                    "`vehicleTypeId` is required for vehicle-type-scoped protocols",
-                )
-            })?;
-            if !state
-                .repository
-                .user_can_write_vehicle_type(vehicle_type_id, user_id)
-                .await
-                .map_err(internal_error)?
-            {
-                return Err(forbidden_error(
-                    "You do not have permission to upload protocols for this vehicle type",
-                ));
-            }
-            Ok(ProtocolScopeSelection {
-                scope_kind,
-                vehicle_type_id: Some(vehicle_type_id),
-            })
-        }
-        _ => Err(bad_request_error("Unsupported scope kind")),
-    }
-}
-
-fn normalize_scope_kind(value: Option<&str>) -> ApiResult<String> {
-    let normalized = value
-        .map(|value| value.trim().to_ascii_lowercase())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "user".to_string());
-
-    match normalized.as_str() {
-        "user" | "vehicle_type" => Ok(normalized),
-        _ => Err(bad_request_error(
-            "`scopeKind` must be one of user or vehicle_type",
-        )),
-    }
 }
 
 fn parse_optional_uuid_field(
@@ -3059,8 +3684,8 @@ fn map_capture_record(capture: &DbCapture) -> CaptureRecordDto {
         fleet_name: capture.fleet_name.clone(),
         vehicle_id: capture.vehicle_id.map(|value| value.to_string()),
         vehicle_name: capture.vehicle_name.clone(),
-        vehicle_type_id: capture.vehicle_type_id.map(|value| value.to_string()),
-        vehicle_type_name: capture.vehicle_type_name.clone(),
+        platform_id: capture.platform_id.map(|value| value.to_string()),
+        platform_name: capture.platform_name.clone(),
         effective_permission: capture.effective_permission.clone(),
     }
 }
@@ -3075,9 +3700,11 @@ fn map_protocol_database_record(database: &DbProtocolDatabase) -> ProtocolDataba
         file_size: database.file_size,
         checksum_sha256: database.checksum_sha256.clone(),
         file_kind: database.file_kind.clone(),
-        scope_kind: database.scope_kind.clone(),
-        vehicle_type_id: database.vehicle_type_id.map(|value| value.to_string()),
-        vehicle_type_name: database.vehicle_type_name.clone(),
+        platform_id: database.platform_id.to_string(),
+        platform_name: database.platform_name.clone(),
+        platform_version_id: database.platform_version_id.to_string(),
+        platform_version_number: database.platform_version_number,
+        platform_version_label: database.platform_version_label.clone(),
         uploaded_at: database.uploaded_at.to_rfc3339(),
     }
 }
@@ -3097,7 +3724,9 @@ fn map_vehicle_record(vehicle: &DbVehicle) -> VehicleRecordDto {
     VehicleRecordDto {
         id: vehicle.id.to_string(),
         fleet_id: vehicle.fleet_id.to_string(),
-        vehicle_type_id: vehicle.vehicle_type_id.to_string(),
+        platform_id: vehicle.platform_id.to_string(),
+        platform_version_id: vehicle.platform_version_id.map(|v| v.to_string()),
+        platform_version_number: vehicle.platform_version_number,
         name: vehicle.name.clone(),
         slug: vehicle.slug.clone(),
         description: vehicle.description.clone(),
@@ -3105,13 +3734,40 @@ fn map_vehicle_record(vehicle: &DbVehicle) -> VehicleRecordDto {
     }
 }
 
-fn map_vehicle_type_record(vehicle_type: &DbVehicleType) -> VehicleTypeRecordDto {
-    VehicleTypeRecordDto {
-        id: vehicle_type.id.to_string(),
-        name: vehicle_type.name.clone(),
-        slug: vehicle_type.slug.clone(),
-        description: vehicle_type.description.clone(),
-        created_at: vehicle_type.created_at.to_rfc3339(),
+fn map_vehicle_platform_record(vehicle_platform: &DbVehiclePlatform) -> VehiclePlatformRecordDto {
+    VehiclePlatformRecordDto {
+        id: vehicle_platform.id.to_string(),
+        name: vehicle_platform.name.clone(),
+        slug: vehicle_platform.slug.clone(),
+        description: vehicle_platform.description.clone(),
+        created_at: vehicle_platform.created_at.to_rfc3339(),
+    }
+}
+
+fn map_platform_version_record(
+    version: &DbVehiclePlatformVersion,
+) -> VehiclePlatformVersionRecordDto {
+    VehiclePlatformVersionRecordDto {
+        id: version.id.to_string(),
+        platform_id: version.vehicle_platform_id.to_string(),
+        version_number: version.version_number,
+        label: version.label.clone(),
+        notes: version.notes.clone(),
+        created_at: version.created_at.to_rfc3339(),
+    }
+}
+
+fn map_global_protocol_record(record: &DbGlobalProtocol) -> GlobalProtocolRecordDto {
+    GlobalProtocolRecordDto {
+        id: record.id.to_string(),
+        name: record.name.clone(),
+        slug: record.slug.clone(),
+        file_kind: record.file_kind.clone(),
+        file_size: record.file_size,
+        content_type: record.content_type.clone(),
+        checksum_sha256: record.checksum_sha256.clone(),
+        storage_key: record.s3_key.clone(),
+        created_at: record.created_at.to_rfc3339(),
     }
 }
 
@@ -3822,12 +4478,7 @@ mod tests {
         }
     }
 
-    fn sample_database(
-        name: &str,
-        scope_kind: &str,
-        uploaded_at: &str,
-        vehicle_type_id: Option<Uuid>,
-    ) -> DbProtocolDatabase {
+    fn sample_database(name: &str, uploaded_at: &str, platform_id: Uuid) -> DbProtocolDatabase {
         DbProtocolDatabase {
             id: Uuid::new_v4(),
             owner_subject: "user-1".to_string(),
@@ -3838,9 +4489,11 @@ mod tests {
             checksum_sha256: format!("checksum-{name}"),
             s3_key: format!("protocols/{name}"),
             file_kind: "dbc".to_string(),
-            scope_kind: scope_kind.to_string(),
-            vehicle_type_id,
-            vehicle_type_name: None,
+            platform_id,
+            platform_name: None,
+            platform_version_id: Uuid::new_v4(),
+            platform_version_number: 1,
+            platform_version_label: None,
             uploaded_at: DateTime::parse_from_rfc3339(uploaded_at)
                 .expect("valid timestamp")
                 .with_timezone(&Utc),
@@ -3848,40 +4501,20 @@ mod tests {
     }
 
     #[test]
-    fn effective_protocol_selection_layers_matching_scope_order() {
+    fn effective_protocol_selection_filters_by_platform_and_orders_by_upload_time() {
         let vehicle_id = Uuid::new_v4();
-        let vehicle_type_id = Uuid::new_v4();
+        let platform_id = Uuid::new_v4();
+        let other_platform_id = Uuid::new_v4();
 
         let selected = select_effective_protocol_databases(
             vec![
-                sample_database(
-                    "type-override",
-                    "vehicle_type",
-                    "2026-05-01T10:05:00Z",
-                    Some(vehicle_type_id),
-                ),
-                sample_database(
-                    "user-base",
-                    "user",
-                    "2026-05-01T10:01:00Z",
-                    None,
-                ),
-                sample_database(
-                    "user-patch",
-                    "user",
-                    "2026-05-01T10:02:00Z",
-                    None,
-                ),
-                sample_database(
-                    "other-type",
-                    "vehicle_type",
-                    "2026-05-01T10:00:00Z",
-                    Some(Uuid::new_v4()),
-                ),
+                sample_database("later", "2026-05-01T10:05:00Z", platform_id),
+                sample_database("earlier", "2026-05-01T10:01:00Z", platform_id),
+                sample_database("other-platform", "2026-05-01T10:00:00Z", other_platform_id),
             ],
             VehicleScopeContext {
                 vehicle_id: Some(vehicle_id),
-                vehicle_type_id: Some(vehicle_type_id),
+                platform_id: Some(platform_id),
             },
         );
 
@@ -3890,10 +4523,7 @@ mod tests {
             .map(|database| database.name.as_str())
             .collect::<Vec<_>>();
 
-        assert_eq!(
-            ordered_names,
-            vec!["user-base", "user-patch", "type-override",]
-        );
+        assert_eq!(ordered_names, vec!["earlier", "later"]);
     }
 
     #[test]

@@ -17,7 +17,7 @@ import {
   listVehicleContext,
   uploadCapture,
 } from "@/features/analysis/lib/parser-client";
-import type { CaptureRecord, CaptureSession, FleetRecord, ProtocolDatabaseRecord, VehicleTypeRecord } from "@/features/analysis/types/analysis";
+import type { CaptureRecord, CaptureSession, FleetRecord, ProtocolDatabaseRecord, PlatformRecord } from "@/features/analysis/types/analysis";
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -52,7 +52,7 @@ export function DataSelectModal({
   const [captures, setCaptures] = useState<CaptureRecord[]>([]);
   const [databases, setDatabases] = useState<ProtocolDatabaseRecord[]>([]);
   const [fleets, setFleets] = useState<FleetRecord[]>([]);
-  const [_vehicleTypes, setVehicleTypes] = useState<VehicleTypeRecord[]>([]);
+  const [_platforms, setPlatforms] = useState<PlatformRecord[]>([]);
   const [selectedFleetId, setSelectedFleetId] = useState("");
   const [selectedVehicleId, setSelectedVehicleId] = useState("");
 
@@ -68,12 +68,12 @@ export function DataSelectModal({
       const [captureList, databaseList, context] = await Promise.all([
         listCaptures(),
         listProtocolDatabases().catch(() => []),
-        listVehicleContext().catch(() => ({ fleets: [] as FleetRecord[], vehicleTypes: [] as VehicleTypeRecord[] })),
+        listVehicleContext().catch(() => ({ fleets: [] as FleetRecord[], platforms: [] as PlatformRecord[] })),
       ]);
       setCaptures(captureList);
       setDatabases(databaseList);
       setFleets(context.fleets);
-      setVehicleTypes(context.vehicleTypes);
+      setPlatforms(context.platforms);
     } catch (caught) {
       setCapturesError(
         caught instanceof Error ? caught.message : "Unable to load captures",
@@ -318,10 +318,10 @@ export function DataSelectModal({
                             <span>{capture.totalMessageCount} msgs</span>
                             <span>•</span>
                             <span>{new Date(capture.uploadedAt).toLocaleString()}</span>
-                            {capture.vehicleName || capture.vehicleTypeName || capture.fleetName ? (
+                            {capture.vehicleName || capture.platformName || capture.fleetName ? (
                               <>
                                 <span>•</span>
-                                <span>{capture.vehicleName || capture.vehicleTypeName || capture.fleetName}</span>
+                                <span>{capture.vehicleName || capture.platformName || capture.fleetName}</span>
                               </>
                             ) : null}
                           </div>

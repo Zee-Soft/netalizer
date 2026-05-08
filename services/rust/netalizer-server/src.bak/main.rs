@@ -1,0 +1,4104 @@
+pub(crate) mod auth;
+pub(crate) mod config;
+pub(crate) mod repository;
+pub(crate) mod response;
+pub(crate) mod source;
+pub(crate) mod storage;
+
+use std::{
+    collections::BTreeMap,
+    collections::HashMap,
+    io::Write,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+use anyhow::{Context, Result};
+use auth::{AuthService, AuthenticatedToken};
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, Multipart, Path as AxumPath, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{Html, IntoResponse},
+    routing::get,
+};
+use binary_parser::{
+    Buffer, Number, ProcessedState, number_from_str, number_is_zero, number_one, number_to_f64,
+    number_zero,
+};
+use config::AppConfig;
+use indexmap::IndexMap;
+use message_parser::MessageParser;
+use protocol_to_hook::{ExpressionValue, gen_expression, validate_expression};
+use repository::{
+    CaptureDecodeSectorWrite, DbCapture, DbCaptureDecodeSector, DbFleet, DbGroupMember,
+    DbGroupMembership, DbProtocolDatabase, DbScopedTeamAccess, DbScopedUserAccess, DbUser,
+    DbVehicle, DbVehicleType, Repository, ScopedAccessPolicy,
+};
+use response::{
+    AccessPolicyDto, AddGroupMemberRequestDto, AddTeamMemberRequestDto, CaptureGroupGrantDto,
+    CaptureRecordDto, CreateFleetRequestDto, CreateGroupRequestDto, CreateTeamRequestDto,
+    CreateVehicleRequestDto, CreateVehicleTypeRequestDto, ErrorResponseDto,
+    EvaluateCaptureSignalPointDto, EvaluateCaptureSignalRequestDto,
+    EvaluateCaptureSignalResponseDto, EvaluateExpressionRequestDto, EvaluateExpressionResponseDto,
+    EvaluateSignalPointDto, EvaluateSignalRequestDto, EvaluateSignalResponseDto,
+    ExpressionFilterMessageDto, FleetRecordDto, GrantScopedTeamAccessRequestDto,
+    GrantScopedUserAccessRequestDto, GroupDto, GroupMemberDto, GroupRoleDto, HealthResponseDto,
+    MessagePageFiltersDto, ParseCaptureRequestDto, ParsedCaptureDto, ParsedCaptureMessagesPageDto,
+    ParsedMessageDto, PermissionLevelDto, ProtocolDatabaseRecordDto, ProtocolSummaryDto,
+    ScopedTeamAccessDto, ScopedUserAccessDto, ShareCaptureWithGroupRequestDto, SignalNodeDto,
+    SignalValueDto, TeamDto, TeamMemberDto, UploadCaptureResponseDto,
+    UploadProtocolDatabaseRequestDto, UploadProtocolDatabaseResponseDto, VehicleRecordDto,
+    VehicleTypeRecordDto, VehicleContextResponseDto,
+};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use source::parse_capture_frames;
+use storage::CaptureStorage;
+use tempfile::Builder as TempFileBuilder;
+use tower_http::cors::CorsLayer;
+use utoipa::OpenApi;
+use utoipa_scalar::Scalar;
+use uuid::Uuid;
+
+#[derive(Clone)]
+struct AppState {
+    protocol_root: Arc<PathBuf>,
+    repository: Arc<Repository>,
+    storage: Arc<CaptureStorage>,
+    auth: Arc<AuthService>,
+    decode_sector_size: usize,
+    dev_auth_subject: Option<String>,
+}
+
+#[derive(OpenApi)]
+#[openapi(
+    paths(
+        health,
+        evaluate_expression,
+        evaluate_signal,
+        evaluate_capture_signal,
+        upload_capture,
+        list_databases,
+        upload_database,
+        list_vehicle_context,
+        create_fleet,
+        list_fleet_user_access,
+        grant_fleet_user_access,
+        list_fleet_team_access,
+        grant_fleet_team_access,
+        create_vehicle,
+        list_vehicle_user_access,
+        grant_vehicle_user_access,
+        list_vehicle_team_access,
+        grant_vehicle_team_access,
+        create_vehicle_type,
+        list_vehicle_types,
+        list_vehicle_type_user_access,
+        grant_vehicle_type_user_access,
+        list_vehicle_type_team_access,
+        grant_vehicle_type_team_access,
+        list_captures,
+        delete_capture,
+        parse_saved_capture,
+        list_capture_messages,
+        create_group,
+        list_groups,
+        add_group_member,
+        create_team,
+        list_teams,
+        add_team_member,
+        share_capture_with_group
+    ),
+    components(schemas(
+        HealthResponseDto,
+        ErrorResponseDto,
+        ParseCaptureRequestDto,
+        UploadProtocolDatabaseRequestDto,
+        CreateFleetRequestDto,
+        CreateVehicleRequestDto,
+        CreateVehicleTypeRequestDto,
+        ParsedCaptureDto,
+        ParsedMessageDto,
+        ProtocolSummaryDto,
+        SignalNodeDto,
+        SignalValueDto,
+        ExpressionFilterMessageDto,
+        EvaluateExpressionRequestDto,
+        EvaluateExpressionResponseDto,
+        EvaluateCaptureSignalPointDto,
+        EvaluateCaptureSignalRequestDto,
+        EvaluateCaptureSignalResponseDto,
+        EvaluateSignalPointDto,
+        EvaluateSignalRequestDto,
+        EvaluateSignalResponseDto,
+        AccessPolicyDto,
+        PermissionLevelDto,
+        GroupRoleDto,
+        CaptureRecordDto,
+        ProtocolDatabaseRecordDto,
+        FleetRecordDto,
+        VehicleRecordDto,
+        VehicleTypeRecordDto,
+        VehicleContextResponseDto,
+        ScopedUserAccessDto,
+        UploadCaptureResponseDto,
+        UploadProtocolDatabaseResponseDto,
+        MessagePageFiltersDto,
+        ParsedCaptureMessagesPageDto,
+        GroupMemberDto,
+        GroupDto,
+        CreateGroupRequestDto,
+        AddGroupMemberRequestDto,
+        TeamMemberDto,
+        TeamDto,
+        CreateTeamRequestDto,
+        AddTeamMemberRequestDto,
+        GrantScopedUserAccessRequestDto,
+        GrantScopedTeamAccessRequestDto,
+        ScopedTeamAccessDto,
+        ShareCaptureWithGroupRequestDto,
+        CaptureGroupGrantDto
+    )),
+    tags(
+        (
+            name = "netalizer_server",
+            description = "Endpoints for ingesting packet captures, decoding packets into flattened and hierarchical signal views, evaluating expressions, and managing persisted capture ownership and group sharing."
+        )
+    )
+)]
+pub(crate) struct ApiDoc;
+
+#[derive(Debug, Clone)]
+struct CurrentUser {
+    record: DbUser,
+}
+
+struct UploadedFile {
+    file_name: String,
+    content_type: Option<String>,
+    bytes: Vec<u8>,
+}
+
+struct UploadedMultipartPayload {
+    file: UploadedFile,
+    fields: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct VehicleScopeContext {
+    vehicle_id: Option<Uuid>,
+    vehicle_type_id: Option<Uuid>,
+}
+
+impl VehicleScopeContext {
+    fn from_vehicle(vehicle: &DbVehicle) -> Self {
+        Self {
+            vehicle_id: Some(vehicle.id),
+            vehicle_type_id: Some(vehicle.vehicle_type_id),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CaptureMessagesQuery {
+    offset: Option<usize>,
+    limit: Option<usize>,
+    query: Option<String>,
+    protocol: Option<String>,
+    source: Option<String>,
+    destination: Option<String>,
+    expression: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct NormalizedCaptureMessagesQuery {
+    offset: usize,
+    limit: usize,
+    query: Option<String>,
+    protocol: Option<String>,
+    source: Vec<String>,
+    destination: Vec<String>,
+    expression: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct DecodedCapture {
+    messages: Vec<ParsedMessageDto>,
+    protocols: Vec<ProtocolSummaryDto>,
+    signal_formats: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct StoredDecodedSector {
+    messages: Vec<ParsedMessageDto>,
+    #[serde(default)]
+    signal_formats: BTreeMap<String, String>,
+}
+
+const DEFAULT_MESSAGE_PAGE_SIZE: usize = 100;
+const MAX_MESSAGE_PAGE_SIZE: usize = 500;
+const MAX_FULL_CAPTURE_MESSAGES: usize = 2_000;
+
+type ApiResult<T> = Result<T, (StatusCode, Json<ErrorResponseDto>)>;
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    env_logger::init();
+
+    let config = AppConfig::from_env()?;
+    let repository = Arc::new(Repository::connect(&config.database_url).await?);
+    let storage = Arc::new(CaptureStorage::new(&config.s3)?);
+    let auth = Arc::new(AuthService::new(config.keycloak));
+
+    let state = AppState {
+        protocol_root: Arc::new(config.protocol_root.clone()),
+        repository,
+        storage,
+        auth,
+        decode_sector_size: config.decode_sector_size,
+        dev_auth_subject: config.dev_auth_subject,
+    };
+
+    let app = Router::new()
+        .route("/health", get(health))
+        .route("/docs", get(scalar_docs))
+        .route("/openapi.json", get(openapi_json))
+        .route(
+            "/evaluate-expression",
+            axum::routing::post(evaluate_expression),
+        )
+        .route("/evaluate-signal", axum::routing::post(evaluate_signal))
+        .route(
+            "/captures/:capture_id/signals/evaluate",
+            axum::routing::post(evaluate_capture_signal),
+        )
+        .route("/databases", get(list_databases).post(upload_database))
+        .route("/databases/:database_id/content", get(get_database_content))
+        .route("/vehicle-context", get(list_vehicle_context))
+        .route("/fleets", axum::routing::post(create_fleet))
+        .route(
+            "/fleets/:fleet_id/users",
+            get(list_fleet_user_access).post(grant_fleet_user_access),
+        )
+        .route(
+            "/fleets/:fleet_id/teams",
+            get(list_fleet_team_access).post(grant_fleet_team_access),
+        )
+        .route("/vehicles", axum::routing::post(create_vehicle))
+        .route(
+            "/vehicles/:vehicle_id/users",
+            get(list_vehicle_user_access).post(grant_vehicle_user_access),
+        )
+        .route(
+            "/vehicles/:vehicle_id/teams",
+            get(list_vehicle_team_access).post(grant_vehicle_team_access),
+        )
+        .route(
+            "/vehicle-types",
+            get(list_vehicle_types).post(create_vehicle_type),
+        )
+        .route(
+            "/vehicle-types/:vehicle_type_id/users",
+            get(list_vehicle_type_user_access).post(grant_vehicle_type_user_access),
+        )
+        .route(
+            "/vehicle-types/:vehicle_type_id/teams",
+            get(list_vehicle_type_team_access).post(grant_vehicle_type_team_access),
+        )
+        .route("/captures", get(list_captures).post(upload_capture))
+        .route("/captures/:capture_id/parsed", get(parse_saved_capture))
+        .route("/captures/:capture_id/messages", get(list_capture_messages))
+        .route(
+            "/captures/:capture_id",
+            axum::routing::delete(delete_capture),
+        )
+        .route(
+            "/captures/:capture_id/shares/groups",
+            axum::routing::post(share_capture_with_group),
+        )
+        .route("/groups", get(list_groups).post(create_group))
+        .route(
+            "/groups/:group_id/members",
+            axum::routing::post(add_group_member),
+        )
+        .route("/teams", get(list_teams).post(create_team))
+        .route(
+            "/teams/:team_id/members",
+            axum::routing::post(add_team_member),
+        )
+        .layer(DefaultBodyLimit::max(1024 * 1024 * 1024))
+        .layer(CorsLayer::permissive())
+        .with_state(state);
+
+    let listener = tokio::net::TcpListener::bind(&config.bind)
+        .await
+        .with_context(|| format!("Failed to bind to {}", config.bind))?;
+
+    log::info!("netalizer_server listening on http://{}", config.bind);
+    axum::serve(listener, app).await?;
+    Ok(())
+}
+
+#[utoipa::path(
+    get,
+    path = "/health",
+    tag = "netalizer_server",
+    summary = "Check service health",
+    description = "Returns a lightweight health payload that confirms the API process is running and identifies the service instance answering the request.",
+    responses(
+        (status = 200, description = "Health probe succeeded. The response body indicates the service is up and includes the stable service name used by local tooling and observability.", body = HealthResponseDto)
+    )
+)]
+async fn health() -> Json<serde_json::Value> {
+    Json(serde_json::json!(HealthResponseDto {
+        ok: true,
+        service: "netalizer_server".to_string(),
+    }))
+}
+
+async fn openapi_json() -> Json<utoipa::openapi::OpenApi> {
+    Json(ApiDoc::openapi())
+}
+
+async fn scalar_docs() -> Html<String> {
+    Html(Scalar::new(ApiDoc::openapi()).to_html())
+}
+
+#[utoipa::path(
+    post,
+    path = "/evaluate-expression",
+    tag = "netalizer_server",
+    summary = "Evaluate an expression against decoded messages",
+    description = "Runs a boolean-like expression against the flattened signal map of each provided message and returns the ids of the messages that matched. The endpoint does not fetch captures from storage; it only evaluates the request payload supplied by the caller.",
+    request_body = EvaluateExpressionRequestDto,
+    responses(
+        (status = 200, description = "Expression evaluation completed successfully. The response contains the number of matching messages together with the ids of the messages whose flattened signals satisfied the expression.", body = EvaluateExpressionResponseDto),
+        (status = 400, description = "The expression request was invalid, for example because the payload structure was malformed or the expression could not be interpreted.", body = ErrorResponseDto)
+    )
+)]
+async fn evaluate_expression(
+    Json(request): Json<EvaluateExpressionRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    if request.expression.trim().is_empty() {
+        let matching_ids = request
+            .messages
+            .into_iter()
+            .map(|message| message.id)
+            .collect::<Vec<_>>();
+
+        return Ok((
+            StatusCode::OK,
+            Json(EvaluateExpressionResponseDto {
+                matched_count: matching_ids.len(),
+                matching_ids,
+            }),
+        ));
+    }
+
+    validate_expression(
+        &ExpressionValue::String(request.expression.clone()),
+        &HashMap::new(),
+        "",
+    )
+    .map_err(|error| bad_request_error(error.to_string()))?;
+
+    let expression = gen_expression(
+        &ExpressionValue::String(request.expression.clone()),
+        &HashMap::new(),
+        "",
+    );
+
+    let matching_ids = request
+        .messages
+        .iter()
+        .filter(|message| evaluate_message_expression(&expression, message))
+        .map(|message| message.id.clone())
+        .collect::<Vec<_>>();
+
+    Ok((
+        StatusCode::OK,
+        Json(EvaluateExpressionResponseDto {
+            matched_count: matching_ids.len(),
+            matching_ids,
+        }),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/evaluate-signal",
+    tag = "netalizer_server",
+    summary = "Evaluate a signal against decoded messages",
+    description = "Runs a value expression and an include-expression against the flattened signal map of each provided message and returns the resulting signal points.",
+    request_body = EvaluateSignalRequestDto,
+    responses(
+        (status = 200, description = "Signal evaluation completed successfully. The response contains one point per included message for which the value expression produced a result.", body = EvaluateSignalResponseDto),
+        (status = 400, description = "The signal request was invalid, for example because the value expression was blank or the payload could not be interpreted.", body = ErrorResponseDto)
+    )
+)]
+async fn evaluate_signal(
+    Json(request): Json<EvaluateSignalRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    if request.value_expression.trim().is_empty() {
+        return Err(bad_request_error("Value expression is required"));
+    }
+
+    validate_expression(
+        &ExpressionValue::String(request.value_expression.clone()),
+        &HashMap::new(),
+        "",
+    )
+    .map_err(|error| bad_request_error(error.to_string()))?;
+
+    if !request.include_expression.trim().is_empty() {
+        validate_expression(
+            &ExpressionValue::String(request.include_expression.clone()),
+            &HashMap::new(),
+            "",
+        )
+        .map_err(|error| bad_request_error(error.to_string()))?;
+    }
+
+    let value_expression = gen_expression(
+        &ExpressionValue::String(request.value_expression.clone()),
+        &HashMap::new(),
+        "",
+    );
+    let include_expression = if request.include_expression.trim().is_empty() {
+        None
+    } else {
+        Some(gen_expression(
+            &ExpressionValue::String(request.include_expression.clone()),
+            &HashMap::new(),
+            "",
+        ))
+    };
+
+    let points = request
+        .messages
+        .iter()
+        .filter(|message| {
+            include_expression
+                .as_ref()
+                .is_none_or(|expression| evaluate_message_expression(expression, message))
+        })
+        .filter_map(|message| {
+            solve_message_expression(&value_expression, message).map(|value| {
+                EvaluateSignalPointDto {
+                    message_id: message.id.clone(),
+                    value: number_to_signal_value(&value),
+                }
+            })
+        })
+        .collect::<Vec<_>>();
+
+    Ok((
+        StatusCode::OK,
+        Json(EvaluateSignalResponseDto {
+            matched_count: points.len(),
+            points,
+        }),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/captures/{capture_id}/signals/evaluate",
+    tag = "netalizer_server",
+    summary = "Evaluate a derived signal across a persisted capture",
+    description = "Loads decoded sectors for a persisted capture, evaluates the supplied value and include expressions on the server, and returns timestamped signal points for the entire accessible capture.",
+    params(
+        ("capture_id" = String, Path, description = "Persistent capture id to evaluate the derived signal against.")
+    ),
+    request_body = EvaluateCaptureSignalRequestDto,
+    responses(
+        (status = 200, description = "Signal evaluation completed successfully across the persisted capture.", body = EvaluateCaptureSignalResponseDto),
+        (status = 400, description = "The signal request was invalid, for example because the value expression was blank or malformed.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 404, description = "No persisted capture matching the supplied id was found for the caller, or the caller lacks permission to access it.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while loading decoded sectors or evaluating the signal.", body = ErrorResponseDto)
+    )
+)]
+async fn evaluate_capture_signal(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(capture_id): AxumPath<Uuid>,
+    Json(request): Json<EvaluateCaptureSignalRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let capture = state
+        .repository
+        .get_accessible_capture(capture_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Capture not found or not accessible"))?;
+
+    if request.value_expression.trim().is_empty() {
+        return Err(bad_request_error("Value expression is required"));
+    }
+
+    validate_expression(
+        &ExpressionValue::String(request.value_expression.clone()),
+        &HashMap::new(),
+        "",
+    )
+    .map_err(|error| bad_request_error(error.to_string()))?;
+
+    if !request.include_expression.trim().is_empty() {
+        validate_expression(
+            &ExpressionValue::String(request.include_expression.clone()),
+            &HashMap::new(),
+            "",
+        )
+        .map_err(|error| bad_request_error(error.to_string()))?;
+    }
+
+    let value_expression = gen_expression(
+        &ExpressionValue::String(request.value_expression.clone()),
+        &HashMap::new(),
+        "",
+    );
+    let include_expression = if request.include_expression.trim().is_empty() {
+        None
+    } else {
+        Some(gen_expression(
+            &ExpressionValue::String(request.include_expression.clone()),
+            &HashMap::new(),
+            "",
+        ))
+    };
+
+    let sectors = ensure_capture_decode_sectors(&state, &capture, current_user.record.id).await?;
+    let mut points = Vec::new();
+
+    for sector in sectors {
+        let stored: StoredDecodedSector = state
+            .storage
+            .get_json(&sector.s3_key)
+            .await
+            .map_err(internal_error)?;
+
+        for message in stored.messages {
+            let expression_message = ExpressionFilterMessageDto {
+                id: message.id.clone(),
+                flattened_signals: flatten_signal_tree(&message.signal_tree),
+            };
+
+            if include_expression.as_ref().is_some_and(|expression| {
+                !evaluate_message_expression(expression, &expression_message)
+            }) {
+                continue;
+            }
+
+            let Some(value) = solve_message_expression(&value_expression, &expression_message)
+            else {
+                continue;
+            };
+
+            points.push(EvaluateCaptureSignalPointDto {
+                message_id: message.id,
+                index: message.index,
+                timestamp: message.timestamp,
+                value: number_to_signal_value(&value),
+            });
+        }
+    }
+
+    Ok((
+        StatusCode::OK,
+        Json(EvaluateCaptureSignalResponseDto {
+            matched_count: points.len(),
+            points,
+        }),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/captures",
+    tag = "netalizer_server",
+    summary = "Upload and persist a capture",
+    description = "Stores a packet capture in object storage, creates a persistent metadata record, decodes the capture into cached sectors, and returns the persisted capture record together with the first message page so the client can render immediately.",
+    request_body(
+        content = ParseCaptureRequestDto,
+        content_type = "multipart/form-data",
+        description = "Multipart form-data payload containing the packet capture file to persist, decode, and seed with the first message page. The uploaded file must be provided in the `file` field."
+    ),
+    responses(
+        (status = 201, description = "The capture was persisted successfully. The response includes the durable capture record, ownership metadata, decoded message counts, and the first paged window of parsed messages for immediate client use.", body = UploadCaptureResponseDto),
+        (status = 400, description = "The upload request was invalid, such as a missing `file` part, malformed multipart payload, or otherwise unsupported upload content.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated, so the server could not create a persisted capture owned by a user identity.", body = ErrorResponseDto),
+        (status = 500, description = "Persistence failed while writing the raw capture, decoding messages, caching decoded sectors, or committing metadata to the database.", body = ErrorResponseDto)
+    )
+)]
+async fn upload_capture(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    multipart: Multipart,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let upload = read_multipart_upload(multipart).await?;
+    let vehicle_scope = if let Some(vehicle_id) =
+        parse_optional_uuid_field(&upload.fields, "vehicleId")?
+    {
+        let vehicle = state
+            .repository
+            .get_vehicle(vehicle_id, current_user.record.id)
+            .await
+            .map_err(internal_error)?
+            .ok_or_else(|| bad_request_error("Selected vehicle was not found"))?;
+        if !state
+            .repository
+            .user_can_write_vehicle(vehicle_id, current_user.record.id)
+            .await
+            .map_err(internal_error)?
+        {
+            return Err(forbidden_error(
+                "You do not have permission to upload captures for this vehicle",
+            ));
+        }
+        VehicleScopeContext::from_vehicle(&vehicle)
+    } else {
+        VehicleScopeContext::default()
+    };
+    let parser = build_message_parser_for_scope(&state, current_user.record.id, vehicle_scope)
+        .await
+        .map_err(internal_error)?;
+
+    let object_id = Uuid::new_v4();
+    let checksum_sha256 = sha256_hex(&upload.file.bytes);
+    let s3_key = state
+        .storage
+        .put_capture(
+            &current_user.record.external_subject,
+            object_id,
+            &upload.file.file_name,
+            &upload.file.bytes,
+        )
+        .await
+        .map_err(internal_error)?;
+
+    let capture = state
+        .repository
+        .create_capture(
+            current_user.record.id,
+            &upload.file.file_name,
+            upload.file.content_type.as_deref(),
+            upload.file.bytes.len() as i64,
+            state.storage.bucket(),
+            &s3_key,
+            &checksum_sha256,
+            vehicle_scope.vehicle_id,
+        )
+        .await
+        .map_err(internal_error)?;
+
+    let decoded = decode_capture(&parser, &upload.file.file_name, &upload.file.bytes)
+        .map_err(internal_error)?;
+
+    cache_decoded_capture(&state, capture.id, &decoded)
+        .await
+        .map_err(internal_error)?;
+
+    let capture = state
+        .repository
+        .get_accessible_capture(capture.id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| internal_error("Capture disappeared after decode cache write"))?;
+
+    let first_page_query = NormalizedCaptureMessagesQuery {
+        offset: 0,
+        limit: DEFAULT_MESSAGE_PAGE_SIZE.min(decoded.messages.len()),
+        query: None,
+        protocol: None,
+        source: Vec::new(),
+        destination: Vec::new(),
+        expression: None,
+    };
+    let first_page = build_messages_page_from_messages(
+        &capture,
+        &decoded.protocols,
+        &decoded.signal_formats,
+        &decoded.messages,
+        &first_page_query,
+        decoded.messages.len(),
+    );
+
+    Ok((
+        StatusCode::CREATED,
+        Json(UploadCaptureResponseDto {
+            capture: map_capture_record(&capture),
+            first_page,
+        }),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/vehicle-context",
+    tag = "netalizer_server",
+    summary = "List fleets, vehicles, and vehicle types",
+    description = "Returns the authenticated caller's persisted fleet hierarchy and vehicle types so protocol overlays and decode selection can target a fleet, a vehicle, or a vehicle type.",
+    responses(
+        (status = 200, description = "The fleet hierarchy was loaded successfully.", body = VehicleContextResponseDto),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while loading the fleet hierarchy.", body = ErrorResponseDto)
+    )
+)]
+async fn list_vehicle_context(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let fleets = state
+        .repository
+        .list_fleets_for_user(current_user.record.id)
+        .await
+        .map_err(internal_error)?;
+    let vehicles = state
+        .repository
+        .list_vehicles_for_user(current_user.record.id)
+        .await
+        .map_err(internal_error)?;
+    let vehicle_types = state
+        .repository
+        .list_vehicle_types_for_user(current_user.record.id)
+        .await
+        .map_err(internal_error)?;
+
+    let mut vehicles_by_fleet: HashMap<Uuid, Vec<VehicleRecordDto>> = HashMap::new();
+    for vehicle in vehicles {
+        vehicles_by_fleet
+            .entry(vehicle.fleet_id)
+            .or_default()
+            .push(map_vehicle_record(&vehicle));
+    }
+
+    let hierarchy = fleets
+        .into_iter()
+        .map(|fleet| {
+            let vehicles = vehicles_by_fleet.remove(&fleet.id).unwrap_or_default();
+            map_fleet_record(&fleet, vehicles)
+        })
+        .collect::<Vec<_>>();
+
+    let vehicle_types = vehicle_types
+        .iter()
+        .map(map_vehicle_type_record)
+        .collect::<Vec<_>>();
+
+    Ok((
+        StatusCode::OK,
+        Json(VehicleContextResponseDto {
+            fleets: hierarchy,
+            vehicle_types,
+        }),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/fleets",
+    tag = "netalizer_server",
+    summary = "Create a fleet",
+    request_body = CreateFleetRequestDto,
+    responses(
+        (status = 201, description = "The fleet was created successfully.", body = FleetRecordDto),
+        (status = 400, description = "The request was invalid.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while creating the fleet.", body = ErrorResponseDto)
+    )
+)]
+async fn create_fleet(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<CreateFleetRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let name = require_non_empty_text(&request.name, "name")?;
+    let slug = require_non_empty_text(&request.slug, "slug")?;
+    let fleet = state
+        .repository
+        .create_fleet(
+            current_user.record.id,
+            name,
+            slug,
+            request
+                .description
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty()),
+        )
+        .await
+        .map_err(internal_error)?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(map_fleet_record(&fleet, Vec::new())),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/fleets/{fleet_id}/users",
+    tag = "netalizer_server",
+    summary = "List fleet user access",
+    params(
+        ("fleet_id" = String, Path, description = "Persistent fleet id whose user grants should be listed.")
+    ),
+    responses(
+        (status = 200, description = "Fleet access grants were loaded successfully.", body = [ScopedUserAccessDto]),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "The caller does not have permission to manage this fleet.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while loading fleet grants.", body = ErrorResponseDto)
+    )
+)]
+async fn list_fleet_user_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(fleet_id): AxumPath<Uuid>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_fleet(fleet_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this fleet",
+        ));
+    }
+
+    let grants = state
+        .repository
+        .list_fleet_user_access(fleet_id)
+        .await
+        .map_err(internal_error)?;
+
+    Ok((
+        StatusCode::OK,
+        Json(
+            grants
+                .into_iter()
+                .map(map_scoped_user_access)
+                .collect::<ApiResult<Vec<_>>>()?,
+        ),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/fleets/{fleet_id}/users",
+    tag = "netalizer_server",
+    summary = "Grant or update fleet user access",
+    params(
+        ("fleet_id" = String, Path, description = "Persistent fleet id receiving the user grant.")
+    ),
+    request_body = GrantScopedUserAccessRequestDto,
+    responses(
+        (status = 204, description = "Fleet access was granted or updated successfully."),
+        (status = 400, description = "The request body was invalid.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "The caller does not have permission to manage this fleet.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while writing the fleet grant.", body = ErrorResponseDto)
+    )
+)]
+async fn grant_fleet_user_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(fleet_id): AxumPath<Uuid>,
+    Json(request): Json<GrantScopedUserAccessRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_fleet(fleet_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this fleet",
+        ));
+    }
+
+    let subject = request.subject.trim();
+    if subject.is_empty() {
+        return Err(bad_request_error("Member subject is required"));
+    }
+
+    let permissions = request.permissions.normalized();
+    if permissions.is_empty() {
+        return Err(bad_request_error("At least one permission must be granted"));
+    }
+
+    let target_user = state
+        .repository
+        .ensure_user(&AuthenticatedToken {
+            subject: subject.to_string(),
+            email: request.email.clone(),
+            preferred_username: request.preferred_username.clone(),
+            display_name: request.display_name.clone(),
+        })
+        .await
+        .map_err(internal_error)?;
+
+    state
+        .repository
+        .grant_fleet_user_access(
+            fleet_id,
+            target_user.id,
+            current_user.record.id,
+            map_access_policy(permissions),
+        )
+        .await
+        .map_err(internal_error)?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get,
+    path = "/fleets/{fleet_id}/teams",
+    tag = "netalizer_server",
+    summary = "List fleet team access",
+    params(
+        ("fleet_id" = String, Path, description = "Persistent fleet id whose team grants should be listed.")
+    ),
+    responses(
+        (status = 200, description = "Fleet team grants were loaded successfully.", body = [ScopedTeamAccessDto]),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "The caller does not have permission to manage this fleet.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while loading fleet team grants.", body = ErrorResponseDto)
+    )
+)]
+async fn list_fleet_team_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(fleet_id): AxumPath<Uuid>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_fleet(fleet_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this fleet",
+        ));
+    }
+
+    let grants = state
+        .repository
+        .list_fleet_team_access(fleet_id)
+        .await
+        .map_err(internal_error)?;
+
+    Ok((
+        StatusCode::OK,
+        Json(
+            grants
+                .into_iter()
+                .map(map_scoped_team_access)
+                .collect::<ApiResult<Vec<_>>>()?,
+        ),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/fleets/{fleet_id}/teams",
+    tag = "netalizer_server",
+    summary = "Grant or update fleet team access",
+    params(
+        ("fleet_id" = String, Path, description = "Persistent fleet id receiving the team grant.")
+    ),
+    request_body = GrantScopedTeamAccessRequestDto,
+    responses(
+        (status = 204, description = "Fleet team access was granted or updated successfully."),
+        (status = 400, description = "The request body was invalid.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "The caller does not have permission to manage this fleet or team.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while writing the fleet team grant.", body = ErrorResponseDto)
+    )
+)]
+async fn grant_fleet_team_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(fleet_id): AxumPath<Uuid>,
+    Json(request): Json<GrantScopedTeamAccessRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_fleet(fleet_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this fleet",
+        ));
+    }
+
+    let team_id = parse_uuid_value(&request.team_id, "teamId")?;
+    if !state
+        .repository
+        .user_can_manage_group(team_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this team",
+        ));
+    }
+
+    let permissions = request.permissions.normalized();
+    if permissions.is_empty() {
+        return Err(bad_request_error("At least one permission must be granted"));
+    }
+
+    state
+        .repository
+        .grant_fleet_team_access(
+            fleet_id,
+            team_id,
+            current_user.record.id,
+            map_access_policy(permissions),
+        )
+        .await
+        .map_err(internal_error)?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/vehicles",
+    tag = "netalizer_server",
+    summary = "Create a vehicle",
+    request_body = CreateVehicleRequestDto,
+    responses(
+        (status = 201, description = "The vehicle was created successfully.", body = VehicleRecordDto),
+        (status = 400, description = "The request was invalid.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while creating the vehicle.", body = ErrorResponseDto)
+    )
+)]
+async fn create_vehicle(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<CreateVehicleRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let fleet_id = parse_uuid_value(&request.fleet_id, "fleetId")?;
+    let vehicle_type_id = parse_uuid_value(&request.vehicle_type_id, "vehicleTypeId")?;
+    if !state
+        .repository
+        .user_can_write_fleet(fleet_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to add vehicles to this fleet",
+        ));
+    }
+    if state
+        .repository
+        .get_vehicle_type(vehicle_type_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+        .is_none()
+    {
+        return Err(bad_request_error("Selected vehicle type was not found"));
+    }
+    let name = require_non_empty_text(&request.name, "name")?;
+    let slug = require_non_empty_text(&request.slug, "slug")?;
+    let vehicle = state
+        .repository
+        .create_vehicle(
+            current_user.record.id,
+            fleet_id,
+            vehicle_type_id,
+            name,
+            slug,
+            request
+                .description
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty()),
+        )
+        .await
+        .map_err(internal_error)?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(map_vehicle_record(&vehicle)),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/vehicles/{vehicle_id}/users",
+    tag = "netalizer_server",
+    summary = "List vehicle user access",
+    params(
+        ("vehicle_id" = String, Path, description = "Persistent vehicle id whose user grants should be listed.")
+    ),
+    responses(
+        (status = 200, description = "Vehicle access grants were loaded successfully.", body = [ScopedUserAccessDto]),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "The caller does not have permission to manage this vehicle.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while loading vehicle grants.", body = ErrorResponseDto)
+    )
+)]
+async fn list_vehicle_user_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(vehicle_id): AxumPath<Uuid>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_vehicle(vehicle_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this vehicle",
+        ));
+    }
+
+    let grants = state
+        .repository
+        .list_vehicle_user_access(vehicle_id)
+        .await
+        .map_err(internal_error)?;
+
+    Ok((
+        StatusCode::OK,
+        Json(
+            grants
+                .into_iter()
+                .map(map_scoped_user_access)
+                .collect::<ApiResult<Vec<_>>>()?,
+        ),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/vehicles/{vehicle_id}/users",
+    tag = "netalizer_server",
+    summary = "Grant or update vehicle user access",
+    params(
+        ("vehicle_id" = String, Path, description = "Persistent vehicle id receiving the user grant.")
+    ),
+    request_body = GrantScopedUserAccessRequestDto,
+    responses(
+        (status = 204, description = "Vehicle access was granted or updated successfully."),
+        (status = 400, description = "The request body was invalid.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "The caller does not have permission to manage this vehicle.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while writing the vehicle grant.", body = ErrorResponseDto)
+    )
+)]
+async fn grant_vehicle_user_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(vehicle_id): AxumPath<Uuid>,
+    Json(request): Json<GrantScopedUserAccessRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_vehicle(vehicle_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this vehicle",
+        ));
+    }
+
+    let subject = request.subject.trim();
+    if subject.is_empty() {
+        return Err(bad_request_error("Member subject is required"));
+    }
+
+    let permissions = request.permissions.normalized();
+    if permissions.is_empty() {
+        return Err(bad_request_error("At least one permission must be granted"));
+    }
+
+    let target_user = state
+        .repository
+        .ensure_user(&AuthenticatedToken {
+            subject: subject.to_string(),
+            email: request.email.clone(),
+            preferred_username: request.preferred_username.clone(),
+            display_name: request.display_name.clone(),
+        })
+        .await
+        .map_err(internal_error)?;
+
+    state
+        .repository
+        .grant_vehicle_user_access(
+            vehicle_id,
+            target_user.id,
+            current_user.record.id,
+            map_access_policy(permissions),
+        )
+        .await
+        .map_err(internal_error)?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get,
+    path = "/vehicles/{vehicle_id}/teams",
+    tag = "netalizer_server",
+    summary = "List vehicle team access",
+    params(
+        ("vehicle_id" = String, Path, description = "Persistent vehicle id whose team grants should be listed.")
+    ),
+    responses(
+        (status = 200, description = "Vehicle team grants were loaded successfully.", body = [ScopedTeamAccessDto]),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "The caller does not have permission to manage this vehicle.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while loading vehicle team grants.", body = ErrorResponseDto)
+    )
+)]
+async fn list_vehicle_team_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(vehicle_id): AxumPath<Uuid>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_vehicle(vehicle_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this vehicle",
+        ));
+    }
+
+    let grants = state
+        .repository
+        .list_vehicle_team_access(vehicle_id)
+        .await
+        .map_err(internal_error)?;
+
+    Ok((
+        StatusCode::OK,
+        Json(
+            grants
+                .into_iter()
+                .map(map_scoped_team_access)
+                .collect::<ApiResult<Vec<_>>>()?,
+        ),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/vehicles/{vehicle_id}/teams",
+    tag = "netalizer_server",
+    summary = "Grant or update vehicle team access",
+    params(
+        ("vehicle_id" = String, Path, description = "Persistent vehicle id receiving the team grant.")
+    ),
+    request_body = GrantScopedTeamAccessRequestDto,
+    responses(
+        (status = 204, description = "Vehicle team access was granted or updated successfully."),
+        (status = 400, description = "The request body was invalid.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "The caller does not have permission to manage this vehicle or team.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while writing the vehicle team grant.", body = ErrorResponseDto)
+    )
+)]
+async fn grant_vehicle_team_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(vehicle_id): AxumPath<Uuid>,
+    Json(request): Json<GrantScopedTeamAccessRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_vehicle(vehicle_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this vehicle",
+        ));
+    }
+
+    let team_id = parse_uuid_value(&request.team_id, "teamId")?;
+    if !state
+        .repository
+        .user_can_manage_group(team_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this team",
+        ));
+    }
+
+    let permissions = request.permissions.normalized();
+    if permissions.is_empty() {
+        return Err(bad_request_error("At least one permission must be granted"));
+    }
+
+    state
+        .repository
+        .grant_vehicle_team_access(
+            vehicle_id,
+            team_id,
+            current_user.record.id,
+            map_access_policy(permissions),
+        )
+        .await
+        .map_err(internal_error)?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/vehicle-types",
+    tag = "netalizer_server",
+    summary = "Create a vehicle type",
+    request_body = CreateVehicleTypeRequestDto,
+    responses(
+        (status = 201, description = "The vehicle type was created successfully.", body = VehicleTypeRecordDto),
+        (status = 400, description = "The request was invalid.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while creating the vehicle type.", body = ErrorResponseDto)
+    )
+)]
+async fn create_vehicle_type(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<CreateVehicleTypeRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let name = require_non_empty_text(&request.name, "name")?;
+    let slug = require_non_empty_text(&request.slug, "slug")?;
+    let vehicle_type = state
+        .repository
+        .create_vehicle_type(
+            current_user.record.id,
+            name,
+            slug,
+            request
+                .description
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty()),
+        )
+        .await
+        .map_err(internal_error)?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(map_vehicle_type_record(&vehicle_type)),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/vehicle-types",
+    tag = "netalizer_server",
+    summary = "List vehicle types",
+    responses(
+        (status = 200, description = "Vehicle types were listed successfully.", body = [VehicleTypeRecordDto]),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while loading vehicle types.", body = ErrorResponseDto)
+    )
+)]
+async fn list_vehicle_types(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let vehicle_types = state
+        .repository
+        .list_vehicle_types_for_user(current_user.record.id)
+        .await
+        .map_err(internal_error)?;
+    let response = vehicle_types
+        .iter()
+        .map(map_vehicle_type_record)
+        .collect::<Vec<_>>();
+    Ok((StatusCode::OK, Json(response)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/vehicle-types/{vehicle_type_id}/users",
+    tag = "netalizer_server",
+    summary = "List vehicle type user access",
+    params(
+        ("vehicle_type_id" = String, Path, description = "Vehicle type id whose user grants should be listed.")
+    ),
+    responses(
+        (status = 200, description = "Grants loaded successfully.", body = [ScopedUserAccessDto]),
+        (status = 401, description = "Not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "Not allowed to manage this vehicle type.", body = ErrorResponseDto),
+        (status = 500, description = "Service failed.", body = ErrorResponseDto)
+    )
+)]
+async fn list_vehicle_type_user_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(vehicle_type_id): AxumPath<Uuid>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_vehicle_type(vehicle_type_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this vehicle type",
+        ));
+    }
+    let grants = state
+        .repository
+        .list_vehicle_type_user_access(vehicle_type_id)
+        .await
+        .map_err(internal_error)?;
+    Ok((
+        StatusCode::OK,
+        Json(
+            grants
+                .into_iter()
+                .map(map_scoped_user_access)
+                .collect::<ApiResult<Vec<_>>>()?,
+        ),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/vehicle-types/{vehicle_type_id}/users",
+    tag = "netalizer_server",
+    summary = "Grant or update vehicle type user access",
+    params(
+        ("vehicle_type_id" = String, Path, description = "Vehicle type id receiving the grant.")
+    ),
+    request_body = GrantScopedUserAccessRequestDto,
+    responses(
+        (status = 204, description = "Grant updated successfully."),
+        (status = 400, description = "Invalid request body.", body = ErrorResponseDto),
+        (status = 401, description = "Not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "Not allowed.", body = ErrorResponseDto),
+        (status = 500, description = "Service failed.", body = ErrorResponseDto)
+    )
+)]
+async fn grant_vehicle_type_user_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(vehicle_type_id): AxumPath<Uuid>,
+    Json(request): Json<GrantScopedUserAccessRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_vehicle_type(vehicle_type_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this vehicle type",
+        ));
+    }
+    let subject = request.subject.trim();
+    if subject.is_empty() {
+        return Err(bad_request_error("Member subject is required"));
+    }
+    let permissions = request.permissions.normalized();
+    if permissions.is_empty() {
+        return Err(bad_request_error("At least one permission must be granted"));
+    }
+    let target_user = state
+        .repository
+        .ensure_user(&AuthenticatedToken {
+            subject: subject.to_string(),
+            email: request.email.clone(),
+            preferred_username: request.preferred_username.clone(),
+            display_name: request.display_name.clone(),
+        })
+        .await
+        .map_err(internal_error)?;
+    state
+        .repository
+        .grant_vehicle_type_user_access(
+            vehicle_type_id,
+            target_user.id,
+            current_user.record.id,
+            map_access_policy(permissions),
+        )
+        .await
+        .map_err(internal_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get,
+    path = "/vehicle-types/{vehicle_type_id}/teams",
+    tag = "netalizer_server",
+    summary = "List vehicle type team access",
+    params(
+        ("vehicle_type_id" = String, Path, description = "Vehicle type id whose team grants should be listed.")
+    ),
+    responses(
+        (status = 200, description = "Grants loaded successfully.", body = [ScopedTeamAccessDto]),
+        (status = 401, description = "Not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "Not allowed.", body = ErrorResponseDto),
+        (status = 500, description = "Service failed.", body = ErrorResponseDto)
+    )
+)]
+async fn list_vehicle_type_team_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(vehicle_type_id): AxumPath<Uuid>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_vehicle_type(vehicle_type_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this vehicle type",
+        ));
+    }
+    let grants = state
+        .repository
+        .list_vehicle_type_team_access(vehicle_type_id)
+        .await
+        .map_err(internal_error)?;
+    Ok((
+        StatusCode::OK,
+        Json(
+            grants
+                .into_iter()
+                .map(map_scoped_team_access)
+                .collect::<ApiResult<Vec<_>>>()?,
+        ),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/vehicle-types/{vehicle_type_id}/teams",
+    tag = "netalizer_server",
+    summary = "Grant or update vehicle type team access",
+    params(
+        ("vehicle_type_id" = String, Path, description = "Vehicle type id receiving the grant.")
+    ),
+    request_body = GrantScopedTeamAccessRequestDto,
+    responses(
+        (status = 204, description = "Grant updated successfully."),
+        (status = 400, description = "Invalid request body.", body = ErrorResponseDto),
+        (status = 401, description = "Not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "Not allowed.", body = ErrorResponseDto),
+        (status = 500, description = "Service failed.", body = ErrorResponseDto)
+    )
+)]
+async fn grant_vehicle_type_team_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(vehicle_type_id): AxumPath<Uuid>,
+    Json(request): Json<GrantScopedTeamAccessRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_vehicle_type(vehicle_type_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this vehicle type",
+        ));
+    }
+    let team_id = parse_uuid_value(&request.team_id, "teamId")?;
+    if !state
+        .repository
+        .user_can_manage_group(team_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this team",
+        ));
+    }
+    let permissions = request.permissions.normalized();
+    if permissions.is_empty() {
+        return Err(bad_request_error("At least one permission must be granted"));
+    }
+    state
+        .repository
+        .grant_vehicle_type_team_access(
+            vehicle_type_id,
+            team_id,
+            current_user.record.id,
+            map_access_policy(permissions),
+        )
+        .await
+        .map_err(internal_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get,
+    path = "/databases",
+    tag = "netalizer_server",
+    summary = "List protocol databases",
+    description = "Returns the authenticated caller's uploaded protocol databases, currently focused on DBC files used during capture decode.",
+    responses(
+        (status = 200, description = "Protocol databases were listed successfully.", body = [ProtocolDatabaseRecordDto]),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while loading protocol databases.", body = ErrorResponseDto)
+    )
+)]
+async fn list_databases(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let databases = state
+        .repository
+        .list_protocol_databases(current_user.record.id)
+        .await
+        .map_err(internal_error)?;
+
+    let mut records = enumerate_builtin_protocols(state.protocol_root.as_ref().as_path());
+    records.extend(databases.iter().map(map_protocol_database_record));
+
+    Ok((StatusCode::OK, Json(records)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/databases",
+    tag = "netalizer_server",
+    summary = "Upload a protocol database",
+    description = "Stores a protocol database file, currently DBC-focused, so future capture decodes for the authenticated caller can use it automatically.",
+    request_body(
+        content = UploadProtocolDatabaseRequestDto,
+        content_type = "multipart/form-data",
+        description = "Multipart form-data payload containing the database file in the `file` field."
+    ),
+    responses(
+        (status = 201, description = "The protocol database was uploaded successfully.", body = UploadProtocolDatabaseResponseDto),
+        (status = 400, description = "The upload request was invalid or the file type is unsupported.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while persisting the protocol database.", body = ErrorResponseDto)
+    )
+)]
+async fn upload_database(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    multipart: Multipart,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let upload = read_multipart_upload(multipart).await?;
+
+    let extension = Path::new(&upload.file.file_name)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.to_ascii_lowercase());
+    let file_kind = match extension.as_deref() {
+        Some("dbc") => "dbc",
+        Some("vsdb") => "vsdb",
+        Some("yml") | Some("yaml") => "andf",
+        _ => {
+            return Err(bad_request_error(
+                "Only .dbc, .vsdb, .yml, and .yaml protocol files are supported right now",
+            ));
+        }
+    };
+    let protocol_scope =
+        resolve_protocol_scope(&state, current_user.record.id, &upload.fields).await?;
+
+    let object_id = Uuid::new_v4();
+    let checksum_sha256 = sha256_hex(&upload.file.bytes);
+    let s3_key = state
+        .storage
+        .put_protocol_database(
+            &current_user.record.external_subject,
+            object_id,
+            &upload.file.file_name,
+            &upload.file.bytes,
+        )
+        .await
+        .map_err(internal_error)?;
+
+    let database = state
+        .repository
+        .create_protocol_database(
+            current_user.record.id,
+            &upload.file.file_name,
+            upload.file.content_type.as_deref(),
+            upload.file.bytes.len() as i64,
+            state.storage.bucket(),
+            &s3_key,
+            &checksum_sha256,
+            file_kind,
+            &protocol_scope.scope_kind,
+            protocol_scope.vehicle_type_id,
+        )
+        .await
+        .map_err(internal_error)?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(UploadProtocolDatabaseResponseDto {
+            database: map_protocol_database_record(&database),
+        }),
+    ))
+}
+
+async fn get_database_content(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(database_id): AxumPath<String>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+
+    if let Some(relative) = database_id.strip_prefix("builtin:") {
+        let root = state.protocol_root.as_ref().as_path();
+        let candidate = root.join(relative);
+        let canonical_root = root.canonicalize().map_err(internal_error)?;
+        let canonical = candidate
+            .canonicalize()
+            .map_err(|_| not_found_error("Builtin protocol not found"))?;
+        if !canonical.starts_with(&canonical_root) {
+            return Err(not_found_error("Builtin protocol not found"));
+        }
+        let bytes = std::fs::read(&canonical).map_err(internal_error)?;
+        let name = canonical
+            .file_name()
+            .map(|value| value.to_string_lossy().into_owned())
+            .unwrap_or_else(|| relative.to_string());
+        return Ok((
+            StatusCode::OK,
+            [
+                (
+                    axum::http::header::CONTENT_TYPE,
+                    "text/plain; charset=utf-8".to_string(),
+                ),
+                (
+                    axum::http::header::CONTENT_DISPOSITION,
+                    format!("inline; filename=\"{name}\""),
+                ),
+            ],
+            bytes,
+        ));
+    }
+
+    let database_uuid =
+        Uuid::parse_str(&database_id).map_err(|_| bad_request_error("Invalid protocol id"))?;
+    let database = state
+        .repository
+        .get_protocol_database(database_uuid, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Protocol not found"))?;
+    let bytes = state
+        .storage
+        .get_protocol_database(&database.s3_key)
+        .await
+        .map_err(internal_error)?;
+
+    Ok((
+        StatusCode::OK,
+        [
+            (
+                axum::http::header::CONTENT_TYPE,
+                database
+                    .content_type
+                    .clone()
+                    .unwrap_or_else(|| "application/octet-stream".to_string()),
+            ),
+            (
+                axum::http::header::CONTENT_DISPOSITION,
+                format!("inline; filename=\"{}\"", database.name),
+            ),
+        ],
+        bytes.to_vec(),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/captures",
+    tag = "netalizer_server",
+    summary = "List accessible captures",
+    description = "Returns every persisted capture the authenticated caller can access, including captures they own directly and captures made visible through group grants.",
+    responses(
+        (status = 200, description = "Capture listing succeeded. Each item includes identity, file metadata, message totals, cached decode-sector counts, and the caller's effective permission for that capture.", body = [CaptureRecordDto]),
+        (status = 401, description = "The caller was not authenticated, so the service could not determine which persisted captures should be visible.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed to load the caller's accessible captures from the repository.", body = ErrorResponseDto)
+    )
+)]
+async fn list_captures(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let captures = state
+        .repository
+        .list_accessible_captures(current_user.record.id)
+        .await
+        .map_err(internal_error)?;
+
+    let response = captures.iter().map(map_capture_record).collect::<Vec<_>>();
+    Ok((StatusCode::OK, Json(response)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/captures/{capture_id}",
+    tag = "netalizer_server",
+    summary = "Delete a persisted capture",
+    description = "Deletes a persisted capture owned by the authenticated caller, including its raw object, cached decoded sectors, and metadata records.",
+    params(
+        ("capture_id" = String, Path, description = "Persistent capture id to delete.")
+    ),
+    responses(
+        (status = 204, description = "The capture was deleted successfully. No response body is returned."),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "Only the capture owner may delete the capture.", body = ErrorResponseDto),
+        (status = 404, description = "No persisted capture matching the supplied id was found for the caller.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while deleting raw objects, decoded sectors, or metadata.", body = ErrorResponseDto)
+    )
+)]
+async fn delete_capture(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(capture_id): AxumPath<Uuid>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let capture = state
+        .repository
+        .get_accessible_capture(capture_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Capture not found or not accessible"))?;
+
+    if capture.effective_permission != "owner" {
+        return Err(forbidden_error(
+            "Only the capture owner can delete this capture",
+        ));
+    }
+
+    let sectors = state
+        .repository
+        .list_capture_decode_sectors(capture_id)
+        .await
+        .map_err(internal_error)?;
+
+    for sector in sectors {
+        state
+            .storage
+            .delete_object(&sector.s3_key)
+            .await
+            .map_err(internal_error)?;
+    }
+
+    state
+        .storage
+        .delete_capture(&capture.s3_key)
+        .await
+        .map_err(internal_error)?;
+
+    let deleted = state
+        .repository
+        .delete_capture(capture_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?;
+
+    if !deleted {
+        return Err(not_found_error("Capture not found or not accessible"));
+    }
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get,
+    path = "/captures/{capture_id}/parsed",
+    tag = "netalizer_server",
+    summary = "Return a fully materialized persisted capture",
+    description = "Loads a persisted capture and returns every decoded message in a single response. This route is only suitable for smaller captures; larger captures must be consumed through the paged messages endpoint.",
+    params(
+        ("capture_id" = String, Path, description = "Persistent capture id to fully materialize into a single response.")
+    ),
+    responses(
+        (status = 200, description = "The persisted capture was loaded successfully and returned as a single fully decoded response, including every parsed message and protocol summary.", body = ParsedCaptureDto),
+        (status = 400, description = "The capture exists but is too large for a single-response materialization. Clients should switch to `/captures/{capture_id}/messages` with paging parameters.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated, so the service could not authorize access to the persisted capture.", body = ErrorResponseDto),
+        (status = 404, description = "No persisted capture matching the supplied id was found for the caller, or the caller lacks permission to access it.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while loading decoded sectors from storage or constructing the full parsed capture response.", body = ErrorResponseDto)
+    )
+)]
+async fn parse_saved_capture(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(capture_id): AxumPath<Uuid>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let capture = state
+        .repository
+        .get_accessible_capture(capture_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Capture not found or not accessible"))?;
+
+    if capture.total_message_count as usize > MAX_FULL_CAPTURE_MESSAGES {
+        return Err(bad_request_error(
+            "Capture is too large to return in one response; use /captures/:capture_id/messages with offset and limit",
+        ));
+    }
+
+    let sectors = ensure_capture_decode_sectors(&state, &capture, current_user.record.id).await?;
+    let mut messages = Vec::new();
+    let mut signal_formats = BTreeMap::new();
+    for sector in sectors {
+        let stored: StoredDecodedSector = state
+            .storage
+            .get_json(&sector.s3_key)
+            .await
+            .map_err(internal_error)?;
+        merge_signal_formats(&mut signal_formats, &stored.signal_formats);
+        messages.extend(stored.messages);
+    }
+
+    let protocols = protocol_summaries_from_sector_index(&state, capture.id, &messages, None)
+        .await
+        .map_err(internal_error)?;
+
+    let parsed_capture = ParsedCaptureDto {
+        id: capture.id.to_string(),
+        file_name: capture.file_name.clone(),
+        file_size: capture.file_size as usize,
+        ingested_at: capture.uploaded_at.to_rfc3339(),
+        signal_formats,
+        messages,
+        protocols,
+    };
+
+    Ok((StatusCode::OK, Json(parsed_capture)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/captures/{capture_id}/messages",
+    tag = "netalizer_server",
+    summary = "Page through decoded messages for a persisted capture",
+    description = "Returns a filtered window of decoded messages for a persisted capture. The response includes totals, active filters, protocol summaries, and `nextOffset` so clients can implement incremental loading, jump-to, and server-side search.",
+    params(
+        ("capture_id" = String, Path, description = "Persistent capture id to page through decoded messages for."),
+        ("offset" = Option<usize>, Query, description = "Zero-based offset into the filtered message set."),
+        ("limit" = Option<usize>, Query, description = "Maximum number of messages to return. Values are capped server-side."),
+        ("query" = Option<String>, Query, description = "Optional free-text query matched against indexed sector search text."),
+        ("protocol" = Option<String>, Query, description = "Optional top-level protocol filter such as TCP, UDP, or IPV4."),
+        ("source" = Option<String>, Query, description = "Optional comma-separated source endpoint values such as 192.168.0.1 or aa:bb:cc:dd:ee:ff."),
+        ("destination" = Option<String>, Query, description = "Optional comma-separated destination endpoint values such as 192.168.0.10 or ff:ff:ff:ff:ff:ff."),
+        ("expression" = Option<String>, Query, description = "Optional boolean-like expression evaluated server-side against each message's flattened signals.")
+    ),
+    responses(
+        (status = 200, description = "The requested page was loaded successfully. The response includes the current page of messages, total matching counts, protocol histogram data, the applied filters, and the next offset when more results remain.", body = ParsedCaptureMessagesPageDto),
+        (status = 401, description = "The caller was not authenticated, so the service could not authorize paged access to the capture.", body = ErrorResponseDto),
+        (status = 404, description = "No persisted capture matching the supplied id was found for the caller, or the caller lacks permission to access it.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while reading filtered sector metadata, loading cached decoded sectors, or constructing the paged message response.", body = ErrorResponseDto)
+    )
+)]
+async fn list_capture_messages(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(capture_id): AxumPath<Uuid>,
+    Query(query): Query<CaptureMessagesQuery>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let capture = state
+        .repository
+        .get_accessible_capture(capture_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Capture not found or not accessible"))?;
+    let sectors = ensure_capture_decode_sectors(&state, &capture, current_user.record.id).await?;
+    let normalized = normalize_capture_messages_query(query);
+
+    let protocols = protocol_summaries_from_sector_metadata(&sectors);
+    let filtered_sectors = state
+        .repository
+        .list_capture_decode_sectors_filtered(
+            capture.id,
+            normalized.protocol.as_deref(),
+            normalized.query.as_deref(),
+        )
+        .await
+        .map_err(internal_error)?;
+    let page =
+        load_capture_messages_page(&state, &capture, &filtered_sectors, &protocols, &normalized)
+            .await?;
+
+    Ok((StatusCode::OK, Json(page)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/teams",
+    tag = "netalizer_server",
+    summary = "Create a team",
+    description = "Creates a new team owned by the authenticated caller. The creator is added as the initial owner and the response returns the fully populated team record, including the starting membership roster.",
+    request_body(
+        content = CreateTeamRequestDto,
+        description = "JSON body describing the team to create, including a required human-readable name and optional slug and description fields."
+    ),
+    responses(
+        (status = 201, description = "The team was created successfully. The response includes the persisted team id, slug, membership role for the caller, and the initial member list containing the owner.", body = TeamDto),
+        (status = 400, description = "The request body was invalid, such as a missing or blank team name after trimming.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated, so the service could not create a team tied to a user identity.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while creating the team or loading its initial membership state from the repository.", body = ErrorResponseDto)
+    )
+)]
+async fn create_team(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<CreateTeamRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let name = request.name.trim();
+    if name.is_empty() {
+        return Err(bad_request_error("Team name is required"));
+    }
+
+    let requested_slug = request.slug.as_deref().unwrap_or(name);
+    let slug = slugify(requested_slug);
+    let team = state
+        .repository
+        .create_group(
+            current_user.record.id,
+            name,
+            &slug,
+            request.description.as_deref(),
+        )
+        .await
+        .map_err(internal_error)?;
+
+    let members = state
+        .repository
+        .list_group_members(team.id)
+        .await
+        .map_err(internal_error)?;
+
+    Ok((StatusCode::CREATED, Json(map_team(team, members)?)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/teams",
+    tag = "netalizer_server",
+    summary = "List teams for the current user",
+    description = "Returns every team the authenticated caller belongs to, including the caller's membership role and the current team member roster.",
+    responses(
+        (status = 200, description = "Team listing succeeded. Each team includes its persisted metadata, the caller's membership role, and the currently resolved set of team members.", body = [TeamDto]),
+        (status = 401, description = "The caller was not authenticated, so the service could not determine which teams should be visible.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while loading team memberships or member rosters from the repository.", body = ErrorResponseDto)
+    )
+)]
+async fn list_teams(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let teams = state
+        .repository
+        .list_groups_for_user(current_user.record.id)
+        .await
+        .map_err(internal_error)?;
+
+    let mut response = Vec::with_capacity(teams.len());
+    for team in teams {
+        let members = state
+            .repository
+            .list_group_members(team.id)
+            .await
+            .map_err(internal_error)?;
+        response.push(map_team(team, members)?);
+    }
+
+    Ok((StatusCode::OK, Json(response)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/teams/{team_id}/members",
+    tag = "netalizer_server",
+    summary = "Add a member to a team",
+    description = "Adds or updates a user membership for the target team. The caller must be allowed to manage the team, and the request may include optional identity fields used to seed or refresh the known user profile.",
+    params(
+        ("team_id" = String, Path, description = "Persistent team id to add a member to.")
+    ),
+    request_body(
+        content = AddTeamMemberRequestDto,
+        description = "JSON body describing the user to add to the team, including the required subject and the role that should be granted within the team."
+    ),
+    responses(
+        (status = 204, description = "The membership mutation succeeded. No response body is returned when the member was added or updated successfully."),
+        (status = 400, description = "The request body was invalid, such as a missing or blank member subject.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated, so the service could not authorize a team membership change.", body = ErrorResponseDto),
+        (status = 403, description = "The caller does not have sufficient permissions to manage the specified team.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while ensuring the target user exists or while writing the membership update to the repository.", body = ErrorResponseDto)
+    )
+)]
+async fn add_team_member(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(team_id): AxumPath<Uuid>,
+    Json(request): Json<AddTeamMemberRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_group(team_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this team",
+        ));
+    }
+
+    let subject = request.subject.trim();
+    if subject.is_empty() {
+        return Err(bad_request_error("Member subject is required"));
+    }
+
+    let target_user = state
+        .repository
+        .ensure_user(&AuthenticatedToken {
+            subject: subject.to_string(),
+            email: request.email.clone(),
+            preferred_username: request.preferred_username.clone(),
+            display_name: request.display_name.clone(),
+        })
+        .await
+        .map_err(internal_error)?;
+
+    state
+        .repository
+        .add_group_member(team_id, target_user.id, request.role.as_db_value())
+        .await
+        .map_err(internal_error)?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/groups",
+    tag = "netalizer_server",
+    summary = "Create a collaboration group",
+    description = "Creates a new group owned by the authenticated caller. The creator is added as the initial owner and the response returns the fully populated group record, including the starting membership roster.",
+    request_body(
+        content = CreateGroupRequestDto,
+        description = "JSON body describing the group to create, including a required human-readable name and optional slug and description fields."
+    ),
+    responses(
+        (status = 201, description = "The group was created successfully. The response includes the persisted group id, slug, membership role for the caller, and the initial member list containing the owner.", body = GroupDto),
+        (status = 400, description = "The request body was invalid, such as a missing or blank group name after trimming.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated, so the service could not create a group tied to a user identity.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while creating the group or loading its initial membership state from the repository.", body = ErrorResponseDto)
+    )
+)]
+async fn create_group(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<CreateGroupRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let name = request.name.trim();
+    if name.is_empty() {
+        return Err(bad_request_error("Group name is required"));
+    }
+
+    let requested_slug = request.slug.as_deref().unwrap_or(name);
+    let slug = slugify(requested_slug);
+    let group = state
+        .repository
+        .create_group(
+            current_user.record.id,
+            name,
+            &slug,
+            request.description.as_deref(),
+        )
+        .await
+        .map_err(internal_error)?;
+
+    let members = state
+        .repository
+        .list_group_members(group.id)
+        .await
+        .map_err(internal_error)?;
+
+    Ok((StatusCode::CREATED, Json(map_group(group, members)?)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/groups",
+    tag = "netalizer_server",
+    summary = "List groups for the current user",
+    description = "Returns every collaboration group the authenticated caller belongs to, including the caller's membership role and the current group member roster.",
+    responses(
+        (status = 200, description = "Group listing succeeded. Each group includes its persisted metadata, the caller's membership role, and the currently resolved set of group members.", body = [GroupDto]),
+        (status = 401, description = "The caller was not authenticated, so the service could not determine which groups should be visible.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while loading group memberships or member rosters from the repository.", body = ErrorResponseDto)
+    )
+)]
+async fn list_groups(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let groups = state
+        .repository
+        .list_groups_for_user(current_user.record.id)
+        .await
+        .map_err(internal_error)?;
+
+    let mut response = Vec::with_capacity(groups.len());
+    for group in groups {
+        let members = state
+            .repository
+            .list_group_members(group.id)
+            .await
+            .map_err(internal_error)?;
+        response.push(map_group(group, members)?);
+    }
+
+    Ok((StatusCode::OK, Json(response)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/groups/{group_id}/members",
+    tag = "netalizer_server",
+    summary = "Add a member to a group",
+    description = "Adds or updates a user membership for the target group. The caller must be allowed to manage the group, and the request may include optional identity fields used to seed or refresh the known user profile.",
+    params(
+        ("group_id" = String, Path, description = "Persistent group id to add a member to.")
+    ),
+    request_body(
+        content = AddGroupMemberRequestDto,
+        description = "JSON body describing the user to add to the group, including the required subject and the role that should be granted within the group."
+    ),
+    responses(
+        (status = 204, description = "The membership mutation succeeded. No response body is returned when the member was added or updated successfully."),
+        (status = 400, description = "The request body was invalid, such as a missing or blank member subject.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated, so the service could not authorize a group membership change.", body = ErrorResponseDto),
+        (status = 403, description = "The caller does not have sufficient permissions to manage the specified group.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while ensuring the target user exists or while writing the membership update to the repository.", body = ErrorResponseDto)
+    )
+)]
+async fn add_group_member(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(group_id): AxumPath<Uuid>,
+    Json(request): Json<AddGroupMemberRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    if !state
+        .repository
+        .user_can_manage_group(group_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You do not have permission to manage this group",
+        ));
+    }
+
+    let subject = request.subject.trim();
+    if subject.is_empty() {
+        return Err(bad_request_error("Member subject is required"));
+    }
+
+    let target_user = state
+        .repository
+        .ensure_user(&AuthenticatedToken {
+            subject: subject.to_string(),
+            email: request.email.clone(),
+            preferred_username: request.preferred_username.clone(),
+            display_name: request.display_name.clone(),
+        })
+        .await
+        .map_err(internal_error)?;
+
+    state
+        .repository
+        .add_group_member(group_id, target_user.id, request.role.as_db_value())
+        .await
+        .map_err(internal_error)?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/captures/{capture_id}/shares/groups",
+    tag = "netalizer_server",
+    summary = "Share a capture with a group",
+    description = "Creates or updates a group grant for a persisted capture. The caller must own the capture and also be able to manage the target group in order to assign a permission level.",
+    params(
+        ("capture_id" = String, Path, description = "Persistent capture id to share with a group.")
+    ),
+    request_body(
+        content = ShareCaptureWithGroupRequestDto,
+        description = "JSON body naming the target group and the permission level that group should receive for the persisted capture."
+    ),
+    responses(
+        (status = 201, description = "The share grant was created successfully. The response includes the capture id, target group id and name, granted permission level, and the timestamp of the resulting grant record.", body = CaptureGroupGrantDto),
+        (status = 400, description = "The request body was invalid, such as a malformed group id or unsupported permission payload.", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated, so the service could not authorize capture sharing.", body = ErrorResponseDto),
+        (status = 403, description = "The caller either does not own the capture or lacks permission to manage the target group.", body = ErrorResponseDto),
+        (status = 500, description = "The service failed while creating or updating the persisted capture-to-group grant in the repository.", body = ErrorResponseDto)
+    )
+)]
+async fn share_capture_with_group(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(capture_id): AxumPath<Uuid>,
+    Json(request): Json<ShareCaptureWithGroupRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let group_id = Uuid::parse_str(&request.group_id)
+        .map_err(|_| bad_request_error("groupId must be a valid UUID"))?;
+
+    if !state
+        .repository
+        .user_owns_capture(capture_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "Only the capture owner can share this capture",
+        ));
+    }
+
+    if !state
+        .repository
+        .user_can_manage_group(group_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(forbidden_error(
+            "You must be a group owner or admin to share captures to this group",
+        ));
+    }
+
+    let grant = state
+        .repository
+        .share_capture_with_group(
+            capture_id,
+            group_id,
+            current_user.record.id,
+            request.permission.as_db_value(),
+        )
+        .await
+        .map_err(internal_error)?;
+
+    let permission = PermissionLevelDto::from_db_value(&grant.permission)
+        .ok_or_else(|| internal_error("Unexpected permission value in database"))?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(CaptureGroupGrantDto {
+            capture_id: grant.capture_id.to_string(),
+            group_id: grant.group_id.to_string(),
+            group_name: grant.group_name,
+            permission,
+            granted_at: grant.granted_at.to_rfc3339(),
+        }),
+    ))
+}
+
+fn build_message_parser(protocol_root: &Path) -> Result<MessageParser> {
+    let mut parser = MessageParser::new().context("Failed to initialize MessageParser")?;
+    load_protocol_dir(protocol_root, &mut parser)?;
+    Ok(parser)
+}
+
+async fn build_message_parser_for_user(state: &AppState, user_id: Uuid) -> Result<MessageParser> {
+    build_message_parser_for_scope(state, user_id, VehicleScopeContext::default()).await
+}
+
+async fn build_message_parser_for_scope(
+    state: &AppState,
+    user_id: Uuid,
+    scope: VehicleScopeContext,
+) -> Result<MessageParser> {
+    let mut parser = build_message_parser(state.protocol_root.as_ref().as_path())?;
+    let databases = select_effective_protocol_databases(
+        state.repository.list_protocol_databases(user_id).await?,
+        scope,
+    );
+
+    for database in databases {
+        let bytes = state
+            .storage
+            .get_protocol_database(&database.s3_key)
+            .await?;
+        let suffix = match database.file_kind.as_str() {
+            "dbc" => ".dbc",
+            "vsdb" => ".vsdb",
+            _ => ".yml",
+        };
+        let mut file = TempFileBuilder::new()
+            .prefix("netalizer-protocol-")
+            .suffix(suffix)
+            .tempfile()?;
+        file.write_all(bytes.as_ref())?;
+        file.flush()?;
+        parser.load_file(file.path().to_path_buf())?;
+    }
+
+    Ok(parser)
+}
+
+fn select_effective_protocol_databases(
+    databases: Vec<DbProtocolDatabase>,
+    scope: VehicleScopeContext,
+) -> Vec<DbProtocolDatabase> {
+    let mut matched = databases
+        .into_iter()
+        .filter(|database| protocol_database_matches_scope(database, scope))
+        .collect::<Vec<_>>();
+
+    matched.sort_by(|left, right| {
+        protocol_scope_rank(left.scope_kind.as_str())
+            .cmp(&protocol_scope_rank(right.scope_kind.as_str()))
+            .then(left.uploaded_at.cmp(&right.uploaded_at))
+    });
+
+    matched
+}
+
+fn protocol_database_matches_scope(
+    database: &DbProtocolDatabase,
+    scope: VehicleScopeContext,
+) -> bool {
+    match database.scope_kind.as_str() {
+        "user" => true,
+        "vehicle_type" => scope
+            .vehicle_type_id
+            .is_some_and(|vehicle_type_id| database.vehicle_type_id == Some(vehicle_type_id)),
+        _ => false,
+    }
+}
+
+fn protocol_scope_rank(scope_kind: &str) -> u8 {
+    match scope_kind {
+        "user" => 0,
+        "vehicle_type" => 1,
+        _ => u8::MAX,
+    }
+}
+
+fn evaluate_message_expression(
+    expression: &binary_parser::Expression,
+    message: &ExpressionFilterMessageDto,
+) -> bool {
+    solve_message_expression(expression, message).is_some_and(|value| !number_is_zero(&value))
+}
+
+fn solve_message_expression(
+    expression: &binary_parser::Expression,
+    message: &ExpressionFilterMessageDto,
+) -> Option<Number> {
+    expression.solve(
+        |tag, _var_type| {
+            message
+                .flattened_signals
+                .get(tag.get_name())
+                .and_then(signal_value_to_number)
+        },
+        |_| None,
+    )
+}
+
+fn signal_value_to_number(value: &SignalValueDto) -> Option<Number> {
+    match value {
+        SignalValueDto::Number(number) => number_from_str(&number.to_string()),
+        SignalValueDto::Bool(flag) => Some(if *flag { number_one() } else { number_zero() }),
+        SignalValueDto::Text(text) => number_from_str(text),
+    }
+}
+
+fn number_to_signal_value(value: &Number) -> SignalValueDto {
+    if let Some(as_f64) = number_to_f64(value)
+        && number_from_str(&as_f64.to_string()).as_ref() == Some(value)
+    {
+        SignalValueDto::Number(as_f64)
+    } else {
+        SignalValueDto::Text(value.to_string())
+    }
+}
+
+fn load_protocol_dir(dir: &Path, parser: &mut MessageParser) -> Result<()> {
+    for entry in std::fs::read_dir(dir)
+        .with_context(|| format!("Failed to read protocol dir {}", dir.display()))?
+    {
+        let entry = entry?;
+        let path = entry.path();
+        if path.is_dir() {
+            load_protocol_dir(&path, parser)?;
+            continue;
+        }
+
+        let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
+            continue;
+        };
+
+        if matches!(ext, "yml" | "dbc" | "vsdb")
+            && let Err(error) = parser.load_file(path.clone())
+        {
+            log::warn!("Skipping protocol file {}: {error:#}", path.display());
+        }
+    }
+
+    Ok(())
+}
+
+fn enumerate_builtin_protocols(root: &Path) -> Vec<ProtocolDatabaseRecordDto> {
+    let mut records = Vec::new();
+    collect_builtin_protocols(root, root, &mut records);
+    records.sort_by(|left, right| left.name.cmp(&right.name));
+    records
+}
+
+fn collect_builtin_protocols(
+    root: &Path,
+    dir: &Path,
+    records: &mut Vec<ProtocolDatabaseRecordDto>,
+) {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) => {
+            log::warn!("Skipping builtin protocol dir {}: {error:#}", dir.display());
+            return;
+        }
+    };
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_builtin_protocols(root, &path, records);
+            continue;
+        }
+
+        let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
+            continue;
+        };
+
+        let file_kind = match ext.to_ascii_lowercase().as_str() {
+            "yml" | "yaml" => "andf",
+            "dbc" => "dbc",
+            "vsdb" => "vsdb",
+            _ => continue,
+        };
+
+        let metadata = match entry.metadata() {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                log::warn!(
+                    "Skipping builtin protocol file {}: {error:#}",
+                    path.display()
+                );
+                continue;
+            }
+        };
+
+        let relative = path
+            .strip_prefix(root)
+            .unwrap_or(path.as_path())
+            .to_string_lossy()
+            .replace('\\', "/");
+        let name = path
+            .file_name()
+            .map(|value| value.to_string_lossy().into_owned())
+            .unwrap_or_else(|| relative.clone());
+        let uploaded_at = metadata
+            .modified()
+            .ok()
+            .map(chrono::DateTime::<chrono::Utc>::from)
+            .unwrap_or_else(chrono::Utc::now)
+            .to_rfc3339();
+
+        records.push(ProtocolDatabaseRecordDto {
+            id: format!("builtin:{relative}"),
+            owner_subject: "system:builtin".to_string(),
+            owner_display_name: Some("Built-in".to_string()),
+            name,
+            content_type: None,
+            file_size: metadata.len() as i64,
+            checksum_sha256: String::new(),
+            file_kind: file_kind.to_string(),
+            scope_kind: "user".to_string(),
+            vehicle_type_id: None,
+            vehicle_type_name: None,
+            uploaded_at,
+        });
+    }
+}
+
+fn decode_capture(
+    parser: &MessageParser,
+    _file_name: &str,
+    file_bytes: &[u8],
+) -> Result<DecodedCapture> {
+    let captured_frames = parse_capture_frames(file_bytes)?;
+    let mut messages = Vec::new();
+    let mut signal_formats = BTreeMap::new();
+
+    for (index, captured) in captured_frames.into_iter().enumerate() {
+        let buffer = Arc::new(Buffer::new(Arc::new(captured.frame.clone())));
+        let Some(result) = parser.parse_buffer(buffer) else {
+            continue;
+        };
+        let Some(state) = result.read().ok() else {
+            continue;
+        };
+        let (message, message_formats) =
+            build_message_response(index, &captured.timestamp, captured.frame, &*state);
+        merge_signal_formats(&mut signal_formats, &message_formats);
+        messages.push(message);
+    }
+
+    let mut protocol_counts = BTreeMap::<String, usize>::new();
+    for message in &messages {
+        *protocol_counts.entry(message.protocol.clone()).or_insert(0) += 1;
+    }
+
+    let protocols = protocol_counts
+        .into_iter()
+        .map(|(name, count)| ProtocolSummaryDto { name, count })
+        .collect::<Vec<_>>();
+
+    Ok(DecodedCapture {
+        messages,
+        protocols,
+        signal_formats,
+    })
+}
+
+fn build_message_response(
+    index: usize,
+    timestamp: &str,
+    frame: Vec<u8>,
+    state: &dyn ProcessedState,
+) -> (ParsedMessageDto, BTreeMap<String, String>) {
+    let mut ordered_signals = IndexMap::new();
+    let mut signal_formats = BTreeMap::<String, String>::new();
+
+    for inst in state.get_variable_instances() {
+        let variable = inst.get_variable();
+        let tags = variable.get_tags();
+        let Some(primary_tag) = tags.last() else {
+            continue;
+        };
+        let tag_name = primary_tag.get_name();
+        if !is_visible_tag(tag_name) {
+            continue;
+        }
+
+        if let Some(fmt) = variable.get_format() {
+            signal_formats.insert(tag_name.to_string(), fmt.to_string());
+        }
+
+        if let Some(value) = inst.get_value() {
+            ordered_signals.insert(tag_name.to_string(), number_to_signal_value(&value));
+        }
+    }
+
+    signal_formats = expand_signal_formats(&ordered_signals, &signal_formats);
+    let protocol = infer_protocol(ordered_signals.keys().map(|key| key.as_str()));
+    let signal_tree = build_signal_tree(&ordered_signals);
+
+    (
+        ParsedMessageDto {
+            id: format!("msg-{index}"),
+            index,
+            timestamp: timestamp.to_string(),
+            protocol,
+            size_bytes: frame.len(),
+            raw_hex: frame
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<Vec<_>>()
+                .join(" "),
+            signal_tree,
+        },
+        signal_formats,
+    )
+}
+
+fn merge_signal_formats(target: &mut BTreeMap<String, String>, source: &BTreeMap<String, String>) {
+    for (path, format) in source {
+        target.entry(path.clone()).or_insert_with(|| format.clone());
+    }
+}
+
+fn is_visible_tag(tag: &str) -> bool {
+    !tag.starts_with("parser.")
+}
+
+fn infer_protocol<'a>(tags: impl Iterator<Item = &'a str>) -> String {
+    let tag_list = tags.collect::<Vec<_>>();
+    let priority = [
+        "dhcp", "someip", "icmp", "arp", "tcp", "udp", "ipv6", "ipv4", "eth", "frame",
+    ];
+
+    for candidate in priority {
+        if tag_list
+            .iter()
+            .any(|tag| *tag == candidate || tag.starts_with(&format!("{candidate}.")))
+        {
+            return candidate.to_ascii_uppercase();
+        }
+    }
+
+    "FRAME".to_string()
+}
+
+#[derive(Default)]
+struct SignalTreeBuilder {
+    value: Option<SignalValueDto>,
+    children: IndexMap<String, SignalTreeBuilder>,
+}
+
+fn build_signal_tree(flattened: &IndexMap<String, SignalValueDto>) -> Vec<SignalNodeDto> {
+    let mut root = IndexMap::<String, SignalTreeBuilder>::new();
+
+    for (path, value) in flattened {
+        let mut current = &mut root;
+        let parts = path.split('.').collect::<Vec<_>>();
+
+        for (index, part) in parts.iter().enumerate() {
+            let node = current.entry((*part).to_string()).or_default();
+            if index == parts.len() - 1 {
+                node.value = Some(value.clone());
+            }
+            current = &mut node.children;
+        }
+    }
+
+    root.into_iter()
+        .map(|(name, builder)| finalize_signal_node(name.clone(), name, builder))
+        .collect()
+}
+
+fn finalize_signal_node(path: String, name: String, builder: SignalTreeBuilder) -> SignalNodeDto {
+    let children = builder
+        .children
+        .into_iter()
+        .map(|(child_name, child_builder)| {
+            let child_path = format!("{path}.{child_name}");
+            finalize_signal_node(child_path, child_name, child_builder)
+        })
+        .collect::<Vec<_>>();
+
+    SignalNodeDto {
+        name,
+        path,
+        value: builder.value,
+        children,
+    }
+}
+
+fn flatten_signal_tree(nodes: &[SignalNodeDto]) -> BTreeMap<String, SignalValueDto> {
+    let mut flattened = BTreeMap::new();
+    append_signal_tree_values(nodes, &mut flattened);
+    flattened
+}
+
+fn append_signal_tree_values(
+    nodes: &[SignalNodeDto],
+    flattened: &mut BTreeMap<String, SignalValueDto>,
+) {
+    for node in nodes {
+        if let Some(value) = &node.value {
+            flattened.insert(node.path.clone(), value.clone());
+        }
+        append_signal_tree_values(&node.children, flattened);
+    }
+}
+
+fn expand_signal_formats(
+    flattened: &IndexMap<String, SignalValueDto>,
+    formats: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let mut expanded = formats.clone();
+
+    for path in flattened.keys() {
+        if expanded.contains_key(path) {
+            continue;
+        }
+
+        if let Some(format) = resolve_signal_format(formats, path) {
+            expanded.insert(path.clone(), format);
+        }
+    }
+
+    expanded
+}
+
+fn resolve_signal_format(formats: &BTreeMap<String, String>, path: &str) -> Option<String> {
+    if let Some(format) = formats.get(path) {
+        return Some(format.clone());
+    }
+
+    let prefix = format!("{path}.");
+    formats
+        .iter()
+        .find(|(candidate, _)| candidate.starts_with(&prefix))
+        .map(|(_, format)| format.clone())
+}
+
+async fn require_authenticated_user(
+    headers: &HeaderMap,
+    state: &AppState,
+) -> ApiResult<CurrentUser> {
+    let principal = if let Some(bearer) = bearer_token(headers) {
+        state
+            .auth
+            .authenticate_bearer(&bearer)
+            .await
+            .map_err(unauthorized_error)?
+    } else if let Some(subject) = &state.dev_auth_subject {
+        AuthenticatedToken {
+            subject: subject.clone(),
+            email: None,
+            preferred_username: Some(subject.clone()),
+            display_name: Some(subject.clone()),
+        }
+    } else {
+        return Err(unauthorized_error("Missing Authorization header"));
+    };
+    let record = state
+        .repository
+        .ensure_user(&principal)
+        .await
+        .map_err(internal_error)?;
+    Ok(CurrentUser { record })
+}
+
+fn bearer_token(headers: &HeaderMap) -> Option<String> {
+    let value = headers.get(axum::http::header::AUTHORIZATION)?;
+    let value = value.to_str().ok()?;
+    let token = value.strip_prefix("Bearer ")?;
+    if token.trim().is_empty() {
+        return None;
+    }
+    Some(token.to_string())
+}
+
+struct ProtocolScopeSelection {
+    scope_kind: String,
+    vehicle_type_id: Option<Uuid>,
+}
+
+async fn read_multipart_upload(mut multipart: Multipart) -> ApiResult<UploadedMultipartPayload> {
+    let mut file = None;
+    let mut fields = HashMap::new();
+
+    while let Some(field) = multipart.next_field().await.map_err(internal_error)? {
+        let name = field.name().map(ToOwned::to_owned).unwrap_or_default();
+        if name == "file" {
+            let file_name = field
+                .file_name()
+                .map(|file_name| file_name.to_string())
+                .unwrap_or_else(|| "capture.pcap".to_string());
+            let content_type = field.content_type().map(|value| value.to_string());
+            let bytes = field.bytes().await.map_err(internal_error)?.to_vec();
+            file = Some(UploadedFile {
+                file_name,
+                content_type,
+                bytes,
+            });
+            continue;
+        }
+
+        let value = field.text().await.map_err(internal_error)?;
+        let trimmed = value.trim();
+        if !trimmed.is_empty() {
+            fields.insert(name, trimmed.to_string());
+        }
+    }
+
+    let file = file.ok_or_else(|| bad_request_error("multipart field `file` is required"))?;
+    Ok(UploadedMultipartPayload { file, fields })
+}
+
+async fn resolve_protocol_scope(
+    state: &AppState,
+    user_id: Uuid,
+    fields: &HashMap<String, String>,
+) -> ApiResult<ProtocolScopeSelection> {
+    let scope_kind = normalize_scope_kind(fields.get("scopeKind").map(String::as_str))?;
+    let vehicle_type_id = parse_optional_uuid_field(fields, "vehicleTypeId")?;
+
+    match scope_kind.as_str() {
+        "user" => {
+            if vehicle_type_id.is_some() {
+                return Err(bad_request_error(
+                    "User-scoped protocols cannot target a vehicle type",
+                ));
+            }
+            Ok(ProtocolScopeSelection {
+                scope_kind,
+                vehicle_type_id: None,
+            })
+        }
+        "vehicle_type" => {
+            let vehicle_type_id = vehicle_type_id.ok_or_else(|| {
+                bad_request_error(
+                    "`vehicleTypeId` is required for vehicle-type-scoped protocols",
+                )
+            })?;
+            if !state
+                .repository
+                .user_can_write_vehicle_type(vehicle_type_id, user_id)
+                .await
+                .map_err(internal_error)?
+            {
+                return Err(forbidden_error(
+                    "You do not have permission to upload protocols for this vehicle type",
+                ));
+            }
+            Ok(ProtocolScopeSelection {
+                scope_kind,
+                vehicle_type_id: Some(vehicle_type_id),
+            })
+        }
+        _ => Err(bad_request_error("Unsupported scope kind")),
+    }
+}
+
+fn normalize_scope_kind(value: Option<&str>) -> ApiResult<String> {
+    let normalized = value
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "user".to_string());
+
+    match normalized.as_str() {
+        "user" | "vehicle_type" => Ok(normalized),
+        _ => Err(bad_request_error(
+            "`scopeKind` must be one of user or vehicle_type",
+        )),
+    }
+}
+
+fn parse_optional_uuid_field(
+    fields: &HashMap<String, String>,
+    field_name: &str,
+) -> ApiResult<Option<Uuid>> {
+    fields
+        .get(field_name)
+        .map(|value| parse_uuid_value(value, field_name))
+        .transpose()
+}
+
+fn parse_uuid_value(value: &str, field_name: &str) -> ApiResult<Uuid> {
+    Uuid::parse_str(value.trim())
+        .map_err(|_| bad_request_error(format!("`{field_name}` must be a valid UUID")))
+}
+
+fn require_non_empty_text<'a>(value: &'a str, field_name: &str) -> ApiResult<&'a str> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        Err(bad_request_error(format!("`{field_name}` is required")))
+    } else {
+        Ok(trimmed)
+    }
+}
+
+fn map_capture_record(capture: &DbCapture) -> CaptureRecordDto {
+    CaptureRecordDto {
+        id: capture.id.to_string(),
+        owner_subject: capture.owner_subject.clone(),
+        owner_display_name: capture.owner_display_name.clone(),
+        file_name: capture.file_name.clone(),
+        content_type: capture.content_type.clone(),
+        file_size: capture.file_size,
+        checksum_sha256: capture.checksum_sha256.clone(),
+        uploaded_at: capture.uploaded_at.to_rfc3339(),
+        total_message_count: capture.total_message_count,
+        decoded_sector_count: capture.decoded_sector_count,
+        fleet_id: capture.fleet_id.map(|value| value.to_string()),
+        fleet_name: capture.fleet_name.clone(),
+        vehicle_id: capture.vehicle_id.map(|value| value.to_string()),
+        vehicle_name: capture.vehicle_name.clone(),
+        vehicle_type_id: capture.vehicle_type_id.map(|value| value.to_string()),
+        vehicle_type_name: capture.vehicle_type_name.clone(),
+        effective_permission: capture.effective_permission.clone(),
+    }
+}
+
+fn map_protocol_database_record(database: &DbProtocolDatabase) -> ProtocolDatabaseRecordDto {
+    ProtocolDatabaseRecordDto {
+        id: database.id.to_string(),
+        owner_subject: database.owner_subject.clone(),
+        owner_display_name: database.owner_display_name.clone(),
+        name: database.name.clone(),
+        content_type: database.content_type.clone(),
+        file_size: database.file_size,
+        checksum_sha256: database.checksum_sha256.clone(),
+        file_kind: database.file_kind.clone(),
+        scope_kind: database.scope_kind.clone(),
+        vehicle_type_id: database.vehicle_type_id.map(|value| value.to_string()),
+        vehicle_type_name: database.vehicle_type_name.clone(),
+        uploaded_at: database.uploaded_at.to_rfc3339(),
+    }
+}
+
+fn map_fleet_record(fleet: &DbFleet, vehicles: Vec<VehicleRecordDto>) -> FleetRecordDto {
+    FleetRecordDto {
+        id: fleet.id.to_string(),
+        name: fleet.name.clone(),
+        slug: fleet.slug.clone(),
+        description: fleet.description.clone(),
+        created_at: fleet.created_at.to_rfc3339(),
+        vehicles,
+    }
+}
+
+fn map_vehicle_record(vehicle: &DbVehicle) -> VehicleRecordDto {
+    VehicleRecordDto {
+        id: vehicle.id.to_string(),
+        fleet_id: vehicle.fleet_id.to_string(),
+        vehicle_type_id: vehicle.vehicle_type_id.to_string(),
+        name: vehicle.name.clone(),
+        slug: vehicle.slug.clone(),
+        description: vehicle.description.clone(),
+        created_at: vehicle.created_at.to_rfc3339(),
+    }
+}
+
+fn map_vehicle_type_record(vehicle_type: &DbVehicleType) -> VehicleTypeRecordDto {
+    VehicleTypeRecordDto {
+        id: vehicle_type.id.to_string(),
+        name: vehicle_type.name.clone(),
+        slug: vehicle_type.slug.clone(),
+        description: vehicle_type.description.clone(),
+        created_at: vehicle_type.created_at.to_rfc3339(),
+    }
+}
+
+fn map_scoped_user_access(grant: DbScopedUserAccess) -> ApiResult<ScopedUserAccessDto> {
+    Ok(ScopedUserAccessDto {
+        subject: grant.subject,
+        email: grant.email,
+        preferred_username: grant.preferred_username,
+        display_name: grant.display_name,
+        permissions: AccessPolicyDto {
+            can_view: grant.can_view,
+            can_create: grant.can_create,
+            can_edit: grant.can_edit,
+            can_delete: grant.can_delete,
+        }
+        .normalized(),
+        granted_at: grant.granted_at.to_rfc3339(),
+    })
+}
+
+fn map_access_policy(policy: AccessPolicyDto) -> ScopedAccessPolicy {
+    let policy = policy.normalized();
+    ScopedAccessPolicy {
+        can_view: policy.can_view,
+        can_create: policy.can_create,
+        can_edit: policy.can_edit,
+        can_delete: policy.can_delete,
+    }
+}
+
+fn normalize_capture_messages_query(query: CaptureMessagesQuery) -> NormalizedCaptureMessagesQuery {
+    NormalizedCaptureMessagesQuery {
+        offset: query.offset.unwrap_or(0),
+        limit: query
+            .limit
+            .unwrap_or(DEFAULT_MESSAGE_PAGE_SIZE)
+            .clamp(1, MAX_MESSAGE_PAGE_SIZE),
+        query: query
+            .query
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty()),
+        protocol: query
+            .protocol
+            .map(|value| value.trim().to_ascii_uppercase())
+            .filter(|value| !value.is_empty()),
+        source: query
+            .source
+            .map(|value| {
+                value
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(ToOwned::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default(),
+        destination: query
+            .destination
+            .map(|value| {
+                value
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(ToOwned::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default(),
+        expression: query
+            .expression
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty()),
+    }
+}
+
+async fn ensure_capture_decode_sectors(
+    state: &AppState,
+    capture: &DbCapture,
+    user_id: Uuid,
+) -> ApiResult<Vec<DbCaptureDecodeSector>> {
+    let sectors = state
+        .repository
+        .list_capture_decode_sectors(capture.id)
+        .await
+        .map_err(internal_error)?;
+    if !sectors.is_empty() || capture.total_message_count == 0 {
+        return Ok(sectors);
+    }
+
+    let bytes = state
+        .storage
+        .get_capture(&capture.s3_key)
+        .await
+        .map_err(internal_error)?;
+    let parser = build_message_parser_for_user(state, user_id)
+        .await
+        .map_err(internal_error)?;
+    let decoded =
+        decode_capture(&parser, &capture.file_name, bytes.as_ref()).map_err(internal_error)?;
+    cache_decoded_capture(state, capture.id, &decoded)
+        .await
+        .map_err(internal_error)?;
+
+    state
+        .repository
+        .list_capture_decode_sectors(capture.id)
+        .await
+        .map_err(internal_error)
+}
+
+async fn cache_decoded_capture(
+    state: &AppState,
+    capture_id: Uuid,
+    decoded: &DecodedCapture,
+) -> Result<()> {
+    let mut writes = Vec::new();
+
+    for (sector_index, chunk) in decoded
+        .messages
+        .chunks(state.decode_sector_size)
+        .enumerate()
+    {
+        let payload = StoredDecodedSector {
+            messages: chunk.to_vec(),
+            signal_formats: decoded.signal_formats.clone(),
+        };
+        let protocol_counts = protocol_counts_from_messages(chunk);
+        let s3_key = state
+            .storage
+            .put_decoded_sector(capture_id, sector_index, &payload)
+            .await?;
+
+        writes.push(CaptureDecodeSectorWrite {
+            sector_index: sector_index as i32,
+            message_start_index: chunk
+                .first()
+                .map(|message| message.index as i64)
+                .unwrap_or(0),
+            message_count: chunk.len() as i32,
+            s3_key,
+            protocol_names: protocol_counts.keys().cloned().collect(),
+            protocol_counts_json: serde_json::to_string(&protocol_counts)?,
+            search_text: build_sector_search_text(chunk),
+        });
+    }
+
+    state
+        .repository
+        .replace_capture_decode_sectors(capture_id, decoded.messages.len() as i64, &writes)
+        .await?;
+
+    Ok(())
+}
+
+async fn load_capture_messages_page(
+    state: &AppState,
+    capture: &DbCapture,
+    sectors: &[DbCaptureDecodeSector],
+    protocols: &[ProtocolSummaryDto],
+    query: &NormalizedCaptureMessagesQuery,
+) -> ApiResult<ParsedCaptureMessagesPageDto> {
+    let has_advanced_filters =
+        !query.source.is_empty() || !query.destination.is_empty() || query.expression.is_some();
+
+    if query.query.is_none() && query.protocol.is_none() && !has_advanced_filters {
+        let end = query.offset.saturating_add(query.limit);
+        let mut messages = Vec::new();
+        let mut signal_formats = BTreeMap::new();
+
+        for sector in sectors {
+            let sector_start = sector.message_start_index as usize;
+            let sector_end = sector_start.saturating_add(sector.message_count as usize);
+            if sector_end <= query.offset || sector_start >= end {
+                continue;
+            }
+
+            let stored: StoredDecodedSector = state
+                .storage
+                .get_json(&sector.s3_key)
+                .await
+                .map_err(internal_error)?;
+            merge_signal_formats(&mut signal_formats, &stored.signal_formats);
+            for message in stored.messages {
+                if message.index < query.offset {
+                    continue;
+                }
+                if message.index >= end {
+                    break;
+                }
+                messages.push(message);
+            }
+        }
+
+        return Ok(build_messages_page_from_messages(
+            capture,
+            protocols,
+            &signal_formats,
+            &messages,
+            query,
+            capture.total_message_count as usize,
+        ));
+    }
+
+    let mut total_matching_messages = 0usize;
+    let mut page_messages = Vec::new();
+    let mut signal_formats = BTreeMap::new();
+    let compiled_expression = if let Some(expression) = &query.expression {
+        validate_expression(
+            &ExpressionValue::String(expression.clone()),
+            &HashMap::new(),
+            "",
+        )
+        .map_err(|error| bad_request_error(error.to_string()))?;
+
+        Some(gen_expression(
+            &ExpressionValue::String(expression.clone()),
+            &HashMap::new(),
+            "",
+        ))
+    } else {
+        None
+    };
+    let mut filtered_protocol_counts = BTreeMap::<String, usize>::new();
+
+    for sector in sectors {
+        let stored: StoredDecodedSector = state
+            .storage
+            .get_json(&sector.s3_key)
+            .await
+            .map_err(internal_error)?;
+        merge_signal_formats(&mut signal_formats, &stored.signal_formats);
+
+        for message in stored.messages {
+            if !message_matches_filters(
+                &message,
+                &stored.signal_formats,
+                query,
+                compiled_expression.as_ref(),
+            ) {
+                continue;
+            }
+
+            *filtered_protocol_counts
+                .entry(message.protocol.clone())
+                .or_insert(0) += 1;
+
+            if total_matching_messages >= query.offset && page_messages.len() < query.limit {
+                page_messages.push(message.clone());
+            }
+
+            total_matching_messages += 1;
+        }
+    }
+
+    let filtered_protocols = filtered_protocol_counts
+        .into_iter()
+        .map(|(name, count)| ProtocolSummaryDto { name, count })
+        .collect::<Vec<_>>();
+
+    Ok(build_messages_page_from_messages(
+        capture,
+        &filtered_protocols,
+        &signal_formats,
+        &page_messages,
+        query,
+        total_matching_messages,
+    ))
+}
+
+fn build_messages_page_from_messages(
+    capture: &DbCapture,
+    protocols: &[ProtocolSummaryDto],
+    signal_formats: &BTreeMap<String, String>,
+    messages: &[ParsedMessageDto],
+    query: &NormalizedCaptureMessagesQuery,
+    total_matching_messages: usize,
+) -> ParsedCaptureMessagesPageDto {
+    let next_offset = query
+        .offset
+        .checked_add(messages.len())
+        .filter(|next| *next < total_matching_messages);
+
+    ParsedCaptureMessagesPageDto {
+        capture_id: capture.id.to_string(),
+        file_name: capture.file_name.clone(),
+        file_size: capture.file_size,
+        ingested_at: capture.uploaded_at.to_rfc3339(),
+        total_messages: capture.total_message_count as usize,
+        total_matching_messages,
+        total_sectors: capture.decoded_sector_count as usize,
+        offset: query.offset,
+        limit: query.limit,
+        next_offset,
+        filters: MessagePageFiltersDto {
+            query: query.query.clone(),
+            protocol: query.protocol.clone(),
+            source: query.source.clone(),
+            destination: query.destination.clone(),
+            expression: query.expression.clone(),
+        },
+        protocols: protocols.to_vec(),
+        signal_formats: signal_formats.clone(),
+        messages: messages.to_vec(),
+    }
+}
+
+fn protocol_counts_from_messages(messages: &[ParsedMessageDto]) -> BTreeMap<String, usize> {
+    let mut protocol_counts = BTreeMap::<String, usize>::new();
+    for message in messages {
+        *protocol_counts.entry(message.protocol.clone()).or_insert(0) += 1;
+    }
+    protocol_counts
+}
+
+fn protocol_summaries_from_sector_metadata(
+    sectors: &[DbCaptureDecodeSector],
+) -> Vec<ProtocolSummaryDto> {
+    let mut total = BTreeMap::<String, usize>::new();
+    for sector in sectors {
+        let counts: BTreeMap<String, usize> =
+            serde_json::from_str(&sector.protocol_counts_json).unwrap_or_default();
+        for (protocol, count) in counts {
+            *total.entry(protocol).or_insert(0) += count;
+        }
+    }
+
+    total
+        .into_iter()
+        .map(|(name, count)| ProtocolSummaryDto { name, count })
+        .collect()
+}
+
+async fn protocol_summaries_from_sector_index(
+    state: &AppState,
+    capture_id: Uuid,
+    fallback_messages: &[ParsedMessageDto],
+    sectors: Option<&[DbCaptureDecodeSector]>,
+) -> Result<Vec<ProtocolSummaryDto>> {
+    let sector_slice;
+    let sector_list = if let Some(existing) = sectors {
+        existing
+    } else {
+        sector_slice = state
+            .repository
+            .list_capture_decode_sectors(capture_id)
+            .await?;
+        &sector_slice
+    };
+
+    if sector_list.is_empty() {
+        return Ok(protocol_counts_from_messages(fallback_messages)
+            .into_iter()
+            .map(|(name, count)| ProtocolSummaryDto { name, count })
+            .collect());
+    }
+
+    Ok(protocol_summaries_from_sector_metadata(sector_list))
+}
+
+fn build_sector_search_text(messages: &[ParsedMessageDto]) -> String {
+    let mut tokens = Vec::new();
+
+    for message in messages {
+        let flattened_signals = flatten_signal_tree(&message.signal_tree);
+        tokens.push(message.id.to_ascii_lowercase());
+        tokens.push(message.protocol.to_ascii_lowercase());
+        tokens.push(message.raw_hex.to_ascii_lowercase());
+        for (key, value) in &flattened_signals {
+            tokens.push(key.to_ascii_lowercase());
+            match value {
+                SignalValueDto::Number(number) => tokens.push(number.to_string()),
+                SignalValueDto::Text(text) => tokens.push(text.to_ascii_lowercase()),
+                SignalValueDto::Bool(flag) => tokens.push(flag.to_string()),
+            }
+        }
+    }
+
+    tokens.join(" ")
+}
+
+fn signal_value_matches(value: &SignalValueDto, query: &str) -> bool {
+    match value {
+        SignalValueDto::Number(number) => number.to_string().contains(query),
+        SignalValueDto::Text(text) => text.to_ascii_lowercase().contains(query),
+        SignalValueDto::Bool(flag) => flag.to_string().contains(query),
+    }
+}
+
+fn format_ipv4(value: f64) -> String {
+    let normalized = value.trunc();
+    if !normalized.is_finite() || !(0.0..=4_294_967_295.0).contains(&normalized) {
+        return value.to_string();
+    }
+
+    let uint32 = normalized as u32;
+    [
+        (uint32 >> 24) & 0xff,
+        (uint32 >> 16) & 0xff,
+        (uint32 >> 8) & 0xff,
+        uint32 & 0xff,
+    ]
+    .into_iter()
+    .map(|part| part.to_string())
+    .collect::<Vec<_>>()
+    .join(".")
+}
+
+fn format_mac(value: f64) -> String {
+    let normalized = value.trunc();
+    if !normalized.is_finite() || !(0.0..=281_474_976_710_655.0).contains(&normalized) {
+        return value.to_string();
+    }
+
+    let mac = normalized as u64;
+    (0..6)
+        .rev()
+        .map(|index| format!("{:02x}", (mac >> (index * 8)) & 0xff))
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
+fn format_signal_value_for_filter(
+    path: &str,
+    value: &SignalValueDto,
+    signal_formats: &BTreeMap<String, String>,
+) -> String {
+    match value {
+        SignalValueDto::Bool(flag) => flag.to_string(),
+        SignalValueDto::Text(text) => text.clone(),
+        SignalValueDto::Number(number) => match signal_formats.get(path).map(String::as_str) {
+            Some("ipv4_address") => format_ipv4(*number),
+            Some("mac_address") => format_mac(*number),
+            Some("boolean") | Some("tf") => {
+                if *number == 0.0 {
+                    "false".to_string()
+                } else {
+                    "true".to_string()
+                }
+            }
+            _ => number.to_string(),
+        },
+    }
+}
+
+fn matches_endpoint_filter(
+    flattened_signals: &BTreeMap<String, SignalValueDto>,
+    signal_formats: &BTreeMap<String, String>,
+    preferred_path: &str,
+    fallback_path: &str,
+    accepted_values: &[String],
+) -> bool {
+    if accepted_values.is_empty() {
+        return true;
+    }
+
+    let path = if flattened_signals.contains_key(preferred_path) {
+        preferred_path
+    } else {
+        fallback_path
+    };
+
+    flattened_signals
+        .get(path)
+        .map(|value| format_signal_value_for_filter(path, value, signal_formats))
+        .is_some_and(|value| accepted_values.iter().any(|candidate| candidate == &value))
+}
+
+fn message_matches_filters(
+    message: &ParsedMessageDto,
+    signal_formats: &BTreeMap<String, String>,
+    query: &NormalizedCaptureMessagesQuery,
+    expression: Option<&binary_parser::Expression>,
+) -> bool {
+    if let Some(protocol) = &query.protocol
+        && &message.protocol != protocol
+    {
+        return false;
+    }
+
+    let flattened_signals = flatten_signal_tree(&message.signal_tree);
+
+    if !matches_endpoint_filter(
+        &flattened_signals,
+        signal_formats,
+        "ipv4.src",
+        "eth.source",
+        &query.source,
+    ) {
+        return false;
+    }
+
+    if !matches_endpoint_filter(
+        &flattened_signals,
+        signal_formats,
+        "ipv4.dst",
+        "eth.destination",
+        &query.destination,
+    ) {
+        return false;
+    }
+
+    if expression.is_some_and(|expression| {
+        !evaluate_message_expression(
+            expression,
+            &ExpressionFilterMessageDto {
+                id: message.id.clone(),
+                flattened_signals: flattened_signals.clone(),
+            },
+        )
+    }) {
+        return false;
+    }
+
+    if let Some(text_query) = &query.query {
+        let lower = text_query.to_ascii_lowercase();
+        if message.id.to_ascii_lowercase().contains(&lower)
+            || message.protocol.to_ascii_lowercase().contains(&lower)
+            || message.raw_hex.to_ascii_lowercase().contains(&lower)
+            || flattened_signals.iter().any(|(key, value)| {
+                key.to_ascii_lowercase().contains(&lower) || signal_value_matches(value, &lower)
+            })
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use binary_parser::{Buffer, Tag};
+    use chrono::{DateTime, Utc};
+    use std::{collections::BTreeMap, env, fs, path::PathBuf};
+
+    fn repo_root() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../..")
+            .canonicalize()
+            .expect("repo root")
+    }
+
+    #[test]
+    fn dhcp_capture_decodes_udp_ports_and_protocol() {
+        let repo_root = repo_root();
+        let data_root = repo_root.join("data/andf-files");
+        let capture_path = repo_root.join("data/pcap/dhcp.pcap");
+        let empty_archive = std::env::temp_dir().join("netalizer-empty-archive");
+
+        fs::create_dir_all(&empty_archive).expect("creates empty archive dir");
+
+        unsafe {
+            env::set_var("NETALIZER_FILE_ARCHIVE_LOCATION", &empty_archive);
+        }
+
+        let mut parser = MessageParser::new().expect("parser loads protocol files");
+        load_protocol_dir(&data_root, &mut parser).expect("loads checked-in protocol files");
+        let capture = fs::read(capture_path).expect("reads dhcp capture");
+        let frames = parse_capture_frames(&capture).expect("extracts captured frames");
+        let buffer = Arc::new(Buffer::new(Arc::new(frames[0].frame.clone())));
+        let parsed = parser
+            .parse_buffer(buffer)
+            .expect("parses first dhcp frame");
+        let parsed = parsed.read().expect("reads parsed state");
+        let udp_src = parsed
+            .get_variable_instance(&Tag::get_tag("udp.srcport"))
+            .expect("udp.srcport instance");
+        let udp_dst = parsed
+            .get_variable_instance(&Tag::get_tag("udp.dstport"))
+            .expect("udp.dstport instance");
+        let ipv4_ttl = parsed
+            .get_variable_instance(&Tag::get_tag("ipv4.ttl"))
+            .expect("ipv4.ttl instance");
+        let ipv4_proto = parsed
+            .get_variable_instance(&Tag::get_tag("ipv4.proto"))
+            .expect("ipv4.proto instance");
+        let ipv4_dst = parsed
+            .get_variable_instance(&Tag::get_tag("ipv4.dst"))
+            .expect("ipv4.dst instance");
+        let decoded = decode_capture(&parser, "dhcp.pcap", &capture).expect("decodes dhcp capture");
+        let flattened = flatten_signal_tree(&decoded.messages[0].signal_tree);
+        let udp_srcport = flattened.get("udp.srcport");
+        let udp_dstport = flattened.get("udp.dstport");
+
+        assert_eq!(decoded.messages.len(), 4);
+        assert!(
+            matches!(
+                udp_srcport,
+                Some(SignalValueDto::Number(value)) if (*value - 68.0).abs() < f64::EPSILON
+            ),
+            "unexpected udp.srcport: {udp_srcport:?}, bits={}..{}, raw={:?}; ipv4.ttl={}..{} raw={:?}; ipv4.proto={}..{} raw={:?}; ipv4.dst={}..{} raw={:?}",
+            udp_src.get_start(),
+            udp_src.get_end(),
+            udp_src.get_raw_value(),
+            ipv4_ttl.get_start(),
+            ipv4_ttl.get_end(),
+            ipv4_ttl.get_raw_value(),
+            ipv4_proto.get_start(),
+            ipv4_proto.get_end(),
+            ipv4_proto.get_raw_value(),
+            ipv4_dst.get_start(),
+            ipv4_dst.get_end(),
+            ipv4_dst.get_raw_value()
+        );
+        assert!(
+            matches!(
+                udp_dstport,
+                Some(SignalValueDto::Number(value)) if (*value - 67.0).abs() < f64::EPSILON
+            ),
+            "unexpected udp.dstport: {udp_dstport:?}, bits={}..{}, raw={:?}",
+            udp_dst.get_start(),
+            udp_dst.get_end(),
+            udp_dst.get_raw_value()
+        );
+        assert!(
+            flattened
+                .keys()
+                .any(|key| key == "dhcp" || key.starts_with("dhcp."))
+        );
+        assert_eq!(
+            decoded.messages[0].protocol, "DHCP",
+            "missing DHCP classification with udp.srcport={udp_srcport:?} udp.dstport={udp_dstport:?}"
+        );
+    }
+
+    fn sample_message() -> ParsedMessageDto {
+        ParsedMessageDto {
+            id: "msg-1".to_string(),
+            index: 0,
+            timestamp: "2026-03-23T09:14:52.123456789+00:00".to_string(),
+            protocol: "UDP".to_string(),
+            size_bytes: 98,
+            raw_hex: "01 02 03 04".to_string(),
+            signal_tree: vec![
+                SignalNodeDto {
+                    name: "eth".to_string(),
+                    path: "eth".to_string(),
+                    value: None,
+                    children: vec![
+                        SignalNodeDto {
+                            name: "source".to_string(),
+                            path: "eth.source".to_string(),
+                            value: Some(SignalValueDto::Number(2_199_023_255_056.0)),
+                            children: vec![],
+                        },
+                        SignalNodeDto {
+                            name: "destination".to_string(),
+                            path: "eth.destination".to_string(),
+                            value: Some(SignalValueDto::Number(281_474_976_710_655.0)),
+                            children: vec![],
+                        },
+                    ],
+                },
+                SignalNodeDto {
+                    name: "ipv4".to_string(),
+                    path: "ipv4".to_string(),
+                    value: None,
+                    children: vec![
+                        SignalNodeDto {
+                            name: "src".to_string(),
+                            path: "ipv4.src".to_string(),
+                            value: Some(SignalValueDto::Number(3_232_235_777.0)),
+                            children: vec![],
+                        },
+                        SignalNodeDto {
+                            name: "dst".to_string(),
+                            path: "ipv4.dst".to_string(),
+                            value: Some(SignalValueDto::Number(168_429_066.0)),
+                            children: vec![],
+                        },
+                    ],
+                },
+                SignalNodeDto {
+                    name: "udp".to_string(),
+                    path: "udp".to_string(),
+                    value: None,
+                    children: vec![SignalNodeDto {
+                        name: "dstport".to_string(),
+                        path: "udp.dstport".to_string(),
+                        value: Some(SignalValueDto::Number(67.0)),
+                        children: vec![],
+                    }],
+                },
+            ],
+        }
+    }
+
+    fn sample_signal_formats() -> BTreeMap<String, String> {
+        BTreeMap::from([
+            ("eth.source".to_string(), "mac_address".to_string()),
+            ("eth.destination".to_string(), "mac_address".to_string()),
+            ("ipv4.src".to_string(), "ipv4_address".to_string()),
+            ("ipv4.dst".to_string(), "ipv4_address".to_string()),
+        ])
+    }
+
+    fn sample_query() -> NormalizedCaptureMessagesQuery {
+        NormalizedCaptureMessagesQuery {
+            offset: 0,
+            limit: 100,
+            query: None,
+            protocol: None,
+            source: Vec::new(),
+            destination: Vec::new(),
+            expression: None,
+        }
+    }
+
+    fn sample_database(
+        name: &str,
+        scope_kind: &str,
+        uploaded_at: &str,
+        vehicle_type_id: Option<Uuid>,
+    ) -> DbProtocolDatabase {
+        DbProtocolDatabase {
+            id: Uuid::new_v4(),
+            owner_subject: "user-1".to_string(),
+            owner_display_name: Some("User One".to_string()),
+            name: name.to_string(),
+            content_type: Some("text/plain".to_string()),
+            file_size: 128,
+            checksum_sha256: format!("checksum-{name}"),
+            s3_key: format!("protocols/{name}"),
+            file_kind: "dbc".to_string(),
+            scope_kind: scope_kind.to_string(),
+            vehicle_type_id,
+            vehicle_type_name: None,
+            uploaded_at: DateTime::parse_from_rfc3339(uploaded_at)
+                .expect("valid timestamp")
+                .with_timezone(&Utc),
+        }
+    }
+
+    #[test]
+    fn effective_protocol_selection_layers_matching_scope_order() {
+        let vehicle_id = Uuid::new_v4();
+        let vehicle_type_id = Uuid::new_v4();
+
+        let selected = select_effective_protocol_databases(
+            vec![
+                sample_database(
+                    "type-override",
+                    "vehicle_type",
+                    "2026-05-01T10:05:00Z",
+                    Some(vehicle_type_id),
+                ),
+                sample_database(
+                    "user-base",
+                    "user",
+                    "2026-05-01T10:01:00Z",
+                    None,
+                ),
+                sample_database(
+                    "user-patch",
+                    "user",
+                    "2026-05-01T10:02:00Z",
+                    None,
+                ),
+                sample_database(
+                    "other-type",
+                    "vehicle_type",
+                    "2026-05-01T10:00:00Z",
+                    Some(Uuid::new_v4()),
+                ),
+            ],
+            VehicleScopeContext {
+                vehicle_id: Some(vehicle_id),
+                vehicle_type_id: Some(vehicle_type_id),
+            },
+        );
+
+        let ordered_names = selected
+            .iter()
+            .map(|database| database.name.as_str())
+            .collect::<Vec<_>>();
+
+        assert_eq!(
+            ordered_names,
+            vec!["user-base", "user-patch", "type-override",]
+        );
+    }
+
+    #[test]
+    fn message_filters_match_formatted_source_ip() {
+        let message = sample_message();
+        let signal_formats = sample_signal_formats();
+        let query = NormalizedCaptureMessagesQuery {
+            source: vec!["192.168.1.1".to_string()],
+            ..sample_query()
+        };
+
+        assert!(message_matches_filters(
+            &message,
+            &signal_formats,
+            &query,
+            None
+        ));
+    }
+
+    #[test]
+    fn message_filters_match_formatted_destination_mac_fallback() {
+        let mut message = sample_message();
+        message.signal_tree[1].children.clear();
+        let signal_formats = sample_signal_formats();
+        let query = NormalizedCaptureMessagesQuery {
+            destination: vec!["ff:ff:ff:ff:ff:ff".to_string()],
+            ..sample_query()
+        };
+
+        assert!(message_matches_filters(
+            &message,
+            &signal_formats,
+            &query,
+            None
+        ));
+    }
+
+    #[test]
+    fn message_filters_match_expression_server_side() {
+        let message = sample_message();
+        let signal_formats = sample_signal_formats();
+        let query = NormalizedCaptureMessagesQuery {
+            expression: Some("udp.dstport == 67 && ipv4.src == 3232235777".to_string()),
+            ..sample_query()
+        };
+        let expression = gen_expression(
+            &ExpressionValue::String(query.expression.clone().expect("expression")),
+            &HashMap::new(),
+            "",
+        );
+
+        assert!(message_matches_filters(
+            &message,
+            &signal_formats,
+            &query,
+            Some(&expression),
+        ));
+    }
+}
+
+fn map_group(group: DbGroupMembership, members: Vec<DbGroupMember>) -> ApiResult<GroupDto> {
+    let membership_role = GroupRoleDto::from_db_value(&group.membership_role)
+        .ok_or_else(|| internal_error("Unexpected group role in database"))?;
+
+    let members = members
+        .into_iter()
+        .map(|member| {
+            let role = GroupRoleDto::from_db_value(&member.role)
+                .ok_or_else(|| internal_error("Unexpected group member role in database"))?;
+            Ok(GroupMemberDto {
+                subject: member.subject,
+                email: member.email,
+                preferred_username: member.preferred_username,
+                display_name: member.display_name,
+                role,
+            })
+        })
+        .collect::<ApiResult<Vec<_>>>()?;
+
+    Ok(GroupDto {
+        id: group.id.to_string(),
+        name: group.name,
+        slug: group.slug,
+        description: group.description,
+        membership_role,
+        members,
+        created_at: group.created_at.to_rfc3339(),
+    })
+}
+
+fn map_team(team: DbGroupMembership, members: Vec<DbGroupMember>) -> ApiResult<TeamDto> {
+    let membership_role = GroupRoleDto::from_db_value(&team.membership_role)
+        .ok_or_else(|| internal_error("Unexpected team role in database"))?;
+
+    let members = members
+        .into_iter()
+        .map(|member| {
+            let role = GroupRoleDto::from_db_value(&member.role)
+                .ok_or_else(|| internal_error("Unexpected team member role in database"))?;
+            Ok(TeamMemberDto {
+                subject: member.subject,
+                email: member.email,
+                preferred_username: member.preferred_username,
+                display_name: member.display_name,
+                role,
+            })
+        })
+        .collect::<ApiResult<Vec<_>>>()?;
+
+    Ok(TeamDto {
+        id: team.id.to_string(),
+        name: team.name,
+        slug: team.slug,
+        description: team.description,
+        membership_role,
+        members,
+        created_at: team.created_at.to_rfc3339(),
+    })
+}
+
+fn map_scoped_team_access(record: DbScopedTeamAccess) -> ApiResult<ScopedTeamAccessDto> {
+    Ok(ScopedTeamAccessDto {
+        id: record.id.to_string(),
+        name: record.name,
+        slug: record.slug,
+        description: record.description,
+        permissions: AccessPolicyDto {
+            can_view: record.can_view,
+            can_create: record.can_create,
+            can_edit: record.can_edit,
+            can_delete: record.can_delete,
+        }
+        .normalized(),
+        granted_at: record.granted_at.to_rfc3339(),
+    })
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn slugify(value: &str) -> String {
+    let mut slug = value
+        .chars()
+        .map(|char| match char {
+            'a'..='z' | '0'..='9' => char,
+            'A'..='Z' => char.to_ascii_lowercase(),
+            _ => '-',
+        })
+        .collect::<String>();
+
+    while slug.contains("--") {
+        slug = slug.replace("--", "-");
+    }
+
+    let slug = slug.trim_matches('-').to_string();
+    if slug.is_empty() {
+        format!("group-{}", Uuid::new_v4().simple())
+    } else {
+        slug
+    }
+}
+
+fn bad_request_error(message: impl Into<String>) -> (StatusCode, Json<ErrorResponseDto>) {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(ErrorResponseDto {
+            error: message.into(),
+        }),
+    )
+}
+
+fn unauthorized_error(message: impl std::fmt::Display) -> (StatusCode, Json<ErrorResponseDto>) {
+    (
+        StatusCode::UNAUTHORIZED,
+        Json(ErrorResponseDto {
+            error: message.to_string(),
+        }),
+    )
+}
+
+fn forbidden_error(message: impl Into<String>) -> (StatusCode, Json<ErrorResponseDto>) {
+    (
+        StatusCode::FORBIDDEN,
+        Json(ErrorResponseDto {
+            error: message.into(),
+        }),
+    )
+}
+
+fn not_found_error(message: impl Into<String>) -> (StatusCode, Json<ErrorResponseDto>) {
+    (
+        StatusCode::NOT_FOUND,
+        Json(ErrorResponseDto {
+            error: message.into(),
+        }),
+    )
+}
+
+fn internal_error(error: impl std::fmt::Display) -> (StatusCode, Json<ErrorResponseDto>) {
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(ErrorResponseDto {
+            error: error.to_string(),
+        }),
+    )
+}
