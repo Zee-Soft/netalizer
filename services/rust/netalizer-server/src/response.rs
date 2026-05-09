@@ -99,6 +99,10 @@ pub struct EvaluateCaptureSignalRequestDto {
     /// Boolean-like expression used to decide whether a persisted message participates in the signal.
     #[schema(example = "dhcp || udp.dstport == 67")]
     pub include_expression: String,
+    /// Optional replay cursor expressed as elapsed milliseconds from the first valid message timestamp
+    /// in the capture. When supplied, only messages at or before that replay cutoff participate.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replay_elapsed_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -413,6 +417,10 @@ pub struct CaptureRecordDto {
     /// Number of cached decoded sectors/pages currently materialized for this capture.
     #[schema(example = 74)]
     pub decoded_sector_count: i32,
+    /// Whether the capture stores raw frame/message data (`message`) or pre-decoded
+    /// signal samples (`signal`). Signal-based captures bypass the message decoder.
+    #[schema(example = "message")]
+    pub capture_kind: String,
     /// Optional fleet resolved from the selected vehicle when the capture was ingested.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fleet_id: Option<String>,
@@ -444,6 +452,9 @@ pub struct ProtocolDatabaseRecordDto {
     pub owner_display_name: Option<String>,
     #[schema(example = "vehicle-powertrain.dbc")]
     pub name: String,
+    /// Original uploaded filename (preserved separately from the user-facing `name`).
+    #[schema(example = "vehicle-powertrain.dbc")]
+    pub file_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content_type: Option<String>,
     #[schema(example = 48192)]
@@ -548,6 +559,9 @@ pub struct UploadProtocolDatabaseRequestDto {
     pub platform_id: String,
     #[allow(dead_code)]
     pub platform_version_id: Option<String>,
+    /// Optional user-facing display name. Defaults to the uploaded filename's stem when omitted.
+    #[allow(dead_code)]
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -577,6 +591,10 @@ pub struct MessagePageFiltersDto {
     /// Expression filter applied server-side when building the current page, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expression: Option<String>,
+    /// Optional replay cursor expressed as elapsed milliseconds from the first valid message timestamp
+    /// in the capture. When supplied, only messages at or before that replay cutoff are visible.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replay_elapsed_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]

@@ -1,4 +1,5 @@
 version: 1.0.0
+name: DHCP
 hooks:
   - expression: udp.srcport == 67 || udp.dstport == 67 || udp.srcport == 68 ||
       udp.dstport == 68

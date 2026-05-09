@@ -1,4 +1,5 @@
 version: 1.0.0
+name: VLAN
 hooks:
   - expression: eth.type == 0x8100
     location: eth.payload

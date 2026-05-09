@@ -1,4 +1,5 @@
 version: 1.0.0
+name: UDP
 hooks:
   - expression: ip.proto == 0x11 && ipv4.frag_offset == 0 && ipv4.flags.mf == 0
     location: ip.payload

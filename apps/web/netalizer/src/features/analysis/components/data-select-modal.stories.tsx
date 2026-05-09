@@ -25,6 +25,7 @@ const sampleDatabases: ProtocolDatabaseRecord[] = [
     ownerSubject: "mock-user",
     ownerDisplayName: "Mock User",
     name: "powertrain.dbc",
+    fileName: "powertrain.dbc",
     contentType: "text/plain",
     fileSize: 88213,
     checksumSha256: "mock-db-checksum",

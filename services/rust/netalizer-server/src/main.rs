@@ -26,6 +26,7 @@ use binary_parser::{
     Buffer, Number, ProcessedState, number_from_str, number_is_zero, number_one, number_to_f64,
     number_zero,
 };
+use chrono::Duration;
 use config::AppConfig;
 use indexmap::IndexMap;
 use message_parser::MessageParser;
@@ -228,6 +229,7 @@ struct CaptureMessagesQuery {
     source: Option<String>,
     destination: Option<String>,
     expression: Option<String>,
+    replay_elapsed_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -239,9 +241,10 @@ struct NormalizedCaptureMessagesQuery {
     source: Vec<String>,
     destination: Vec<String>,
     expression: Option<String>,
+    replay_elapsed_ms: Option<u64>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 struct DecodedCapture {
     messages: Vec<ParsedMessageDto>,
     protocols: Vec<ProtocolSummaryDto>,
@@ -295,7 +298,7 @@ async fn main() -> Result<()> {
         .route("/databases", get(list_databases).post(upload_database))
         .route(
             "/databases/:database_id",
-            axum::routing::delete(delete_protocol_database),
+            axum::routing::delete(delete_protocol_database).put(update_protocol_database),
         )
         .route("/databases/:database_id/content", get(get_database_content))
         .route("/vehicle-context", get(list_vehicle_context))
@@ -351,7 +354,7 @@ async fn main() -> Result<()> {
         )
         .route(
             "/global-protocols/:protocol_id",
-            axum::routing::delete(delete_global_protocol),
+            axum::routing::delete(delete_global_protocol).put(update_global_protocol),
         )
         .route(
             "/global-protocols/:protocol_id/content",
@@ -622,6 +625,7 @@ async fn evaluate_capture_signal(
 
     let sectors = ensure_capture_decode_sectors(&state, &capture, current_user.record.id).await?;
     let mut points = Vec::new();
+    let mut replay_start = None;
 
     for sector in sectors {
         let stored: StoredDecodedSector = state
@@ -631,6 +635,14 @@ async fn evaluate_capture_signal(
             .map_err(internal_error)?;
 
         for message in stored.messages {
+            if !message_is_within_replay_window(
+                &mut replay_start,
+                request.replay_elapsed_ms,
+                &message.timestamp,
+            ) {
+                continue;
+            }
+
             let expression_message = ExpressionFilterMessageDto {
                 id: message.id.clone(),
                 flattened_signals: flatten_signal_tree(&message.signal_tree),
@@ -690,6 +702,11 @@ async fn upload_capture(
 ) -> ApiResult<impl IntoResponse> {
     let current_user = require_authenticated_user(&headers, &state).await?;
     let upload = read_multipart_upload(multipart).await?;
+    let capture_kind = resolve_capture_kind(
+        upload.fields.get("kind").map(String::as_str),
+        &upload.file.file_name,
+        &upload.file.bytes,
+    )?;
     let vehicle_scope =
         if let Some(vehicle_id) = parse_optional_uuid_field(&upload.fields, "vehicleId")? {
             let vehicle = state
@@ -712,9 +729,15 @@ async fn upload_capture(
         } else {
             VehicleScopeContext::default()
         };
-    let parser = build_message_parser_for_scope(&state, current_user.record.id, vehicle_scope)
-        .await
-        .map_err(internal_error)?;
+    let parser = if capture_kind == "signal" {
+        None
+    } else {
+        Some(
+            build_message_parser_for_scope(&state, current_user.record.id, vehicle_scope)
+                .await
+                .map_err(internal_error)?,
+        )
+    };
 
     let object_id = Uuid::new_v4();
     let checksum_sha256 = sha256_hex(&upload.file.bytes);
@@ -740,16 +763,21 @@ async fn upload_capture(
             &s3_key,
             &checksum_sha256,
             vehicle_scope.vehicle_id,
+            &capture_kind,
         )
         .await
         .map_err(internal_error)?;
 
-    let decoded = decode_capture(&parser, &upload.file.file_name, &upload.file.bytes)
-        .map_err(internal_error)?;
-
-    cache_decoded_capture(&state, capture.id, &decoded)
-        .await
-        .map_err(internal_error)?;
+    let decoded = if let Some(parser) = parser.as_ref() {
+        let decoded = decode_capture(parser, &upload.file.file_name, &upload.file.bytes)
+            .map_err(internal_error)?;
+        cache_decoded_capture(&state, capture.id, &decoded)
+            .await
+            .map_err(internal_error)?;
+        decoded
+    } else {
+        DecodedCapture::default()
+    };
 
     let capture = state
         .repository
@@ -766,6 +794,7 @@ async fn upload_capture(
         source: Vec::new(),
         destination: Vec::new(),
         expression: None,
+        replay_elapsed_ms: None,
     };
     let first_page = build_messages_page_from_messages(
         &capture,
@@ -1730,6 +1759,7 @@ async fn duplicate_platform_version(
             .create_protocol_database(
                 current_user.record.id,
                 &src.name,
+                &src.file_name,
                 src.content_type.as_deref(),
                 src.file_size,
                 state.storage.bucket(),
@@ -1935,6 +1965,125 @@ async fn upload_global_protocol(
 
     Ok((
         StatusCode::CREATED,
+        Json(UploadGlobalProtocolResponseDto {
+            protocol: map_global_protocol_record(&record),
+        }),
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/global-protocols/{protocol_id}",
+    tag = "netalizer_server",
+    summary = "Update a global protocol",
+    request_body(
+        content = UploadGlobalProtocolRequestDto,
+        content_type = "multipart/form-data"
+    ),
+    params(
+        ("protocol_id" = String, Path, description = "Identifier of the global protocol to update. Built-in protocols cannot be updated.")
+    ),
+    responses(
+        (status = 200, description = "Updated.", body = UploadGlobalProtocolResponseDto),
+        (status = 400, description = "Invalid request.", body = ErrorResponseDto),
+        (status = 401, description = "Not authenticated.", body = ErrorResponseDto),
+        (status = 404, description = "Not found.", body = ErrorResponseDto),
+        (status = 409, description = "Slug already in use.", body = ErrorResponseDto),
+        (status = 500, description = "Service failed.", body = ErrorResponseDto)
+    )
+)]
+async fn update_global_protocol(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(protocol_id): AxumPath<String>,
+    multipart: Multipart,
+) -> ApiResult<impl IntoResponse> {
+    let _ = require_authenticated_user(&headers, &state).await?;
+
+    if protocol_id.starts_with("builtin:") {
+        return Err(bad_request_error(
+            "Built-in protocols are read-only and cannot be updated",
+        ));
+    }
+
+    let id = parse_uuid_value(&protocol_id, "protocol_id")?;
+    let existing = state
+        .repository
+        .get_global_protocol(id)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Global protocol not found"))?;
+    let upload = read_multipart_upload(multipart).await?;
+
+    let extension = Path::new(&upload.file.file_name)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.to_ascii_lowercase());
+    let file_kind = match extension.as_deref() {
+        Some("dbc") => "dbc",
+        Some("vsdb") => "vsdb",
+        Some("yml") | Some("yaml") => "andf",
+        _ => {
+            return Err(bad_request_error(
+                "Only .dbc, .vsdb, .yml, and .yaml protocol files are supported",
+            ));
+        }
+    };
+
+    let display_name = upload
+        .fields
+        .get("name")
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| upload.file.file_name.clone());
+    let requested_slug = upload
+        .fields
+        .get("slug")
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| display_name.clone());
+    let slug = slugify(&requested_slug);
+
+    if state
+        .repository
+        .global_protocol_slug_exists_other(id, &slug)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err((
+            StatusCode::CONFLICT,
+            Json(ErrorResponseDto {
+                error: format!("A global protocol with slug `{slug}` already exists"),
+            }),
+        ));
+    }
+
+    let checksum_sha256 = sha256_hex(&upload.file.bytes);
+    state
+        .storage
+        .put_object(&existing.s3_key, &upload.file.bytes)
+        .await
+        .map_err(internal_error)?;
+
+    let record = state
+        .repository
+        .update_global_protocol(
+            id,
+            &display_name,
+            &slug,
+            file_kind,
+            upload.file.bytes.len() as i64,
+            upload.file.content_type.as_deref(),
+            &checksum_sha256,
+        )
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Global protocol not found"))?;
+
+    Ok((
+        StatusCode::OK,
         Json(UploadGlobalProtocolResponseDto {
             protocol: map_global_protocol_record(&record),
         }),
@@ -2413,6 +2562,12 @@ async fn upload_database(
         .repository
         .create_protocol_database(
             current_user.record.id,
+            &resolve_protocol_database_name(
+                &upload.fields,
+                &upload.file.file_name,
+                file_kind,
+                &upload.file.bytes,
+            ),
             &upload.file.file_name,
             upload.file.content_type.as_deref(),
             upload.file.bytes.len() as i64,
@@ -2428,6 +2583,99 @@ async fn upload_database(
 
     Ok((
         StatusCode::CREATED,
+        Json(UploadProtocolDatabaseResponseDto {
+            database: map_protocol_database_record(&database),
+        }),
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/databases/{database_id}",
+    tag = "netalizer_server",
+    summary = "Update a protocol database",
+    request_body(
+        content = UploadProtocolDatabaseRequestDto,
+        content_type = "multipart/form-data"
+    ),
+    params(
+        ("database_id" = String, Path, description = "Identifier of the protocol database to update.")
+    ),
+    responses(
+        (status = 200, description = "Updated.", body = UploadProtocolDatabaseResponseDto),
+        (status = 400, description = "Invalid request.", body = ErrorResponseDto),
+        (status = 401, description = "Not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "Forbidden.", body = ErrorResponseDto),
+        (status = 404, description = "Not found.", body = ErrorResponseDto),
+        (status = 500, description = "Service failed.", body = ErrorResponseDto)
+    )
+)]
+async fn update_protocol_database(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(database_id): AxumPath<String>,
+    multipart: Multipart,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let database_uuid = parse_uuid_value(&database_id, "database_id")?;
+    let existing = state
+        .repository
+        .get_protocol_database(database_uuid, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Protocol not found"))?;
+
+    if existing.owner_subject != current_user.record.external_subject {
+        return Err(forbidden_error(
+            "Only the protocol owner can update this protocol",
+        ));
+    }
+
+    let upload = read_multipart_upload(multipart).await?;
+    let extension = Path::new(&upload.file.file_name)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.to_ascii_lowercase());
+    let file_kind = match extension.as_deref() {
+        Some("dbc") => "dbc",
+        Some("vsdb") => "vsdb",
+        Some("yml") | Some("yaml") => "andf",
+        _ => {
+            return Err(bad_request_error(
+                "Only .dbc, .vsdb, .yml, and .yaml protocol files are supported right now",
+            ));
+        }
+    };
+
+    state
+        .storage
+        .put_object(&existing.s3_key, &upload.file.bytes)
+        .await
+        .map_err(internal_error)?;
+    let checksum_sha256 = sha256_hex(&upload.file.bytes);
+    let database = state
+        .repository
+        .update_protocol_database(
+            database_uuid,
+            current_user.record.id,
+            &resolve_protocol_database_name(
+                &upload.fields,
+                &upload.file.file_name,
+                file_kind,
+                &upload.file.bytes,
+            ),
+            &upload.file.file_name,
+            upload.file.content_type.as_deref(),
+            upload.file.bytes.len() as i64,
+            &checksum_sha256,
+            file_kind,
+        )
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Protocol not found"))?;
+
+    Ok((
+        StatusCode::OK,
         Json(UploadProtocolDatabaseResponseDto {
             database: map_protocol_database_record(&database),
         }),
@@ -2498,7 +2746,7 @@ async fn get_database_content(
             ),
             (
                 axum::http::header::CONTENT_DISPOSITION,
-                format!("inline; filename=\"{}\"", database.name),
+                format!("inline; filename=\"{}\"", database.file_name),
             ),
         ],
         bytes.to_vec(),
@@ -2728,7 +2976,8 @@ async fn parse_saved_capture(
         ("protocol" = Option<String>, Query, description = "Optional top-level protocol filter such as TCP, UDP, or IPV4."),
         ("source" = Option<String>, Query, description = "Optional comma-separated source endpoint values such as 192.168.0.1 or aa:bb:cc:dd:ee:ff."),
         ("destination" = Option<String>, Query, description = "Optional comma-separated destination endpoint values such as 192.168.0.10 or ff:ff:ff:ff:ff:ff."),
-        ("expression" = Option<String>, Query, description = "Optional boolean-like expression evaluated server-side against each message's flattened signals.")
+        ("expression" = Option<String>, Query, description = "Optional boolean-like expression evaluated server-side against each message's flattened signals."),
+        ("replayElapsedMs" = Option<u64>, Query, description = "Optional replay cursor expressed as elapsed milliseconds from the first valid message timestamp in the capture.")
     ),
     responses(
         (status = 200, description = "The requested page was loaded successfully. The response includes the current page of messages, total matching counts, protocol histogram data, the applied filters, and the next offset when more results remain.", body = ParsedCaptureMessagesPageDto),
@@ -3336,10 +3585,7 @@ fn collect_builtin_protocols(root: &Path, dir: &Path, records: &mut Vec<GlobalPr
             .unwrap_or(path.as_path())
             .to_string_lossy()
             .replace('\\', "/");
-        let name = path
-            .file_name()
-            .map(|value| value.to_string_lossy().into_owned())
-            .unwrap_or_else(|| relative.clone());
+        let name = builtin_protocol_display_name(&path, file_kind, &relative);
         let uploaded_at = metadata
             .modified()
             .ok()
@@ -3359,6 +3605,25 @@ fn collect_builtin_protocols(root: &Path, dir: &Path, records: &mut Vec<GlobalPr
             created_at: uploaded_at,
         });
     }
+}
+
+fn builtin_protocol_display_name(path: &Path, file_kind: &str, relative: &str) -> String {
+    if file_kind == "andf" {
+        if let Ok(bytes) = std::fs::read(path) {
+            if let Ok(text) = std::str::from_utf8(&bytes) {
+                if let Ok(Some(name)) = yml_parser::read_protocol_name(text) {
+                    return name;
+                }
+            }
+        }
+    }
+
+    path.file_stem()
+        .and_then(|value| value.to_str())
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| relative.to_string())
 }
 
 fn decode_capture(
@@ -3654,6 +3919,87 @@ fn parse_optional_uuid_field(
         .transpose()
 }
 
+fn resolve_protocol_database_name(
+    fields: &HashMap<String, String>,
+    file_name: &str,
+    file_kind: &str,
+    bytes: &[u8],
+) -> String {
+    if let Some(raw) = fields.get("name") {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    if file_kind == "andf" {
+        if let Ok(text) = std::str::from_utf8(bytes) {
+            if let Ok(Some(name)) = yml_parser::read_protocol_name(text) {
+                return name;
+            }
+        }
+    }
+    let stem = std::path::Path::new(file_name)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .map(|stem| stem.trim())
+        .filter(|stem| !stem.is_empty());
+    stem.unwrap_or(file_name).to_string()
+}
+
+fn resolve_capture_kind(
+    explicit: Option<&str>,
+    file_name: &str,
+    bytes: &[u8],
+) -> ApiResult<String> {
+    if let Some(raw) = explicit {
+        let trimmed = raw.trim().to_ascii_lowercase();
+        return match trimmed.as_str() {
+            "message" | "signal" => Ok(trimmed),
+            "" => Ok(infer_capture_kind(file_name, bytes)),
+            _ => Err(bad_request_error(
+                "`kind` must be either `message` or `signal`",
+            )),
+        };
+    }
+    Ok(infer_capture_kind(file_name, bytes))
+}
+
+fn infer_capture_kind(file_name: &str, bytes: &[u8]) -> String {
+    let lower = file_name.to_ascii_lowercase();
+    let extension = std::path::Path::new(&lower)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("");
+    match extension {
+        "pcap" | "pcapng" | "blf" | "asc" => "message".to_string(),
+        "csv" | "parquet" => "signal".to_string(),
+        "mf4" => {
+            if mf4_contains_signal_blocks(bytes) {
+                "signal".to_string()
+            } else {
+                "message".to_string()
+            }
+        }
+        _ => "message".to_string(),
+    }
+}
+
+fn mf4_contains_signal_blocks(bytes: &[u8]) -> bool {
+    const SIGNAL_BLOCK_IDS: [&[u8; 4]; 3] = [b"##AT", b"##CG", b"##SI"];
+    SIGNAL_BLOCK_IDS
+        .iter()
+        .any(|needle| memchr_contains(bytes, needle.as_slice()))
+}
+
+fn memchr_contains(haystack: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() || haystack.len() < needle.len() {
+        return false;
+    }
+    haystack
+        .windows(needle.len())
+        .any(|window| window == needle)
+}
+
 fn parse_uuid_value(value: &str, field_name: &str) -> ApiResult<Uuid> {
     Uuid::parse_str(value.trim())
         .map_err(|_| bad_request_error(format!("`{field_name}` must be a valid UUID")))
@@ -3680,6 +4026,7 @@ fn map_capture_record(capture: &DbCapture) -> CaptureRecordDto {
         uploaded_at: capture.uploaded_at.to_rfc3339(),
         total_message_count: capture.total_message_count,
         decoded_sector_count: capture.decoded_sector_count,
+        capture_kind: capture.capture_kind.clone(),
         fleet_id: capture.fleet_id.map(|value| value.to_string()),
         fleet_name: capture.fleet_name.clone(),
         vehicle_id: capture.vehicle_id.map(|value| value.to_string()),
@@ -3696,6 +4043,7 @@ fn map_protocol_database_record(database: &DbProtocolDatabase) -> ProtocolDataba
         owner_subject: database.owner_subject.clone(),
         owner_display_name: database.owner_display_name.clone(),
         name: database.name.clone(),
+        file_name: database.file_name.clone(),
         content_type: database.content_type.clone(),
         file_size: database.file_size,
         checksum_sha256: database.checksum_sha256.clone(),
@@ -3839,7 +4187,34 @@ fn normalize_capture_messages_query(query: CaptureMessagesQuery) -> NormalizedCa
             .expression
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty()),
+        replay_elapsed_ms: query.replay_elapsed_ms,
     }
+}
+
+fn parse_message_timestamp_utc(timestamp: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    chrono::DateTime::parse_from_rfc3339(timestamp)
+        .ok()
+        .map(|value| value.with_timezone(&chrono::Utc))
+}
+
+fn message_is_within_replay_window(
+    replay_start: &mut Option<chrono::DateTime<chrono::Utc>>,
+    replay_elapsed_ms: Option<u64>,
+    message_timestamp: &str,
+) -> bool {
+    let Some(elapsed_ms) = replay_elapsed_ms else {
+        return true;
+    };
+
+    let Some(message_timestamp) = parse_message_timestamp_utc(message_timestamp) else {
+        return true;
+    };
+
+    let replay_start = replay_start.get_or_insert(message_timestamp);
+    let elapsed_ms_i64 = i64::try_from(elapsed_ms).unwrap_or(i64::MAX);
+    let cutoff = *replay_start + Duration::milliseconds(elapsed_ms_i64);
+
+    message_timestamp <= cutoff
 }
 
 async fn ensure_capture_decode_sectors(
@@ -3928,8 +4303,10 @@ async fn load_capture_messages_page(
     protocols: &[ProtocolSummaryDto],
     query: &NormalizedCaptureMessagesQuery,
 ) -> ApiResult<ParsedCaptureMessagesPageDto> {
-    let has_advanced_filters =
-        !query.source.is_empty() || !query.destination.is_empty() || query.expression.is_some();
+    let has_advanced_filters = !query.source.is_empty()
+        || !query.destination.is_empty()
+        || query.expression.is_some()
+        || query.replay_elapsed_ms.is_some();
 
     if query.query.is_none() && query.protocol.is_none() && !has_advanced_filters {
         let end = query.offset.saturating_add(query.limit);
@@ -3973,6 +4350,7 @@ async fn load_capture_messages_page(
     let mut total_matching_messages = 0usize;
     let mut page_messages = Vec::new();
     let mut signal_formats = BTreeMap::new();
+    let mut replay_start = None;
     let compiled_expression = if let Some(expression) = &query.expression {
         validate_expression(
             &ExpressionValue::String(expression.clone()),
@@ -4000,6 +4378,14 @@ async fn load_capture_messages_page(
         merge_signal_formats(&mut signal_formats, &stored.signal_formats);
 
         for message in stored.messages {
+            if !message_is_within_replay_window(
+                &mut replay_start,
+                query.replay_elapsed_ms,
+                &message.timestamp,
+            ) {
+                continue;
+            }
+
             if !message_matches_filters(
                 &message,
                 &stored.signal_formats,
@@ -4066,6 +4452,7 @@ fn build_messages_page_from_messages(
             source: query.source.clone(),
             destination: query.destination.clone(),
             expression: query.expression.clone(),
+            replay_elapsed_ms: query.replay_elapsed_ms,
         },
         protocols: protocols.to_vec(),
         signal_formats: signal_formats.clone(),
@@ -4475,6 +4862,7 @@ mod tests {
             source: Vec::new(),
             destination: Vec::new(),
             expression: None,
+            replay_elapsed_ms: None,
         }
     }
 
@@ -4484,6 +4872,7 @@ mod tests {
             owner_subject: "user-1".to_string(),
             owner_display_name: Some("User One".to_string()),
             name: name.to_string(),
+            file_name: format!("{name}.dbc"),
             content_type: Some("text/plain".to_string()),
             file_size: 128,
             checksum_sha256: format!("checksum-{name}"),

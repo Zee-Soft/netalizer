@@ -1,4 +1,5 @@
 version: 1.0.0
+name: IGMP
 hooks:
   - expression: ip.proto == 0x2
     location: ip.payload

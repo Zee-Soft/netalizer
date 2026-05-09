@@ -1,4 +1,5 @@
 version: 1.0.0
+name: Frame
 hooks:
   - expression: "1" # always true
     location: parser.main

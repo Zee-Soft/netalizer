@@ -1,4 +1,5 @@
 version: 1.0.0
+name: ISO-TP
 derived_messages:
   - expression: isotp.pci_type == 1
     location: isotp.first_frame.raw_payload_bytes

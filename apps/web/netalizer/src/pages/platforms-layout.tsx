@@ -76,6 +76,10 @@ function fileKindLabel(kind: string) {
   }
 }
 
+function trimProtocolPathExtension(value: string) {
+  return value.replace(/\.(yml|yaml|dbc|vsdb)$/i, "");
+}
+
 export type PlatformsOutletContext = {
   platforms: PlatformRecord[];
   databases: ProtocolDatabaseRecord[];
@@ -720,7 +724,7 @@ function PlatformsTree({
                     ) : null}
                   </span>
                 }
-                subtitle={`${fileKindLabel(p.fileKind)} · ${p.slug}${
+                subtitle={`${fileKindLabel(p.fileKind)} · ${trimProtocolPathExtension(p.slug)}${
                   p.fileSize ? ` · ${formatBytes(p.fileSize)}` : ""
                 }`}
                 trailing={

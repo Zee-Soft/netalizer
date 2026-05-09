@@ -46,6 +46,9 @@ path = "../../../crates/binary_parser"
 [dependencies.message_parser]
 path = "../../../crates/message_parser"
 
+[dependencies.yml_parser]
+path = "../../../crates/yml_parser"
+
 [dependencies.protocol_to_hook]
 path = "../../../crates/protocol_to_hook"
 

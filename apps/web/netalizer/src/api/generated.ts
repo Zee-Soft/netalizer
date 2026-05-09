@@ -730,6 +730,12 @@ export interface components {
         };
         CaptureRecordDto: {
             /**
+             * @description Whether the capture stores raw frame/message data (`message`) or pre-decoded
+             *     signal samples (`signal`). Signal-based captures bypass the message decoder.
+             * @example message
+             */
+            captureKind: string;
+            /**
              * @description SHA-256 checksum of the uploaded raw capture used for integrity and de-duplication workflows.
              * @example f84c62df6f8fc8dbbda6f2f6f8c6dd42c9a5d4af6eb8ee85f8d554ad71138b28
              */
@@ -1231,6 +1237,11 @@ export interface components {
             /** @example andf */
             fileKind: string;
             /**
+             * @description Original uploaded filename (preserved separately from the user-facing `name`).
+             * @example vehicle-powertrain.dbc
+             */
+            fileName: string;
+            /**
              * Format: int64
              * @example 48192
              */
@@ -1404,6 +1415,8 @@ export interface components {
         UploadProtocolDatabaseRequestDto: {
             /** Format: binary */
             file: string;
+            /** @description Optional user-facing display name. Defaults to the uploaded filename's stem when omitted. */
+            name?: string | null;
             platform_id: string;
             platform_version_id?: string | null;
         };

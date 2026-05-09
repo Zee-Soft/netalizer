@@ -1,4 +1,5 @@
 version: 1.0.0
+name: DoIP
 hooks:
   - expression: "( tcp.dstport == 13400 ) && ( tcp.payload:length > 6 )"
     location: tcp.payload

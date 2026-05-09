@@ -643,6 +643,11 @@ function PlatformDetailPane({
                 <span className="truncate text-[12px] font-medium text-foreground">
                   {database.name}
                 </span>
+                {database.fileName && database.fileName !== database.name ? (
+                  <span className="truncate text-[10px] text-muted-foreground">
+                    {database.fileName}
+                  </span>
+                ) : null}
               </div>
               <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
                 {fileKindLabel(database.fileKind)} · v{database.platformVersionNumber}

@@ -15,6 +15,19 @@ pub fn gen_hook_from_yml_string(yml: &str) -> Result<Protocol> {
   extend_processing(preprocessed_file)
 }
 
+/// Reads only the optional top-level `name` field from an ANDF YAML document
+/// without running the full preprocessor / extend pipeline. Returns `Ok(None)`
+/// when the field is absent or empty, and `Err` when the YAML is malformed.
+pub fn read_protocol_name(yml: &str) -> Result<Option<String>> {
+  let protocol = gen_protocol_from_yml(yml)?;
+  Ok(
+    protocol
+      .name
+      .map(|value| value.trim().to_string())
+      .filter(|value| !value.is_empty()),
+  )
+}
+
 #[cfg(test)]
 mod tests {
   use std::{env, fs};

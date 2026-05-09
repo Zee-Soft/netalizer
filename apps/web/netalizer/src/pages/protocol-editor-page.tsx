@@ -40,6 +40,8 @@ import {
  fetchProtocolDatabaseContent,
  listProtocolDatabases,
  listVehicleContext,
+ updateGlobalProtocol,
+ updateProtocolDatabase,
  uploadGlobalProtocol,
  uploadProtocolDatabase,
 } from "@/features/analysis/lib/parser-client";
@@ -285,6 +287,38 @@ function detectFileKind(name: string): FileKind {
  if (lower.endsWith(".dbc")) return "dbc";
  if (lower.endsWith(".vsdb")) return "vsdb";
  return "andf";
+}
+
+function protocolExtensionForKind(kind: FileKind) {
+ return kind === "dbc" ? ".dbc" : kind === "vsdb" ? ".vsdb" : ".yaml";
+}
+
+function normalizeProtocolFileName(value: string, kind: FileKind) {
+ const trimmed = value.trim();
+ const fallback = `custom-protocol${protocolExtensionForKind(kind)}`;
+ if (!trimmed) return fallback;
+
+ const sanitized = trimmed.replace(/[\\/]+/g, "-").trim();
+ if (!sanitized) return fallback;
+
+ const validExtension =
+  kind === "andf"
+    ? /\.(yml|yaml)$/i
+    : kind === "dbc"
+     ? /\.dbc$/i
+     : /\.vsdb$/i;
+
+ if (validExtension.test(sanitized)) return sanitized;
+
+ const stem = sanitized.replace(/\.[^.]+$/, "").trim() || "custom-protocol";
+ return `${stem}${protocolExtensionForKind(kind)}`;
+}
+
+function protocolDisplayNameFromInput(value: string) {
+ const trimmed = value.trim();
+ if (!trimmed) return undefined;
+ const stripped = trimmed.replace(/\.(yml|yaml|dbc|vsdb)$/i, "").trim();
+ return stripped || trimmed;
 }
 
 function formatBytes(bytes: number) {
@@ -827,11 +861,11 @@ export default function ProtocolEditorPage() {
  const url = URL.createObjectURL(blob);
  const anchor = document.createElement("a");
  anchor.href = url;
- anchor.download = andfName || "custom-protocol.yml";
+ anchor.download = normalizeProtocolFileName(andfName, loadedFileKind);
  anchor.click();
  URL.revokeObjectURL(url);
  setNotice("Downloaded protocol draft.");
- }, [currentDraft, andfName]);
+ }, [currentDraft, andfName, loadedFileKind]);
 
  const resetDraft = useCallback(() => {
  setProtocolModel(parseProtocolYaml(DEFAULT_PROTOCOL_YAML));
@@ -867,14 +901,13 @@ export default function ProtocolEditorPage() {
  setNotice(null);
  try {
  const mime = loadedFileKind === "andf" ? "text/yaml" : "application/octet-stream";
- const fallbackName = loadedFileKind === "dbc"
- ? "custom-protocol.dbc"
- : loadedFileKind === "vsdb"
- ? "custom-protocol.vsdb"
- : "custom-protocol.yml";
- const file = new File([currentDraft], andfName || fallbackName, { type: mime });
+    const fileName = normalizeProtocolFileName(andfName, loadedFileKind);
+    const displayName = protocolDisplayNameFromInput(andfName);
+    const file = new File([currentDraft], fileName, { type: mime });
  if (isEditingGlobal) {
- const uploaded = await uploadGlobalProtocol(file, { name: andfName || undefined });
+    const uploaded = loadedGlobalProtocolId
+    ? await updateGlobalProtocol(loadedGlobalProtocolId, file, { name: displayName })
+    : await uploadGlobalProtocol(file, { name: displayName });
  setLoadedGlobalProtocolId(uploaded.id);
  setLoadedDatabaseId(uploaded.id);
  setLoadedDatabaseName(uploaded.name);
@@ -882,7 +915,15 @@ export default function ProtocolEditorPage() {
  void outletContext?.refresh?.();
  return;
  }
- const uploaded = await uploadProtocolDatabase(file, buildScopeOptions());
+ const uploaded = loadedDatabaseId
+ ? await updateProtocolDatabase(loadedDatabaseId, file, {
+  ...buildScopeOptions(),
+    name: displayName,
+   })
+ : await uploadProtocolDatabase(file, {
+  ...buildScopeOptions(),
+    name: displayName,
+   });
  setDatabases((current) => [uploaded, ...current.filter((item) => item.id !== uploaded.id)]);
  setLoadedDatabaseId(uploaded.id);
  setLoadedDatabaseName(uploaded.name);

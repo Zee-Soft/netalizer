@@ -31,6 +31,7 @@ pub struct DbCapture {
     pub uploaded_at: DateTime<Utc>,
     pub total_message_count: i64,
     pub decoded_sector_count: i32,
+    pub capture_kind: String,
     pub effective_permission: String,
     pub fleet_id: Option<Uuid>,
     pub fleet_name: Option<String>,
@@ -93,6 +94,7 @@ pub struct DbProtocolDatabase {
     pub owner_subject: String,
     pub owner_display_name: Option<String>,
     pub name: String,
+    pub file_name: String,
     pub content_type: Option<String>,
     pub file_size: i64,
     pub checksum_sha256: String,
@@ -899,6 +901,43 @@ impl Repository {
         Ok(row)
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub async fn update_global_protocol(
+        &self,
+        id: Uuid,
+        name: &str,
+        slug: &str,
+        file_kind: &str,
+        file_size: i64,
+        content_type: Option<&str>,
+        checksum_sha256: &str,
+    ) -> Result<Option<DbGlobalProtocol>> {
+        let row = sqlx::query_as::<_, DbGlobalProtocol>(
+            r#"
+            UPDATE global_protocol
+            SET name = $2,
+                slug = $3,
+                file_kind = $4,
+                file_size = $5,
+                content_type = $6,
+                checksum_sha256 = $7
+            WHERE id = $1
+            RETURNING id, name, slug, file_kind, file_size, content_type,
+                checksum_sha256, storage_key AS s3_key, created_at
+            "#,
+        )
+        .bind(id)
+        .bind(name)
+        .bind(slug)
+        .bind(file_kind)
+        .bind(file_size)
+        .bind(content_type)
+        .bind(checksum_sha256)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row)
+    }
+
     pub async fn delete_global_protocol(&self, id: Uuid) -> Result<Option<DbGlobalProtocol>> {
         let row = sqlx::query_as::<_, DbGlobalProtocol>(
             r#"
@@ -920,6 +959,17 @@ impl Repository {
                 .bind(slug)
                 .fetch_one(&self.pool)
                 .await?;
+        Ok(exists.0)
+    }
+
+    pub async fn global_protocol_slug_exists_other(&self, id: Uuid, slug: &str) -> Result<bool> {
+        let exists: (bool,) = sqlx::query_as(
+            "SELECT EXISTS(SELECT 1 FROM global_protocol WHERE slug = $1 AND id <> $2)",
+        )
+        .bind(slug)
+        .bind(id)
+        .fetch_one(&self.pool)
+        .await?;
         Ok(exists.0)
     }
 
@@ -1552,6 +1602,7 @@ impl Repository {
         s3_key: &str,
         checksum_sha256: &str,
         vehicle_id: Option<Uuid>,
+        capture_kind: &str,
     ) -> Result<DbCapture> {
         let capture_id = sqlx::query_scalar::<_, Uuid>(
             r#"
@@ -1563,9 +1614,10 @@ impl Repository {
                 s3_bucket,
                 s3_key,
                 checksum_sha256,
-                vehicle_id
+                vehicle_id,
+                capture_kind
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
             RETURNING id
             "#,
         )
@@ -1577,6 +1629,7 @@ impl Repository {
         .bind(s3_key)
         .bind(checksum_sha256)
         .bind(vehicle_id)
+        .bind(capture_kind)
         .fetch_one(&self.pool)
         .await?;
 
@@ -1589,6 +1642,7 @@ impl Repository {
         &self,
         owner_user_id: Uuid,
         name: &str,
+        file_name: &str,
         content_type: Option<&str>,
         file_size: i64,
         s3_bucket: &str,
@@ -1603,6 +1657,7 @@ impl Repository {
             INSERT INTO protocol_database (
                 owner_user_id,
                 name,
+                file_name,
                 content_type,
                 file_size,
                 s3_bucket,
@@ -1612,12 +1667,13 @@ impl Repository {
                 platform_id,
                 platform_version_id
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
             RETURNING id
             "#,
         )
         .bind(owner_user_id)
         .bind(name)
+        .bind(file_name)
         .bind(content_type)
         .bind(file_size)
         .bind(s3_bucket)
@@ -1632,6 +1688,49 @@ impl Repository {
         self.get_protocol_database(database_id, owner_user_id)
             .await?
             .context("Created protocol database was not found")
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn update_protocol_database(
+        &self,
+        database_id: Uuid,
+        owner_user_id: Uuid,
+        name: &str,
+        file_name: &str,
+        content_type: Option<&str>,
+        file_size: i64,
+        checksum_sha256: &str,
+        file_kind: &str,
+    ) -> Result<Option<DbProtocolDatabase>> {
+        let updated_id = sqlx::query_scalar::<_, Uuid>(
+            r#"
+            UPDATE protocol_database
+            SET name = $3,
+                file_name = $4,
+                content_type = $5,
+                file_size = $6,
+                checksum_sha256 = $7,
+                file_kind = $8,
+                updated_at = now()
+            WHERE id = $1 AND owner_user_id = $2
+            RETURNING id
+            "#,
+        )
+        .bind(database_id)
+        .bind(owner_user_id)
+        .bind(name)
+        .bind(file_name)
+        .bind(content_type)
+        .bind(file_size)
+        .bind(checksum_sha256)
+        .bind(file_kind)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        match updated_id {
+            Some(updated_id) => self.get_protocol_database(updated_id, owner_user_id).await,
+            None => Ok(None),
+        }
     }
 
     pub async fn delete_protocol_database(
@@ -1665,6 +1764,7 @@ impl Repository {
                 owner.external_subject AS owner_subject,
                 owner.display_name AS owner_display_name,
                 pd.name,
+                pd.file_name,
                 pd.content_type,
                 pd.file_size,
                 pd.checksum_sha256,
@@ -1699,6 +1799,7 @@ impl Repository {
                 owner.external_subject AS owner_subject,
                 owner.display_name AS owner_display_name,
                 pd.name,
+                pd.file_name,
                 pd.content_type,
                 pd.file_size,
                 pd.checksum_sha256,
@@ -1751,6 +1852,7 @@ impl Repository {
                 owner.external_subject AS owner_subject,
                 owner.display_name AS owner_display_name,
                 pd.name,
+                pd.file_name,
                 pd.content_type,
                 pd.file_size,
                 pd.checksum_sha256,
@@ -1824,6 +1926,7 @@ impl Repository {
                     cf.created_at AS uploaded_at,
                     cf.total_message_count,
                     cf.decoded_sector_count,
+                    cf.capture_kind,
                     f.id AS fleet_id,
                     f.name AS fleet_name,
                     v.id AS vehicle_id,
@@ -2156,6 +2259,7 @@ const ACCESSIBLE_CAPTURES_QUERY: &str = r#"
             cf.created_at AS uploaded_at,
             cf.total_message_count,
             cf.decoded_sector_count,
+            cf.capture_kind,
             f.id AS fleet_id,
             f.name AS fleet_name,
             v.id AS vehicle_id,

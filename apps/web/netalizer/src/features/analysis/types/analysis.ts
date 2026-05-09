@@ -135,11 +135,15 @@ export type CreatePlatformVersionInput = Schemas['CreatePlatformVersionRequestDt
 
 export interface CaptureUploadOptions {
 	vehicleId?: string | null
+	kind?: CaptureKind
 }
+
+export type CaptureKind = 'message' | 'signal'
 
 export interface ProtocolDatabaseUploadOptions {
 	platformId: string
 	platformVersionId?: string | null
+	name?: string | null
 }
 
 export type UploadProtocolDatabaseResponse = Omit<Schemas['UploadProtocolDatabaseResponseDto'], 'database'> & {

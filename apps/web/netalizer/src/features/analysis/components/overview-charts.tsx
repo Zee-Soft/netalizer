@@ -28,6 +28,7 @@ import {
 interface SignalViewProps {
   captureId?: string | null;
   messages: ParsedMessage[];
+  replayElapsedMs?: number;
   selectedMessageId: string | null;
   signalFormats?: Record<string, string>;
 }
@@ -153,9 +154,20 @@ function readSignalPanelWidth() {
     : SIGNAL_PANEL_DEFAULT_WIDTH;
 }
 
+function applyReplayWindowToPoints(points: SignalPoint[], replayElapsedMs?: number) {
+  if (replayElapsedMs == null || points.length === 0) {
+    return points;
+  }
+
+  const replayStartMs = points[0].timestampMs;
+  const replayCutoffMs = replayStartMs + replayElapsedMs;
+  return points.filter((point) => point.timestampMs <= replayCutoffMs);
+}
+
 async function buildCustomSignalSeries(
   definition: SavedSignalDefinition,
   messages: ParsedMessage[],
+  replayElapsedMs?: number,
   captureId?: string | null,
 ): Promise<SignalPoint[]> {
   const valueExpression = definition.valueExpression.trim();
@@ -168,6 +180,7 @@ async function buildCustomSignalSeries(
       captureId,
       valueExpression,
       definition.includeExpression.trim(),
+      replayElapsedMs,
     );
 
     return result.points
@@ -195,7 +208,7 @@ async function buildCustomSignalSeries(
   );
   const messageById = new Map(messages.map((message) => [message.id, message]));
 
-  return result.points
+  const points = result.points
     .flatMap((point) => {
       const message = messageById.get(point.messageId);
       const timestampMs = message ? parseSignalTimestamp(message.timestamp) : null;
@@ -213,11 +226,14 @@ async function buildCustomSignalSeries(
       }];
     })
     .sort((left, right) => left.timestampMs - right.timestampMs || left.index - right.index);
+
+  return applyReplayWindowToPoints(points, replayElapsedMs);
 }
 
 export function SignalView({
   captureId = null,
   messages,
+  replayElapsedMs,
   selectedMessageId,
   signalFormats = {},
 }: Readonly<SignalViewProps>) {
@@ -388,7 +404,7 @@ export function SignalView({
       setSignalPending(true);
       setChartError(null);
 
-      void buildCustomSignalSeries(draftSignal, messages, captureId)
+      void buildCustomSignalSeries(draftSignal, messages, replayElapsedMs, captureId)
         .then((points) => {
           if (cancelled) {
             return;
@@ -438,7 +454,7 @@ export function SignalView({
         signalId: signal.id,
         name: signal.name.trim() || `Signal ${index + 1}`,
         color: SIGNAL_SERIES_COLORS[index % SIGNAL_SERIES_COLORS.length],
-        points: await buildCustomSignalSeries(signal, messages, captureId),
+        points: await buildCustomSignalSeries(signal, messages, replayElapsedMs, captureId),
       })),
     )
       .then((seriesCollection) => {
@@ -467,7 +483,7 @@ export function SignalView({
     return () => {
       cancelled = true;
     };
-  }, [captureId, draftSignal, messages, plottedSavedSignals, showSignalEditor]);
+  }, [captureId, draftSignal, messages, plottedSavedSignals, replayElapsedMs, showSignalEditor]);
 
   const chartRows = useMemo(() => {
     const rows = new Map<number, SignalChartRow>();

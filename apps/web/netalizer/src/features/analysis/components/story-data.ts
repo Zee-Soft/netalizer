@@ -169,6 +169,7 @@ export function createSampleSession(): CaptureSession {
       uploadedAt: sampleParsedCapture.ingestedAt,
       totalMessageCount: sampleParsedCapture.messages.length,
       decodedSectorCount: 1,
+      captureKind: "message",
       effectivePermission: "owner",
     },
     page: createSamplePage(),

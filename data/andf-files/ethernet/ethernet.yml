@@ -1,4 +1,5 @@
 version: 1.0.0
+name: Ethernet
 hooks:
   - expression: frame.type == 3
     location: frame.payload

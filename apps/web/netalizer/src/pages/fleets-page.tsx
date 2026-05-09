@@ -705,7 +705,7 @@ export default function FleetsPage() {
         <input
           ref={captureInputRef}
           type="file"
-          accept=".pcap,.pcapng,.mf4,.blf,.asc"
+          accept=".pcap,.pcapng,.blf,.asc,.mf4,.csv,.parquet"
           className="hidden"
           onChange={(e) => {
             const file = e.target.files?.[0];
@@ -1052,8 +1052,19 @@ function VehicleDetail({
               >
                 <Activity className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                 <div className="min-w-0">
-                  <div className="truncate text-[12px] font-medium text-foreground">
-                    {capture.fileName}
+                  <div className="flex items-center gap-2">
+                    <span className="truncate text-[12px] font-medium text-foreground">
+                      {capture.fileName}
+                    </span>
+                    <span
+                      className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${
+                        capture.captureKind === "signal"
+                          ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                          : "bg-sky-500/15 text-sky-600 dark:text-sky-400"
+                      }`}
+                    >
+                      {capture.captureKind}
+                    </span>
                   </div>
                   <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
                     {formatBytes(capture.fileSize)} ·{" "}

@@ -3069,9 +3069,15 @@
           "uploadedAt",
           "totalMessageCount",
           "decodedSectorCount",
+          "captureKind",
           "effectivePermission"
         ],
         "properties": {
+          "captureKind": {
+            "type": "string",
+            "description": "Whether the capture stores raw frame/message data (`message`) or pre-decoded\nsignal samples (`signal`). Signal-based captures bypass the message decoder.",
+            "example": "message"
+          },
           "checksumSha256": {
             "type": "string",
             "description": "SHA-256 checksum of the uploaded raw capture used for integrity and de-duplication workflows.",
@@ -4107,6 +4113,7 @@
           "id",
           "ownerSubject",
           "name",
+          "fileName",
           "fileSize",
           "checksumSha256",
           "fileKind",
@@ -4129,6 +4136,11 @@
           "fileKind": {
             "type": "string",
             "example": "andf"
+          },
+          "fileName": {
+            "type": "string",
+            "description": "Original uploaded filename (preserved separately from the user-facing `name`).",
+            "example": "vehicle-powertrain.dbc"
           },
           "fileSize": {
             "type": "integer",
@@ -4530,6 +4542,13 @@
           "file": {
             "type": "string",
             "format": "binary"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional user-facing display name. Defaults to the uploaded filename's stem when omitted."
           },
           "platform_id": {
             "type": "string"

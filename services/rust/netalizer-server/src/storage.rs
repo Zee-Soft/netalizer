@@ -92,6 +92,14 @@ impl CaptureStorage {
         Ok(bytes)
     }
 
+    pub async fn put_object(&self, key: &str, bytes: &[u8]) -> Result<()> {
+        let path = ObjectPath::from(key.to_string());
+        self.store
+            .put(&path, Bytes::copy_from_slice(bytes).into())
+            .await?;
+        Ok(())
+    }
+
     pub async fn put_global_protocol(
         &self,
         protocol_id: Uuid,

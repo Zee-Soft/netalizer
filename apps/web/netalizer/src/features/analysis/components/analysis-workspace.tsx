@@ -1,4 +1,4 @@
-import { ChevronRight, Filter, X } from "lucide-react";
+import { ChevronRight, Filter, Pause, Play, RotateCcw, X } from "lucide-react";
 import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AnalysisShell } from "@/features/analysis/components/analysis-shell";
@@ -39,6 +39,8 @@ const MESSAGE_PANEL_MIN_WIDTH = 300;
 const MESSAGE_PANEL_MAX_WIDTH = 520;
 const MESSAGE_PANEL_DEFAULT_WIDTH = 360;
 const MESSAGE_PANEL_COLLAPSE_THRESHOLD = 180;
+const REPLAY_TICK_MS = 250;
+const REPLAY_SPEED_OPTIONS = [1, 2, 4] as const;
 
 function canUseLocalStorage() {
   return typeof window !== "undefined" && typeof window.localStorage !== "undefined";
@@ -378,8 +380,13 @@ export function AnalysisWorkspace({
   const [isMessageSheetOpen, setIsMessageSheetOpen] = useState(false);
   const [messagePanelWidth, setMessagePanelWidth] = useState<number>(() => readMessagePanelWidth());
   const [isResizingMessagePanel, setIsResizingMessagePanel] = useState(false);
+  const [replayEnabled, setReplayEnabled] = useState(false);
+  const [replayPlaying, setReplayPlaying] = useState(false);
+  const [replayElapsedMs, setReplayElapsedMs] = useState(0);
+  const [replaySpeed, setReplaySpeed] = useState<(typeof REPLAY_SPEED_OPTIONS)[number]>(1);
   const messagePanelResizeState = useRef<{ startX: number; startWidth: number } | null>(null);
   const hasVehicleDataSelection = Boolean(session?.capture.vehicleId);
+  const replayQueryElapsedMs = replayEnabled ? replayElapsedMs : undefined;
 
   const expressionText = useMemo(
     () => getExpressionModelExpression(filters.expression),
@@ -413,6 +420,27 @@ export function AnalysisWorkspace({
   };
 
   useEffect(() => {
+    setReplayEnabled(false);
+    setReplayPlaying(false);
+    setReplayElapsedMs(0);
+    setReplaySpeed(1);
+  }, [session?.capture.id]);
+
+  useEffect(() => {
+    if (!replayEnabled || !replayPlaying) {
+      return;
+    }
+
+    const intervalId = window.setInterval(() => {
+      setReplayElapsedMs((current) => current + REPLAY_TICK_MS * replaySpeed);
+    }, REPLAY_TICK_MS);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [replayEnabled, replayPlaying, replaySpeed]);
+
+  useEffect(() => {
     if (!session || session.mockCapture) {
       return;
     }
@@ -431,6 +459,7 @@ export function AnalysisWorkspace({
       source: sourceFilters.length > 0 ? sourceFilters : undefined,
       destination: destinationFilters.length > 0 ? destinationFilters : undefined,
       expression: activeExpression || undefined,
+      replayElapsedMs: replayQueryElapsedMs,
     })
       .then((nextPage) => {
         if (cancelled) return;
@@ -458,7 +487,7 @@ export function AnalysisWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [activeExpression, destinationFilters, filters.protocol, filters.quickFilter, session?.capture.id, session?.mockCapture, sourceFilters]);
+  }, [activeExpression, destinationFilters, filters.protocol, filters.quickFilter, replayQueryElapsedMs, session?.capture.id, session?.mockCapture, sourceFilters]);
 
   const selectedMessage: ParsedMessage | null = useMemo(() => {
     if (!messages.length) return null;
@@ -582,6 +611,7 @@ export function AnalysisWorkspace({
       source: sourceFilters.length > 0 ? sourceFilters : undefined,
       destination: destinationFilters.length > 0 ? destinationFilters : undefined,
       expression: activeExpression || undefined,
+      replayElapsedMs: replayQueryElapsedMs,
     })
       .then((nextPage) => {
         setPage(nextPage);
@@ -613,6 +643,7 @@ export function AnalysisWorkspace({
       source: sourceFilters.length > 0 ? sourceFilters : undefined,
       destination: destinationFilters.length > 0 ? destinationFilters : undefined,
       expression: activeExpression || undefined,
+      replayElapsedMs: replayQueryElapsedMs,
     })
       .then((nextPage) => {
         setPage(nextPage);
@@ -658,14 +689,80 @@ export function AnalysisWorkspace({
                 </Button>
               </div>
             </div>
-          ) : view === "messages" ? (
+          ) : (
             <>
-              <div
-                className="grid h-full min-h-0 grid-cols-1 overflow-hidden xl:[grid-template-columns:var(--message-layout-columns)]"
-                style={{
-                  ["--message-layout-columns" as string]: desktopMessageGridColumns,
-                }}
-              >
+              <div className="flex min-h-0 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-card/20 px-3 py-2">
+                <Button
+                  type="button"
+                  variant={replayEnabled ? "default" : "ghost"}
+                  size="sm"
+                  className="h-8 rounded-none px-3 text-[11px]"
+                  onClick={() => {
+                    setReplayEnabled((current) => {
+                      const next = !current;
+                      if (!next) {
+                        setReplayPlaying(false);
+                        setReplayElapsedMs(0);
+                      }
+                      return next;
+                    });
+                  }}
+                >
+                  Replay
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 rounded-none px-3 text-[11px]"
+                  disabled={!replayEnabled}
+                  onClick={() => setReplayPlaying((current) => !current)}
+                >
+                  {replayPlaying ? <Pause className="mr-1.5 h-3.5 w-3.5" /> : <Play className="mr-1.5 h-3.5 w-3.5" />}
+                  {replayPlaying ? "Pause" : "Play"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 rounded-none px-3 text-[11px]"
+                  disabled={!replayEnabled}
+                  onClick={() => {
+                    setReplayPlaying(false);
+                    setReplayElapsedMs(0);
+                  }}
+                >
+                  <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                  Reset
+                </Button>
+                <label className="ml-auto flex items-center gap-2 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+                  Speed
+                  <select
+                    value={String(replaySpeed)}
+                    disabled={!replayEnabled}
+                    onChange={(event) => setReplaySpeed(Number(event.target.value) as (typeof REPLAY_SPEED_OPTIONS)[number])}
+                    className="h-8 border border-border bg-background/60 px-2 text-[11px] text-foreground outline-none focus:border-primary/40"
+                  >
+                    {REPLAY_SPEED_OPTIONS.map((speed) => (
+                      <option key={speed} value={speed}>
+                        {speed}x
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="border border-border bg-background/50 px-3 py-1.5 font-mono text-[11px] text-foreground">
+                  {replayEnabled ? formatReplayElapsed(replayElapsedMs) : "Replay off"}
+                </div>
+              </div>
+
+              {view === "messages" ? (
+                <>
+                  <div
+                    className="grid h-full min-h-0 grid-cols-1 overflow-hidden xl:[grid-template-columns:var(--message-layout-columns)]"
+                    style={{
+                      ["--message-layout-columns" as string]: desktopMessageGridColumns,
+                    }}
+                  >
                 <div className="flex min-h-0 flex-col overflow-hidden bg-card/20">
                   <div className="flex min-h-0 shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-3 xl:h-14 xl:flex-nowrap xl:py-0">
                     <button
@@ -812,31 +909,34 @@ export function AnalysisWorkspace({
                     toggleSignalColumn={toggleSignalColumn}
                   />
                 </div>
-              </div>
+                  </div>
 
-              <Sheet open={isMessageSheetOpen} onOpenChange={setIsMessageSheetOpen}>
-                <SheetContent side="right" className="w-[min(calc(100vw-1rem),28rem)] p-0">
-                  <MessageInspectorPanel
-                    selectedMessage={selectedMessage}
+                  <Sheet open={isMessageSheetOpen} onOpenChange={setIsMessageSheetOpen}>
+                    <SheetContent side="right" className="w-[min(calc(100vw-1rem),28rem)] p-0">
+                      <MessageInspectorPanel
+                        selectedMessage={selectedMessage}
+                        signalFormats={page?.signalFormats ?? {}}
+                        selectedMessageSignalTree={selectedMessageSignalTree}
+                        selectedSignalColumnSet={selectedSignalColumnSet}
+                        onApplySignalFilter={applySignalFilter}
+                        toggleSignalColumn={toggleSignalColumn}
+                        onClose={() => setIsMessageSheetOpen(false)}
+                      />
+                    </SheetContent>
+                  </Sheet>
+                </>
+              ) : (
+                <div className="min-h-0 flex-1 overflow-hidden p-2">
+                  <SignalView
+                    captureId={session?.mockCapture ? null : session?.capture.id ?? null}
+                    messages={messages}
+                    replayElapsedMs={replayQueryElapsedMs}
+                    selectedMessageId={selectedMessage?.id ?? null}
                     signalFormats={page?.signalFormats ?? {}}
-                    selectedMessageSignalTree={selectedMessageSignalTree}
-                    selectedSignalColumnSet={selectedSignalColumnSet}
-                    onApplySignalFilter={applySignalFilter}
-                    toggleSignalColumn={toggleSignalColumn}
-                    onClose={() => setIsMessageSheetOpen(false)}
                   />
-                </SheetContent>
-              </Sheet>
+                </div>
+              )}
             </>
-          ) : (
-            <div className="min-h-0 flex-1 overflow-hidden p-2">
-              <SignalView
-                captureId={session?.mockCapture ? null : session?.capture.id ?? null}
-                messages={messages}
-                selectedMessageId={selectedMessage?.id ?? null}
-                signalFormats={page?.signalFormats ?? {}}
-              />
-            </div>
           )}
         </section>
       </AnalysisShell>
@@ -884,4 +984,8 @@ export function AnalysisWorkspace({
       ) : null}
     </>
   );
+}
+
+function formatReplayElapsed(elapsedMs: number) {
+  return `${(elapsedMs / 1000).toFixed(2)}s`;
 }

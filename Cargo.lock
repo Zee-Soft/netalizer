@@ -1777,6 +1777,7 @@ dependencies = [
  "utoipa",
  "utoipa-scalar",
  "uuid",
+ "yml_parser",
 ]
 
 [[package]]

@@ -130,6 +130,9 @@ async function uploadViaApi(
 	if (options?.vehicleId) {
 		formData.append('vehicleId', options.vehicleId)
 	}
+	if (options?.kind) {
+		formData.append('kind', options.kind)
+	}
 
 	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/captures`, {
 		method: 'POST',
@@ -155,6 +158,9 @@ async function uploadDatabaseViaApi(
 	formData.append('file', file)
 	if (options?.platformId) formData.append('platformId', options.platformId)
 	if (options?.platformVersionId) formData.append('platformVersionId', options.platformVersionId)
+	if (options?.name && options.name.trim().length > 0) {
+		formData.append('name', options.name.trim())
+	}
 
 	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/databases`, {
 		method: 'POST',
@@ -337,6 +343,35 @@ async function uploadGlobalProtocolViaApi(
 	if (!response.ok) {
 		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
 		throw new Error(maybeJson?.error ?? `Global protocol upload failed with status ${response.status}`)
+	}
+
+	const payload = await response.json() as UploadGlobalProtocolApiResponse
+	return payload.protocol
+}
+
+async function updateGlobalProtocolViaApi(
+	protocolId: string,
+	file: File,
+	apiBaseUrl: string,
+	options?: { name?: string; slug?: string },
+): Promise<GlobalProtocolRecord> {
+	const formData = new FormData()
+	formData.append('file', file)
+	if (options?.name) formData.append('name', options.name)
+	if (options?.slug) formData.append('slug', options.slug)
+
+	const response = await fetch(
+		`${apiBaseUrl.replace(/\/$/, '')}/global-protocols/${encodeURIComponent(protocolId)}`,
+		{
+			method: 'PUT',
+			headers: buildHeaders(),
+			body: formData,
+		},
+	)
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Global protocol update failed with status ${response.status}`)
 	}
 
 	const payload = await response.json() as UploadGlobalProtocolApiResponse
@@ -608,6 +643,7 @@ async function fetchMessagesViaApi(
 		source?: string[]
 		destination?: string[]
 		expression?: string
+		replayElapsedMs?: number
 	},
 	apiBaseUrl: string,
 ): Promise<ParsedCaptureMessagesPage> {
@@ -619,6 +655,7 @@ async function fetchMessagesViaApi(
 	if (params.source && params.source.length > 0) search.set('source', params.source.join(','))
 	if (params.destination && params.destination.length > 0) search.set('destination', params.destination.join(','))
 	if (params.expression) search.set('expression', params.expression)
+	if (params.replayElapsedMs != null) search.set('replayElapsedMs', String(params.replayElapsedMs))
 
 	const response = await fetch(
 		`${apiBaseUrl.replace(/\/$/, '')}/captures/${captureId}/messages?${search.toString()}`,
@@ -692,6 +729,7 @@ async function evaluatePersistedSignalViaApi(
 	captureId: string,
 	valueExpression: string,
 	includeExpression: string,
+	replayElapsedMs: number | undefined,
 	apiBaseUrl: string,
 ): Promise<{ matchedCount: number; points: PersistedSignalPoint[] }> {
 	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/captures/${captureId}/signals/evaluate`, {
@@ -700,6 +738,7 @@ async function evaluatePersistedSignalViaApi(
 		body: JSON.stringify({
 			valueExpression,
 			includeExpression,
+			replayElapsedMs,
 		}),
 	})
 
@@ -762,6 +801,7 @@ function buildMockSession(capture: ParsedCapture): CaptureSession {
 			uploadedAt: capture.ingestedAt,
 			totalMessageCount: capture.messages.length,
 			decodedSectorCount: Math.ceil(capture.messages.length / 100),
+			captureKind: 'message',
 			effectivePermission: 'owner',
 		},
 		page: buildMockPage(capture),
@@ -909,6 +949,15 @@ export async function uploadGlobalProtocol(
 	return uploadGlobalProtocolViaApi(file, apiBaseUrl, options)
 }
 
+export async function updateGlobalProtocol(
+	protocolId: string,
+	file: File,
+	options?: { name?: string; slug?: string },
+): Promise<GlobalProtocolRecord> {
+	const apiBaseUrl = getApiBaseUrl()
+	return updateGlobalProtocolViaApi(protocolId, file, apiBaseUrl, options)
+}
+
 export async function deleteGlobalProtocol(protocolId: string): Promise<void> {
 	const apiBaseUrl = getApiBaseUrl()
 	return deleteGlobalProtocolViaApi(protocolId, apiBaseUrl)
@@ -1033,6 +1082,38 @@ export async function uploadProtocolDatabase(
 	return response.database
 }
 
+export async function updateProtocolDatabase(
+	databaseId: string,
+	file: File,
+	options?: ProtocolDatabaseUploadOptions,
+): Promise<ProtocolDatabaseRecord> {
+	const apiBaseUrl = getApiBaseUrl()
+	const formData = new FormData()
+	formData.append('file', file)
+	if (options?.platformId) formData.append('platformId', options.platformId)
+	if (options?.platformVersionId) formData.append('platformVersionId', options.platformVersionId)
+	if (options?.name && options.name.trim().length > 0) {
+		formData.append('name', options.name.trim())
+	}
+
+	const response = await fetch(
+		`${apiBaseUrl.replace(/\/$/, '')}/databases/${encodeURIComponent(databaseId)}`,
+		{
+			method: 'PUT',
+			headers: buildHeaders(),
+			body: formData,
+		},
+	)
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Protocol update failed with status ${response.status}`)
+	}
+
+	const payload = await response.json() as UploadProtocolDatabaseApiResponse
+	return payload.database
+}
+
 export async function fetchCaptureMessages(
 	captureId: string,
 	params: {
@@ -1043,6 +1124,7 @@ export async function fetchCaptureMessages(
 		source?: string[]
 		destination?: string[]
 		expression?: string
+		replayElapsedMs?: number
 	},
 ): Promise<ParsedCaptureMessagesPage> {
 	const apiBaseUrl = getApiBaseUrl()
@@ -1074,9 +1156,16 @@ export async function evaluatePersistedCaptureSignal(
 	captureId: string,
 	valueExpression: string,
 	includeExpression: string,
+	replayElapsedMs?: number,
 ): Promise<{ matchedCount: number; points: PersistedSignalPoint[] }> {
 	const apiBaseUrl = getApiBaseUrl()
-	return evaluatePersistedSignalViaApi(captureId, valueExpression, includeExpression, apiBaseUrl)
+	return evaluatePersistedSignalViaApi(
+		captureId,
+		valueExpression,
+		includeExpression,
+		replayElapsedMs,
+		apiBaseUrl,
+	)
 }
 
 export function saveCaptureSession(capture: CaptureSession) {
