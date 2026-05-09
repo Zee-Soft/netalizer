@@ -8,9 +8,10 @@ import {
   RefreshCw,
   UploadCloud,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AnalysisShell } from "@/features/analysis/components/analysis-shell";
+import { VehicleDataModal } from "@/features/fleets/components/vehicle-data-modal";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -30,7 +31,6 @@ import {
   listVehicleContext,
   loadCaptureSession,
   saveCaptureSession,
-  uploadCapture,
 } from "@/features/analysis/lib/parser-client";
 import type {
   CaptureRecord,
@@ -175,9 +175,9 @@ export default function FleetsPage() {
     [versionsByPlatform],
   );
 
-  const [captureLoading, setCaptureLoading] = useState(false);
+  const [captureLoading] = useState(false);
   const [openingCaptureId, setOpeningCaptureId] = useState<string | null>(null);
-  const captureInputRef = useRef<HTMLInputElement>(null);
+  const [vehicleDataModalOpen, setVehicleDataModalOpen] = useState(false);
 
   const refreshHierarchy = useCallback(async () => {
     setContextPending(true);
@@ -341,19 +341,10 @@ export default function FleetsPage() {
   }, [refreshHierarchy, vehicleForm]);
 
   const uploadCaptureFile = useCallback(
-    async (file: File, vehicleId: string) => {
-      setCaptureLoading(true);
-      setError(null);
-      try {
-        await uploadCapture(file, { vehicleId });
-        await refreshCaptures();
-        setExpanded((prev) => ({ ...prev, [`vehicle:${vehicleId}`]: true }));
-        setNotice(`Uploaded ${file.name}`);
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Unable to upload capture");
-      } finally {
-        setCaptureLoading(false);
-      }
+    (vehicleId: string) => {
+      setExpanded((prev) => ({ ...prev, [`vehicle:${vehicleId}`]: true }));
+      void refreshCaptures();
+      setNotice("Capture saved.");
     },
     [refreshCaptures],
   );
@@ -391,7 +382,6 @@ export default function FleetsPage() {
           : null
       }
       selectionSummary={selectionSummary}
-      onOpenDataSelect={() => navigate("/messages/data-select")}
     >
       <section className="flex h-full min-h-0 flex-col overflow-hidden">
         <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4">
@@ -695,29 +685,26 @@ export default function FleetsPage() {
                     captureId,
                   })
                 }
-                onUpload={() => captureInputRef.current?.click()}
+                onUpload={() => setVehicleDataModalOpen(true)}
                 onOpen={openCapture}
               />
             ) : null}
           </div>
         </div>
+      </section>
 
-        <input
-          ref={captureInputRef}
-          type="file"
-          accept=".pcap,.pcapng,.blf,.asc,.mf4,.csv,.parquet"
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            const vehicleId =
-              selection.kind === "vehicle" || selection.kind === "capture"
-                ? selection.vehicleId
-                : null;
-            if (file && vehicleId) void uploadCaptureFile(file, vehicleId);
-            e.target.value = "";
+      {selectedFleet && selectedVehicle ? (
+        <VehicleDataModal
+          open={vehicleDataModalOpen}
+          fleet={selectedFleet}
+          vehicle={selectedVehicle}
+          captures={captures}
+          onOpenChange={setVehicleDataModalOpen}
+          onCompleted={() => {
+            uploadCaptureFile(selectedVehicle.id);
           }}
         />
-      </section>
+      ) : null}
 
       {/* New fleet dialog */}
       <Dialog open={fleetDialogOpen} onOpenChange={setFleetDialogOpen}>

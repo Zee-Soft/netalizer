@@ -1,6 +1,7 @@
-import { CarFront, FileArchive, FileUp, Network, Rows3, Settings2, Waves } from "lucide-react";
+import { CarFront, FileArchive, FileUp, Network, Radio, Rows3, Waves } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { UserMenu } from "@/features/auth/components/user-menu";
 import { cn } from "@/lib/utils";
 
 function formatBytes(bytes?: number | null) {
@@ -10,13 +11,25 @@ function formatBytes(bytes?: number | null) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+export type CaptureSourceKind = "live" | "playback";
+
+type CaptureContext = {
+  fileName: string;
+  fileSize: number;
+  totalMessages?: number;
+  vehicleName?: string | null;
+  fleetName?: string | null;
+  platformName?: string | null;
+  /**
+   * `live` = currently ingesting frames (final row count unknown);
+   * `playback` = sealed/recorded capture being inspected after the fact.
+   */
+  sourceKind?: CaptureSourceKind;
+};
+
 type AnalysisShellProps = {
   active: "messages" | "signals" | "fleets" | "platforms" | "settings";
-  capture?: {
-    fileName: string;
-    fileSize: number;
-    totalMessages?: number;
-  } | null;
+  capture?: CaptureContext | null;
   selectionSummary?: string | null;
   hasVehicleDataSelection?: boolean;
   onOpenDataSelect?: () => void;
@@ -76,6 +89,51 @@ export function AnalysisShell({
         <div className="flex min-w-0 items-center gap-2">
           {capture ? (
             <div className="flex min-w-0 items-center gap-2 rounded-lg border border-border/80 bg-background/55 px-2.5 py-1 text-[11px] text-muted-foreground">
+              {capture.sourceKind ? (
+                <span
+                  className={cn(
+                    "inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.16em]",
+                    capture.sourceKind === "live"
+                      ? "border-red-500/30 bg-red-500/10 text-red-500"
+                      : "border-primary/20 bg-primary/10 text-primary",
+                  )}
+                  aria-label={
+                    capture.sourceKind === "live"
+                      ? "Live capture (still ingesting)"
+                      : "Recorded playback"
+                  }
+                >
+                  {capture.sourceKind === "live" ? (
+                    <>
+                      <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-red-500" />
+                      Live
+                    </>
+                  ) : (
+                    <>
+                      <Radio className="h-3 w-3" />
+                      Playback
+                    </>
+                  )}
+                </span>
+              ) : null}
+
+              {capture.vehicleName || capture.fleetName ? (
+                <span className="inline-flex min-w-0 shrink items-center gap-1 truncate text-foreground">
+                  <CarFront className="h-3 w-3 shrink-0 text-muted-foreground" />
+                  <span className="truncate">
+                    {capture.vehicleName ?? capture.fleetName}
+                  </span>
+                  {capture.fleetName && capture.vehicleName ? (
+                    <span className="shrink-0 text-muted-foreground">
+                      · {capture.fleetName}
+                    </span>
+                  ) : null}
+                </span>
+              ) : null}
+
+              {(capture.vehicleName || capture.fleetName || capture.sourceKind) ? (
+                <span className="text-border">·</span>
+              ) : null}
               <span className="truncate">{capture.fileName}</span>
               <span className="text-border">·</span>
               <span className="shrink-0 tabular-nums">
@@ -98,21 +156,6 @@ export function AnalysisShell({
             </div>
           ) : null}
 
-          <NavLink
-            to="/settings"
-            className={({ isActive }) =>
-              cn(
-                "inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-[11px] font-medium transition-colors",
-                isActive || active === "settings"
-                  ? "border-primary/20 bg-primary/10 text-foreground"
-                  : "border-transparent text-muted-foreground hover:border-primary/20 hover:text-foreground",
-              )
-            }
-          >
-            <Settings2 className="h-3 w-3" />
-            Settings
-          </NavLink>
-
           {onOpenDataSelect ? (
             <Button
               variant="ghost"
@@ -124,6 +167,8 @@ export function AnalysisShell({
               New Data
             </Button>
           ) : null}
+
+          <UserMenu />
         </div>
       </header>
 

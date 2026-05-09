@@ -608,6 +608,10 @@ export default function ProtocolEditorPage() {
  );
 
  const [peerHookLocations, setPeerHookLocations] = useState<string[]>([]);
+ const [peerExtendSources, setPeerExtendSources] = useState<{
+ decodings: Map<string, MessageDecoding>;
+ templates: Map<string, SignalTemplate>;
+ }>(() => ({ decodings: new Map(), templates: new Map() }));
  const peerContentCache = useRef<Map<string, string>>(new Map());
 
  useEffect(() => {
@@ -616,6 +620,7 @@ export default function ProtocolEditorPage() {
  const globalIds = peerGlobals.map((gp) => gp.id);
  void (async () => {
  const collected: string[] = [];
+ const peerYamls: string[] = [];
  for (const id of dbIds) {
  try {
  let yaml = peerContentCache.current.get(`db:${id}`);
@@ -625,6 +630,7 @@ export default function ProtocolEditorPage() {
  peerContentCache.current.set(`db:${id}`, yaml);
  }
  collected.push(...extractHookLocationsFromYaml(yaml));
+ peerYamls.push(yaml);
  } catch {
  // Skip peers we cannot read.
  }
@@ -639,12 +645,32 @@ export default function ProtocolEditorPage() {
  peerContentCache.current.set(`gp:${id}`, yaml);
  }
  collected.push(...extractHookLocationsFromYaml(yaml));
+ peerYamls.push(yaml);
  } catch {
  // Skip peers we cannot read.
  }
  if (cancelled) return;
  }
- if (!cancelled) setPeerHookLocations(collected);
+ if (cancelled) return;
+ setPeerHookLocations(collected);
+ // Build peer extend lookup: collect every decoding / signal_template
+ // from peer YAMLs so cross-protocol `extend: MACAddress` etc resolves.
+ const peerDecodings = new Map<string, MessageDecoding>();
+ const peerTemplates = new Map<string, SignalTemplate>();
+ for (const yaml of peerYamls) {
+ const model = parseProtocolYaml(yaml);
+ for (const d of model.decodings) {
+ if (!peerDecodings.has(d.name)) {
+ peerDecodings.set(d.name, parseDecodingYaml(d.name, d.bodyYaml));
+ }
+ }
+ for (const t of model.signalTemplates) {
+ if (!peerTemplates.has(t.name)) {
+ peerTemplates.set(t.name, parseSignalTemplateYaml(t.name, t.bodyYaml));
+ }
+ }
+ }
+ setPeerExtendSources({ decodings: peerDecodings, templates: peerTemplates });
  })();
  return () => {
  cancelled = true;
@@ -750,6 +776,14 @@ export default function ProtocolEditorPage() {
  for (const t of protocolModel.signalTemplates) {
  templatesByName.set(t.name, parseSignalTemplateYaml(t.name, t.bodyYaml));
  }
+ // Fall back to peer-protocol decodings/templates so cross-file `extend` refs
+ // (e.g. arp.yml -> MACAddress in ethernet.yml) resolve in the editor too.
+ for (const [name, decoding] of peerExtendSources.decodings) {
+ if (!byName.has(name)) byName.set(name, decoding);
+ }
+ for (const [name, template] of peerExtendSources.templates) {
+ if (!templatesByName.has(name)) templatesByName.set(name, template);
+ }
  const cache = new Map<string, ExtendResolution | null>();
  const visit = (name: string, stack: Set<string>): ExtendResolution | null => {
  if (cache.has(name)) return cache.get(name) ?? null;
@@ -770,9 +804,21 @@ export default function ProtocolEditorPage() {
  return null;
  }
  stack.add(name);
+ // Prefer the decoding's explicit `length:` when present (e.g. groups like MACAddress
+ // declare `length: 48` and contain overlay sub-fields whose summed lengths would
+ // mis-report the total).
+ const explicitRaw = (d.length ?? "").trim();
+ const explicitN = explicitRaw === "" ? NaN : Number(explicitRaw);
+ const hasExplicit = explicitRaw !== "" && !Number.isNaN(explicitN) && Number.isFinite(explicitN);
  let total = 0;
  let bitsResolved: number | null = 0;
+ if (hasExplicit) {
+ total = explicitN;
+ } else {
  for (const f of d.fields) {
+ // Skip overlay fields (anchored via `start:`) — they re-describe bits inside
+ // a sibling rather than appending new bits.
+ if (f.start != null && f.start.trim() !== "") continue;
  const raw = f.length.trim();
  if (raw !== "") {
  const n = Number(raw);
@@ -794,6 +840,7 @@ export default function ProtocolEditorPage() {
  }
  bitsResolved = null;
  break;
+ }
  }
  stack.delete(name);
  // If the extended decoding has a single field, propagate its format/type
@@ -819,7 +866,7 @@ export default function ProtocolEditorPage() {
  return value;
  };
  return (name: string) => visit(name, new Set<string>());
- }, [protocolModel.decodings, protocolModel.signalTemplates]);
+ }, [protocolModel.decodings, protocolModel.signalTemplates, peerExtendSources]);
 
  const protocolSignals = useMemo<SignalEntry[]>(() => {
  const out: SignalEntry[] = [];

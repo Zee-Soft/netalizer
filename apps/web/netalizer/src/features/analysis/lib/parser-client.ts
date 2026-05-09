@@ -620,6 +620,25 @@ async function deleteCaptureViaApi(captureId: string, apiBaseUrl: string): Promi
 	}
 }
 
+async function assignCaptureViaApi(
+	captureId: string,
+	vehicleId: string | null,
+	apiBaseUrl: string,
+): Promise<CaptureRecord> {
+	const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/captures/${captureId}`, {
+		method: 'PATCH',
+		headers: buildHeaders('application/json'),
+		body: JSON.stringify({ vehicleId }),
+	})
+
+	if (!response.ok) {
+		const maybeJson = (await response.json().catch(() => null)) as ErrorResponse | null
+		throw new Error(maybeJson?.error ?? `Capture update failed with status ${response.status}`)
+	}
+
+	return response.json() as Promise<CaptureRecord>
+}
+
 function normalizePage(
 	page: ParsedCaptureMessagesPage | ListCaptureMessagesApiResponse,
 ): ParsedCaptureMessagesPage {
@@ -1093,6 +1112,14 @@ export async function listCaptures(): Promise<CaptureRecord[]> {
 export async function deleteCapture(captureId: string): Promise<void> {
 	const apiBaseUrl = getApiBaseUrl()
 	return deleteCaptureViaApi(captureId, apiBaseUrl)
+}
+
+export async function assignCapture(
+	captureId: string,
+	vehicleId: string | null,
+): Promise<CaptureRecord> {
+	const apiBaseUrl = getApiBaseUrl()
+	return assignCaptureViaApi(captureId, vehicleId, apiBaseUrl)
 }
 
 export async function uploadProtocolDatabase(

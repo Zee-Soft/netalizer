@@ -761,6 +761,13 @@ export function AnalysisWorkspace({
                 fileSize: session.capture.fileSize,
                 totalMessages:
                   page?.totalMatchingMessages ?? session.capture.totalMessageCount,
+                vehicleName: session.capture.vehicleName,
+                fleetName: session.capture.fleetName,
+                platformName: session.capture.platformName,
+                // No streaming-capture concept yet on the backend; every uploaded
+                // capture is a sealed recording. Surface that explicitly so the
+                // user can see what they are inspecting.
+                sourceKind: session.mockCapture ? undefined : "playback",
               }
             : null
         }
@@ -773,11 +780,20 @@ export function AnalysisWorkspace({
               <div className="max-w-md rounded-[24px] border border-dashed border-border bg-card/30 px-6 py-10 text-center">
                 <div className="text-base font-medium">No capture selected</div>
                 <div className="mt-2 text-[12px] text-muted-foreground">
-                  Open the data selector to upload a new capture or reuse an existing one.
+                  Pick a playback recorded against a specific vehicle, or browse
+                  captures from your desktop.
                 </div>
-                <Button className="mt-5" onClick={() => navigate(`${basePath}/data-select`)}>
-                  Open Data Select
-                </Button>
+                <div className="mt-5 flex flex-col items-stretch justify-center gap-2 sm:flex-row sm:items-center">
+                  <Button onClick={() => navigate(`${basePath}/data-select`)}>
+                    Choose vehicle playback
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => navigate(`${basePath}/data-select`)}
+                  >
+                    Browse desktop captures
+                  </Button>
+                </div>
               </div>
             </div>
           ) : (

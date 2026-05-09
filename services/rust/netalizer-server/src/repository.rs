@@ -2053,6 +2053,27 @@ impl Repository {
         Ok(result.rows_affected() > 0)
     }
 
+    pub async fn update_capture_vehicle(
+        &self,
+        capture_id: Uuid,
+        vehicle_id: Option<Uuid>,
+    ) -> Result<bool> {
+        let result = sqlx::query(
+            r#"
+            UPDATE capture_file
+            SET vehicle_id = $2,
+                updated_at = now()
+            WHERE id = $1
+            "#,
+        )
+        .bind(capture_id)
+        .bind(vehicle_id)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(result.rows_affected() > 0)
+    }
+
     pub async fn replace_capture_decode_sectors(
         &self,
         capture_id: Uuid,
