@@ -1,431 +1,602 @@
 # Messages And Signals Pages
 
-## Purpose
+## 1. Purpose
 
-This document explains how the Messages page and the Signals page currently work in Netalizer, how data flows from backend to frontend, how replay mode works, and why replay is the stepping stone toward a future live mode.
+This is the canonical product + engineering document for the **Messages** and
+**Signals** views inside the Analysis Workspace. It describes:
 
-The key architectural rule is:
+- what each page does for the user
+- the shared session and routing model
+- the websocket protocol the pages run on
+- how filters, infinite scrolling, signals, and replay work end-to-end
+- the migration path from the legacy REST endpoints to the live socket
 
-- the backend owns the capture data
-- the backend decides which slice of data is visible
-- the frontend renders the current slice and sends user intent back to the backend
+The architectural rule across the workspace:
 
-That rule matters because captures can be large, replay requires a time cursor, and live mode will need the same backend-owned cursor model rather than a browser-owned full dataset.
+- **the backend owns the capture data**
+- **the backend decides which slice of data is visible**
+- **the frontend renders the current slice and forwards user intent**
 
-## Shared Model
+Captures can be tens of millions of rows; replay needs a server-side cursor;
+live mode (next milestone) needs the same cursor model. Centralising slice
+ownership in the backend is what lets all three modes share one frontend.
 
-Both pages are built on top of the same persisted capture session.
+For the wire-level protocol reference and lower-level engineering notes, see
+[docs/analysis-websocket.md](docs/analysis-websocket.md). The two documents
+overlap intentionally — this one is product-shaped, that one is API-shaped.
 
-Shared frontend entry points:
+---
 
-- `apps/web/netalizer/src/features/analysis/pages/messages-page.tsx`
-- `apps/web/netalizer/src/features/analysis/pages/signals-page.tsx`
-- `apps/web/netalizer/src/features/analysis/components/analysis-workspace.tsx`
-
-Shared backend endpoints:
-
-- `GET /captures/:capture_id/messages`
-- `POST /captures/:capture_id/signals/evaluate`
-
-Shared concepts:
-
-- selected capture
-- selected page of decoded messages
-- server-side filters
-- replay cursor expressed as elapsed milliseconds from the first valid message timestamp
-- current message timestamp as the anchor for detail and chart highlighting
-
-## Top-Level Flow
+## 2. Top-level architecture
 
 ```mermaid
 flowchart LR
-  User[User] --> UI[Messages or Signals page]
-  UI --> Session[Shared capture session]
-  Session --> MessagesAPI[GET paged messages]
-  Session --> SignalsAPI[POST persisted signal evaluation]
-  MessagesAPI --> Backend[netalizer_server]
-  SignalsAPI --> Backend
-  Backend --> SectorCache[Decoded sector cache]
-  SectorCache --> Backend
-  Backend --> UI
+    User((User)) --> Pages
+    subgraph Pages[Messages & Signals pages]
+        MsgPage[messages-page.tsx]
+        SigPage[signals-page.tsx]
+        Workspace[AnalysisWorkspace]
+        MsgPage --> Workspace
+        SigPage --> Workspace
+    end
+
+    subgraph Client[Browser]
+        Workspace -->|setFilters / setViewport / subscribeSignals| Sock[AnalysisSocketClient]
+        Grid[ag-grid Infinite Row Model] -->|IDatasource.getRows| Sock
+        Charts[Signal charts] -->|evaluateSignalsOnce / subscribeSignals| Sock
+    end
+
+    subgraph Server[netalizer-server]
+        WS[capture_analysis_socket]
+        Session[AnalysisSocketSession<br/>filters + signal subs]
+        Loader[load_capture_messages_page_for_query]
+        SigEval[evaluate_capture_signal_definitions]
+        WS --> Session --> Loader
+        Session --> SigEval
+    end
+
+    Sock <-->|JSON over WebSocket| WS
+    Loader --> Sectors[(Decoded sector cache)]
+    SigEval --> Sectors
+    Loader --> DB[(Postgres)]
 ```
 
-## Shared Analysis Workspace
+Both pages are different lenses on the **same** workspace state and the
+**same** websocket connection. Switching between them never re-opens the
+socket and never re-runs the active query.
 
-`AnalysisWorkspace` is the shared orchestration component for both pages.
+---
 
-Responsibilities in the frontend:
+## 3. Shared session and entry points
 
-- restore the selected capture session from browser storage
-- fetch the current server page of messages
-- keep track of the currently selected message row
-- manage expression filter state
-- manage replay state
-- render either the Messages layout or the Signals layout
+### 3.1 Routes
 
-Important local state held by the frontend:
+| Route | Component |
+|-------|-----------|
+| `/captures/:captureId/messages` | `messages-page.tsx` → `AnalysisWorkspace` |
+| `/captures/:captureId/signals`  | `signals-page.tsx`  → `AnalysisWorkspace` |
 
-- `session`
-- `page`
-- `messages`
-- `selectedMessageId`
-- `filters`
-- `replayEnabled`
-- `replayPlaying`
-- `replayElapsedMs`
-- `replaySpeed`
+Both routes mount the same `AnalysisWorkspace` and toggle which side panel
+renders. The active capture session is restored from browser storage on
+mount.
 
-Important detail:
+### 3.2 Frontend entry points
 
-- this is UI state, not ownership of the full decoded capture
-- the frontend only keeps the current working slice that came back from the backend
+- [apps/web/netalizer/src/features/analysis/pages/messages-page.tsx](apps/web/netalizer/src/features/analysis/pages/messages-page.tsx)
+- [apps/web/netalizer/src/features/analysis/pages/signals-page.tsx](apps/web/netalizer/src/features/analysis/pages/signals-page.tsx)
+- [apps/web/netalizer/src/features/analysis/components/analysis-workspace.tsx](apps/web/netalizer/src/features/analysis/components/analysis-workspace.tsx)
+- [apps/web/netalizer/src/features/analysis/lib/analysis-socket.ts](apps/web/netalizer/src/features/analysis/lib/analysis-socket.ts)
+- [apps/web/netalizer/src/features/analysis/components/message-grid.tsx](apps/web/netalizer/src/features/analysis/components/message-grid.tsx)
+- [apps/web/netalizer/src/features/analysis/components/overview-charts.tsx](apps/web/netalizer/src/features/analysis/components/overview-charts.tsx)
 
-## Messages Page
+### 3.3 Backend endpoints
 
-### What the Messages page is for
+Primary (persisted captures):
 
-The Messages page is the protocol/frame-oriented view over a persisted capture.
+- `GET /captures/:capture_id/analysis/ws` — bidirectional websocket carrying
+  `setFilters`, `setViewport`, `subscribeSignals`, `unsubscribeSignals` from the
+  client and `block`, `cachePurged`, `transaction`, `signalSeries`, `error`
+  from the server.
 
-It is used to:
+Legacy / mock-only:
 
-- browse decoded messages in order
-- filter the visible dataset
+- `GET /captures/:capture_id/messages` — REST paging, used by mock
+  in-memory captures and ad-hoc tooling.
+- `POST /captures/:capture_id/signals/evaluate` — used by mock captures and
+  for one-shot signal evaluation when no socket is available.
+- `POST /evaluate-signal`, `POST /evaluate-expression` — expression
+  validation only.
+
+### 3.4 Workspace state
+
+`AnalysisWorkspace` holds **only UI state**. Decoded data lives on the
+server. Important fields:
+
+| State | Purpose |
+|-------|---------|
+| `session` | Restored capture metadata + `mockCapture` flag |
+| `analysisSocket` | The current `AnalysisSocketClient`, or `null` for mock captures |
+| `gridApiRef` | ag-grid `GridApi` ref used to purge cache and set rows |
+| `messages` | Accumulator of rows seen so far — feeds the signal catalog only |
+| `selectedMessageId` | Anchor for the inspector and chart highlighting |
+| `filters` | Local UI filter state (debounced into `analysisSocketFilters`) |
+| `signalColumns` | Pinned signal paths shown as grid columns |
+| `replayEnabled / replayPlaying / replayElapsedMs / replaySpeed` | Replay cursor controls |
+| `pagingError`, `pagingPending`, `expressionError`, `expressionPending` | Status flags surfaced in the toolbar |
+
+### 3.5 Mock vs persisted captures
+
+| Trait | Persisted (real upload) | Mock (in-memory sample) |
+|-------|-------------------------|--------------------------|
+| Transport | WebSocket | REST |
+| Row model | ag-grid Infinite | ag-grid Client-Side |
+| Filters applied | Server | Client (`quickFilter`) |
+| Signal evaluation | `evaluateSignalsOnce` over WS | `POST /captures/:id/signals/evaluate` |
+| Workspace passes to `MessageGrid` | `datasource` | `messages` |
+
+The two modes are toggled by `session.mockCapture`. See section 9 for grid
+internals.
+
+---
+
+## 4. Messages page
+
+### 4.1 What it's for
+
+The protocol/frame-oriented view. Users:
+
+- browse decoded messages in capture order
+- filter the dataset (quick filter, protocol, source/destination, expression)
+- jump to a specific row index
 - inspect one message in detail
-- promote signal fields into expression filters
+- promote a signal field into an expression filter
+- pin extra signal columns into the grid
 - replay the visible message set by timestamp
 
-### What the user sees
+### 4.2 Layout
 
-The Messages page consists of:
+- top toolbar with replay controls and filter inputs
+- expression and jump-to-offset controls
+- the `MessageGrid` (ag-grid Infinite Row Model)
+- a right-side message inspector
 
-- replay controls at the top
-- expression and jump controls
-- the paged message grid
-- a right-side message inspector panel
+The grid columns: index, timestamp, protocol, source, destination, summary,
+size, plus dynamic signal columns the user has pinned.
 
-The message grid shows:
+The inspector: signal tree, protocol/time/summary/size metadata, raw payload
+hex dump, flattened decoded signal list.
 
-- index
-- timestamp
-- protocol
-- source
-- destination
-- summary
-- size
-- optional dynamic signal columns added by the user
-
-The inspector shows:
-
-- signal tree
-- protocol/time/summary/size metadata
-- raw payload hex dump
-- flattened decoded signal list
-
-### Data flow for the Messages page
+### 4.3 End-to-end flow (cold open)
 
 ```mermaid
 sequenceDiagram
-  participant User
-  participant UI
-  participant API
-  participant Cache as Decoded sector cache
+    autonumber
+    participant U as User
+    participant W as Workspace
+    participant G as ag-grid (Infinite RM)
+    participant C as AnalysisSocketClient
+    participant S as Server
+    participant Sec as Decoded sectors
 
-  User->>UI: Open capture in Messages
-  UI->>UI: Restore capture session
-  UI->>API: GET /captures/:id/messages with filters and replayElapsedMs
-  API->>Cache: Load matching cached sectors
-  Cache-->>API: Stored decoded sector payloads
-  API-->>UI: Message page, totals, protocols, signal formats, nextOffset
-  User->>UI: Scroll or jump
-  UI->>API: GET next or target page
-  API-->>UI: Another shaped message window
+    U->>W: open /captures/:id/messages
+    W->>C: createAnalysisSocketClient(captureId)
+    C->>S: WebSocket open
+    W->>C: setFilters(initialFilters)
+    C->>S: setFilters {...}
+    S->>Sec: load_messages_summary
+    Sec-->>S: totals + protocols
+    S-->>C: cachePurged {totalMatching, protocols}
+    C-->>W: onCachePurged
+    W->>G: gridApi.purgeInfiniteCache()
+
+    G->>C: IDatasource.getRows(0, 100)
+    C->>S: setViewport {start:0, end:100, actionId}
+    S->>Sec: load_capture_messages_page_for_query
+    Sec-->>S: page rows
+    S-->>C: block {actionId, rows, lastRow?}
+    C-->>G: successCallback(rows, lastRow)
+
+    U->>W: scroll
+    G->>C: getRows(100, 200)
+    C->>S: setViewport {...}
+    S-->>C: block
+    C-->>G: rows
+
+    U->>W: change filter
+    W->>C: setFilters(new)
+    C->>S: setFilters
+    S-->>C: cachePurged
+    C-->>W: onCachePurged
+    W->>G: purgeInfiniteCache()
 ```
 
-### Backend behavior for the Messages page
+### 4.4 Filter model
 
-The backend route is:
+Filters live on the server. The frontend builds a `FilterSet`:
 
-- `GET /captures/:capture_id/messages`
+```ts
+{
+  query?: string;          // free-text quick filter
+  protocol?: string;
+  source?: string[];
+  destination?: string[];
+  expression?: string;     // boolean predicate over flattened signals
+  replayElapsedMs?: number;
+}
+```
 
-The request can include:
+The free-text query checks message id, protocol name, raw hex, and flattened
+signal keys/values. Expression filters are evaluated against each message's
+flattened signal map.
 
-- `offset`
-- `limit`
-- `query`
-- `protocol`
-- `source`
-- `destination`
-- `expression`
-- `replayElapsedMs`
+A change in any field triggers `analysisSocket.setFilters(...)`. The server
+normalises the input, recomputes totals, and emits `cachePurged`. The grid
+purges its cache and re-asks for visible blocks.
 
-The backend does the following:
+### 4.5 Block size and quotas
 
-1. Verifies the user can access the capture.
-2. Ensures decoded sectors exist for the capture.
-3. Normalizes the message query.
-4. Uses filtered sector metadata to narrow the search space where possible.
-5. Loads the needed sector payloads from object storage.
-6. Applies message filters.
-7. Applies replay cutoff when `replayElapsedMs` is present.
-8. Returns only the current page window and metadata needed by the UI.
+| Constant | Value | Notes |
+|----------|-------|-------|
+| `cacheBlockSize` (client) | 100 | Matches the server default |
+| `maxBlocksInCache` (client) | 20 | Caps grid memory at ~2000 retained rows |
+| `cacheOverflowSize` (client) | 2 | Headroom for ag-grid prefetch |
+| `infiniteInitialRowCount` (client) | 100 | First-paint estimate |
+| `DEFAULT_MESSAGE_PAGE_SIZE` (server) | 100 | |
+| `MAX_MESSAGE_PAGE_SIZE` (server) | 500 | Hard cap on `endRow - startRow` |
 
-The important point is that the browser is not sent the whole capture. The browser receives a page window.
+The grid never holds the full dataset. As the user scrolls, far-off blocks
+are evicted; ag-grid will re-request them on revisit.
 
-### Message paging model
+### 4.6 Jump-to-offset
 
-The current paging model is offset-based.
+The toolbar's "Jump to" control calls
+`gridApi.ensureIndexVisible(parsed, "top")`. ag-grid then issues `getRows`
+for the unloaded surrounding block(s), which fan out to `setViewport`.
 
-The page response includes:
+### 4.7 Replay
 
-- `captureId`
-- `fileName`
-- `fileSize`
-- `ingestedAt`
-- `totalMessages`
-- `totalMatchingMessages`
-- `totalSectors`
-- `offset`
-- `limit`
-- `nextOffset`
-- `filters`
-- `protocols`
-- `signalFormats`
-- `messages`
+Replay is timestamp-driven and shared with the Signals page. The frontend
+ticks `replayElapsedMs` locally and folds it into the filter set via
+`analysisSocketFilters`. The server interprets `replayElapsedMs` as
+"milliseconds since the first valid message timestamp" and excludes
+messages past the cutoff. Updating the cursor is therefore just another
+`setFilters` round-trip — no special endpoints, no separate client model.
 
-This lets the frontend:
+---
 
-- render the grid
-- render protocol summary/filter UI
-- append more rows on scroll
-- jump to a specific offset
-- keep the current page stable while the user inspects data
+## 5. Signals page
 
-### Message filtering model
+### 5.1 What it's for
 
-Current server-side filters include:
+The signal-oriented view. Users:
 
-- free-text query
-- top-level protocol
-- source endpoint
-- destination endpoint
-- expression filter
-- replay cutoff
-
-Free-text query checks fields such as:
-
-- message id
-- protocol name
-- raw hex
-- flattened signal keys and values
-
-Expression filters are evaluated against the flattened signal map of each message.
-
-### Replay on the Messages page
-
-Replay is timestamp-driven.
-
-Current frontend controls:
-
-- enable/disable replay
-- play/pause
-- reset
-- speed selector
-- elapsed replay time display
-
-Current backend semantics:
-
-- replay time starts at the first valid message timestamp in the capture
-- `replayElapsedMs` is measured from that start timestamp
-- only messages with timestamps at or before the replay cutoff are visible
-
-This means replay does not invent a second dataset. It is just another backend-owned filter over the persisted decoded capture.
-
-## Signals Page
-
-### What the Signals page is for
-
-The Signals page is the signal-oriented view over the same capture session.
-
-It is used to:
-
-- explore decoded signal fields
-- define derived signals using expressions
-- plot one or more saved signal definitions
+- explore decoded signal fields via the catalog
+- define derived signals (`valueExpression` + `includeExpression`)
+- plot one or more saved signals
 - inspect chart statistics and the selected point
 - replay plotted signal points by timestamp
 
-### What the user sees
+### 5.2 Layout
 
-The Signals page consists of:
+- the same replay controls as Messages
+- a main chart card for the active signal definitions
+- a right-side panel for saved/draft signal definitions and the catalog
 
-- the same replay controls used by the Messages page
-- a main chart preview card
-- a right-side signal panel for saved and draft signal definitions
-
-The chart view shows:
-
-- plotted signal series
-- time axis based on message timestamps
-- current selected chart row
-- aggregate stats such as samples, latest value, range, and delta
-
-The side panel lets the user:
-
-- browse the current signal catalog
-- create a new derived signal
-- edit a saved signal
-- choose which saved signals are plotted
-
-### Signal catalog behavior
-
-Current catalog behavior is hybrid.
-
-The catalog is currently derived in the frontend from the currently loaded message slice by inspecting:
-
-- message flattened signals
-- shared signal format metadata
-
-This means the signal catalog is not yet fully backend-owned across the whole capture.
-
-That is one of the main remaining differences between Messages and Signals.
-
-### Derived signal evaluation flow
+### 5.3 Signal evaluation flow
 
 ```mermaid
 sequenceDiagram
-  participant User
-  participant UI
-  participant API
-  participant Cache as Decoded sector cache
+    autonumber
+    participant User
+    participant W as Workspace
+    participant Charts as Signal charts
+    participant C as AnalysisSocketClient
+    participant S as Server
+    participant Sec as Decoded sectors
 
-  User->>UI: Create or select derived signal
-  UI->>API: POST /captures/:id/signals/evaluate with expressions and replayElapsedMs
-  API->>Cache: Iterate decoded sectors
-  Cache-->>API: Decoded messages
-  API->>API: Apply replay cutoff and include expression
-  API->>API: Evaluate value expression
-  API-->>UI: Timestamped signal points
-  UI->>UI: Render chart rows and stats
+    User->>Charts: create / select derived signal
+    Charts->>C: evaluateSignalsOnce(definitions)
+    C->>S: subscribeSignals {subscriptionId, definitions, actionId}
+    S->>Sec: evaluate_capture_signal_definitions(filters, defs)
+    Sec-->>S: timestamped points per signal
+    S-->>C: signalSeries {actionId, subscriptionId, series}<br/>(one per definition)
+    C->>S: unsubscribeSignals {subscriptionId}
+    C-->>Charts: resolve Promise< Series[] >
+    Charts->>Charts: render chart rows + stats
 ```
 
-### Backend behavior for the Signals page
+For a long-lived live chart, callers use `subscribeSignals` directly and
+listen for repeated `signalSeries` events instead of using
+`evaluateSignalsOnce`. The server re-emits whenever filters change (e.g. the
+replay cursor advances).
 
-The persisted signal evaluation route is:
+### 5.4 Signal catalog (current behaviour)
 
-- `POST /captures/:capture_id/signals/evaluate`
+The catalog of available signal paths is **derived in the frontend** from
+the `messages` accumulator (rows that have already been streamed to the
+grid). For wide captures this is sufficient for browsing because the user
+sees the most-used paths first; rare paths surface as more rows scroll past.
 
-The request includes:
+This is the main remaining frontend-side concession. The intended endgame
+is a backend-owned catalog endpoint (see section 11).
 
-- `valueExpression`
-- `includeExpression`
-- optional `replayElapsedMs`
+### 5.5 Replay on Signals
 
-The backend does the following:
+Same shared cursor as Messages. The frontend folds `replayElapsedMs` into
+the filter set; the server returns only signal points at or before the
+cutoff. The chart visibly grows as replay advances. No special protocol —
+filter changes drive everything.
 
-1. Verifies the user can access the capture.
-2. Ensures decoded sectors exist.
-3. Validates the supplied expressions.
-4. Iterates decoded messages across cached sectors.
-5. Applies replay cutoff when `replayElapsedMs` is present.
-6. Applies the include expression.
-7. Evaluates the value expression.
-8. Returns timestamped signal points.
+### 5.6 Mock-capture fallback
 
-The output points include:
+When `session.mockCapture` is true, the workspace uses
+`POST /captures/:id/signals/evaluate` over REST and ag-grid Client-Side Row
+Model. The Signals view receives the same `Series[]` shape regardless of
+transport.
 
-- `messageId`
-- `index`
-- `timestamp`
-- `value`
+Expression validation always uses `POST /evaluate-signal` /
+`POST /evaluate-expression` — those are stateless and don't need the socket.
 
-### Current hybrid behavior on the Signals page
+---
 
-Signals is not yet fully server-owned in the same way Messages is.
+## 6. WebSocket protocol (summary)
 
-Today:
+The full reference is [docs/analysis-websocket.md](docs/analysis-websocket.md).
+Quick reference:
 
-- persisted derived-signal evaluation is backend-side
-- chart series for persisted captures can be replayed by server cutoff time
-- the signal catalog is still derived from the current loaded message slice in the frontend
-- if there is no persisted capture id, the fallback evaluator runs against in-memory messages in the browser
+### 6.1 Client → server
 
-That fallback exists for mock or local flows, but it is not the long-term architecture for production-scale captures.
+| `type` | Fields | Purpose |
+|--------|--------|---------|
+| `setFilters` | `actionId?`, `filters` | Replace active filter set |
+| `setViewport` | `actionId?`, `startRow`, `endRow` | Fetch rows in `[start, end)` |
+| `subscribeSignals` | `actionId?`, `subscriptionId`, `definitions[]` | Open a derived-signal subscription |
+| `unsubscribeSignals` | `actionId?`, `subscriptionId` | Close a subscription |
 
-### Replay on the Signals page
+### 6.2 Server → client
 
-Replay on Signals uses the same shared replay cursor as Messages.
+| `type` | Fields | When |
+|--------|--------|------|
+| `block` | `actionId?`, `startRow`, `endRow`, `rows[]`, `lastRow?`, `protocols[]`, `totalMatching` | Reply to `setViewport` |
+| `cachePurged` | `actionId?`, `totalMatching`, `protocols[]` | After `setFilters` and live mutations |
+| `transaction` | `add[]?`, `update[]?`, `remove[]?` (ids), `totalMatching`, `lastRow?` | Live dataset transaction. `add` = appended rows (Wireshark-style live tail), `update` = in-place mutations, `remove` = deleted ids. Reserved for live ingestion. |
+| `signalSeries` | `actionId?`, `subscriptionId`, `series` | Per definition; repeats when state changes |
+| `error` | `actionId?`, `scope`, `message` | Out-of-band errors with optional correlation |
 
-Current semantics:
+All fields are `camelCase` on the wire. Backend serde uses
+`#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]`.
 
-- replay starts from the first valid message timestamp in the capture
-- the frontend sends the current `replayElapsedMs` to the persisted signal evaluator
-- the backend returns only signal points at or before the replay cutoff
-- the chart therefore grows over time as replay advances
+### 6.3 `actionId` correlation
 
-This keeps Messages and Signals aligned to the same backend-owned notion of time.
+Fresh UUID per request. Lets `setViewport` and `evaluateSignalsOnce` resolve a
+Promise on the matching reply and reject on a matching `error`. Multi-shot
+subscriptions correlate via `subscriptionId` instead.
 
-## Why Replay Is The Stepping Stone To Live Mode
+---
 
-Replay and live mode should share the same architecture.
+## 7. Backend implementation
 
-Replay establishes the core contract:
+### 7.1 Per-connection session
 
-- the frontend does not own the full dataset
-- the frontend owns only interaction state and the current cursor intent
-- the backend owns time-based visibility
-- the backend sends the current shaped slice
+```rust
+struct AnalysisSocketSession {
+    filters: AnalysisSocketFiltersInput,
+    /// Half-open `[start, end)` row range the client is currently viewing.
+    /// Server consults this to decide which `update` rows to push.
+    viewport: Option<(usize, usize)>,
+    signal_subscriptions: HashMap<String, AnalysisSocketSignalSubscription>,
+}
+```
 
-That same contract can support live mode later.
+Created fresh on every connection. No cache shared between connections.
 
-### Replay mode contract
+### 7.2 Dispatch
 
-- input: persisted capture plus replay cursor
-- backend job: decide what is visible at that replay time
-- output: visible message page or visible signal points
+```mermaid
+flowchart TD
+    A[client message] --> B{type?}
+    B -->|setFilters| C[overwrite session.filters<br/>clear viewport]
+    C --> C1[load_messages_summary]
+    C1 --> C2[emit cachePurged]
+    C2 --> C3[refresh_signal_subscriptions]
+    C3 --> C4[emit signalSeries x N]
 
-### Future live mode contract
+    B -->|setViewport| D{end &gt; start?}
+    D -->|no| D0[store viewport<br/>emit empty block, lastRow=0]
+    D -->|yes| D1[store viewport<br/>normalize_analysis_socket_query]
+    D1 --> D2[load_capture_messages_page_for_query]
+    D2 --> D3{nextOffset?}
+    D3 -->|None| D4[emit block, lastRow=totalMatching]
+    D3 -->|Some| D5[emit block, lastRow=null]
 
-- input: live ingest stream plus live cursor or window
-- backend job: decide what is visible in the current live window
-- output: visible message page or visible signal points
+    B -->|subscribeSignals| E[store definitions]
+    E --> E1[evaluate_subscription_series]
+    E1 --> E2[emit signalSeries x N]
 
-The difference is not the frontend model. The difference is only where the data comes from:
+    B -->|unsubscribeSignals| F[drop from map]
+```
 
-- replay uses stored historical timestamps
-- live mode will use incoming timestamps
+### 7.3 Page loader
 
-## Current Strengths
+`load_capture_messages_page_for_query` is **shared** with the legacy REST
+endpoint. Steps:
 
-What is already in place:
+1. Verify the user can access the capture.
+2. Ensure decoded sectors exist (re-decode if missing).
+3. Normalise the query.
+4. Use sector metadata to narrow the search space.
+5. Load the needed sector payloads.
+6. Apply message filters (quick filter, protocol, source/destination, expression).
+7. Apply replay cutoff if `replayElapsedMs` is set.
+8. Return the page window plus totals, protocols, and signal formats.
 
-- backend-paged Messages view
-- persisted decoded sector cache
-- server-side message filtering
-- backend-side persisted signal evaluation
-- shared replay controls in the analysis workspace
-- timestamp-based replay cutoff for both pages
+### 7.4 Signal evaluation
 
-## Current Gaps
+`evaluate_capture_signal_definitions` walks decoded sectors with the active
+filter set, evaluates each definition's `includeExpression` and
+`valueExpression`, and returns timestamped points.
 
-What still needs to become more backend-owned:
+---
 
-- full-capture signal catalog endpoint
-- server-owned signal window and downsampling endpoints
-- explicit replay metadata endpoint with start, end, and duration
-- richer replay scrubbing controls in the UI
-- live ingestion endpoints using the same window contract
+## 8. Frontend implementation
 
-## Practical Summary
+### 8.1 Socket client
 
-The Messages page is already mostly a server-windowed data grid with a backend replay cutoff.
+Provides the small surface used by the workspace, the grid, and the charts:
 
-The Signals page is a hybrid signal workbench:
+```ts
+class AnalysisSocketClient {
+  subscribe(handlers): () => void
+  setFilters(filters): string
+  setViewport(start, end): Promise<BlockEvent>
+  subscribeSignals(id, defs): string
+  unsubscribeSignals(id): string
+  evaluateSignalsOnce(defs): Promise<Series[]>
+  dispose(): void
+}
+```
 
-- cataloging is still partly frontend-derived
-- persisted signal evaluation and replay cutoff are backend-side
+Key properties: multi-listener `subscribe`, outgoing-message queue while the
+WS is connecting, automatic hydration of `ApiParsedMessage[]` to
+`ParsedMessage[]`.
 
-Replay mode is important because it proves the architecture needed for live mode:
+### 8.2 Grid wrapper — dual mode
 
-- time is controlled by the backend
-- visibility is controlled by the backend
-- the browser only renders the current result slice
+`MessageGrid` accepts either `messages` (for mock captures, Client-Side RM)
+or `datasource` (for persisted captures, Infinite RM). The component sets
+`key={useInfinite ? "infinite" : "clientSide"}` on `<AgGridReact>` so React
+remounts when the source changes — ag-grid does not support changing
+`rowModelType` after mount.
+
+`getRowId={(p) => p.data.id}` is required so live `setData()` updates can
+locate the right row node.
+
+### 8.3 Workspace wiring
+
+```tsx
+const gridApiRef = useRef<GridApi<ParsedMessage> | null>(null);
+
+const messageDatasource = useMemo<IDatasource | undefined>(() => {
+  if (!analysisSocket) return undefined;
+  return {
+    getRows: (params) =>
+      analysisSocket
+        .setViewport(params.startRow, params.endRow)
+        .then((b) => params.successCallback(b.rows, b.lastRow))
+        .catch(() => params.failCallback()),
+  };
+}, [analysisSocket]);
+```
+
+Filter-change effect fires `setFilters` on every change; the server-driven
+`cachePurged` event clears local accumulator state and purges the grid
+cache. Live `transaction` events apply via:
+
+- `add[]` → `gridApi.setRowCount(totalMatching, lastRow !== undefined)` so
+  the Wireshark-style tail extends without invalidating cached blocks.
+- `update[]` → `gridApi.getRowNode(id)?.setData(row)` per row.
+- `remove[]` → `gridApi.purgeInfiniteCache()` (Infinite RM cannot punch holes).
+
+---
+
+## 9. Replay as the stepping stone to live mode
+
+Replay is the production rehearsal for live ingestion. Both share the same
+contract:
+
+| Aspect | Replay (today) | Live (next) |
+|--------|----------------|--------------|
+| Source | Persisted decoded sectors | Live ingest stream |
+| Time semantics | `replayElapsedMs` over capture timeline | Wall clock or sliding window |
+| Filter model | Same `FilterSet` | Same `FilterSet` |
+| Visibility decision | Server | Server |
+| Frontend model | Infinite RM + `cachePurged` invalidation | Infinite RM + `cachePurged` + `transaction` (add/update/remove) |
+
+The only meaningful change for live mode is **what feeds the page loader**.
+The wire protocol, the grid, the workspace state, and the signals view do
+not change.
+
+`transaction` is the one piece that's wired end-to-end on the client today
+but not yet emitted by the server — that's the explicit hook for live
+ingestion (Wireshark-style live tail, late corrections, retractions).
+
+---
+
+## 10. Failure modes
+
+| Symptom | Cause | Resolution |
+|---------|-------|------------|
+| Grid stuck on loading overlay | Component initialised with `clientSide` and tried to switch to `infinite` later | The `key` swap on `<AgGridReact>` forces a remount |
+| `Invalid analysis socket payload: missing field \`start_row\`` | Variant fields not camelCased on the server | Add `rename_all_fields = "camelCase"` to the enum |
+| WS rejected with 401 in browser | Cannot set `Authorization` header on `WebSocket` | Use `?access_token=…` query param |
+| Block too large | `endRow - startRow > MAX_MESSAGE_PAGE_SIZE` | Cap `cacheBlockSize` ≤ 500 (default 100) |
+| `setData` no-op for live updates | Missing or wrong `getRowId` | Keep `(p) => p.data.id` |
+| Mock capture stuck loading | `datasource` passed instead of `messages` | Branch on `session.mockCapture` |
+| Promise never resolves | Server didn't echo `actionId` on the matching reply | Always echo `actionId` |
+
+---
+
+## 11. Current strengths and gaps
+
+### 11.1 Strengths
+
+- backend-owned dataset for both pages
+- websocket-driven Infinite Row Model with bounded client memory
+- shared filter model across grid, signals, and replay
+- one connection, one server session per capture session
+- `cachePurged` + `transaction` already wired on the client for live mode
+- replay cursor reuses the standard filter set
+
+### 11.2 Gaps
+
+- backend-owned signal catalog endpoint (catalog still derived from the
+  loaded message slice on the client)
+- server-side downsampling for very long signal series
+- explicit replay metadata endpoint (`start`, `end`, `duration`) so the
+  scrubber can show absolute timeline bounds without scrolling rows first
+- richer scrub UI in the toolbar
+- live ingestion: server emission of `transaction` (add/update/remove) and
+  live `cachePurged` events backed by an ingest stream
+
+---
+
+## 12. Practical summary
+
+The Messages page is a fully server-windowed virtual data grid driven by an
+ag-grid Infinite Row Model whose `IDatasource` is bridged onto a single
+websocket session. Filters and the replay cursor live on the server.
+
+The Signals page reuses the same connection, the same filter set, and the
+same replay cursor. Saved signals are evaluated server-side and pushed back
+as `signalSeries` events. The signal catalog is the only meaningful piece
+still derived on the client today.
+
+Replay is the rehearsal for live mode: same `FilterSet`, same `cachePurged`
+invalidation, same `transaction` hook. The migration from "replay" to "live"
+is a backend ingestion change, not a frontend rewrite.
+
+---
+
+## 13. File map
+
+Backend:
+
+- [services/rust/netalizer-server/src/main.rs](services/rust/netalizer-server/src/main.rs)
+  — `AnalysisSocket*` types, `capture_analysis_socket`,
+  `handle_capture_analysis_socket_message`,
+  `load_capture_messages_page_for_query`,
+  `evaluate_capture_signal_definitions`.
+
+Frontend:
+
+- [apps/web/netalizer/src/features/analysis/lib/analysis-socket.ts](apps/web/netalizer/src/features/analysis/lib/analysis-socket.ts) — `AnalysisSocketClient`
+- [apps/web/netalizer/src/features/analysis/components/analysis-workspace.tsx](apps/web/netalizer/src/features/analysis/components/analysis-workspace.tsx) — datasource memo, socket subscription, filter wiring
+- [apps/web/netalizer/src/features/analysis/components/message-grid.tsx](apps/web/netalizer/src/features/analysis/components/message-grid.tsx) — ag-grid wrapper (Infinite RM + Client-Side dual mode)
+- [apps/web/netalizer/src/features/analysis/components/overview-charts.tsx](apps/web/netalizer/src/features/analysis/components/overview-charts.tsx) — Signals view
+- [apps/web/netalizer/src/features/analysis/pages/messages-page.tsx](apps/web/netalizer/src/features/analysis/pages/messages-page.tsx)
+- [apps/web/netalizer/src/features/analysis/pages/signals-page.tsx](apps/web/netalizer/src/features/analysis/pages/signals-page.tsx)
+
+Related docs:
+
+- [docs/analysis-websocket.md](docs/analysis-websocket.md) — wire-level protocol reference
+- [docs/netalizer-product-documentation.md](docs/netalizer-product-documentation.md)

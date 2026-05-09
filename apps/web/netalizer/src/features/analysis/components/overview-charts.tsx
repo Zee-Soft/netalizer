@@ -3,6 +3,10 @@ import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { Separator } from "@/components/ui/separator";
 import { SignalPreviewCard } from "@/features/analysis/components/signal-view/signal-preview-card";
 import { SignalSidePanel } from "@/features/analysis/components/signal-view/signal-side-panel";
+import type {
+  AnalysisSocketSignalDefinition,
+  AnalysisSocketSignalSeries,
+} from "@/features/analysis/lib/analysis-socket";
 import {
   evaluateCaptureSignal,
   evaluatePersistedCaptureSignal,
@@ -31,6 +35,10 @@ interface SignalViewProps {
   replayElapsedMs?: number;
   selectedMessageId: string | null;
   signalFormats?: Record<string, string>;
+  evaluatePersistedSignals?: (
+    definitions: AnalysisSocketSignalDefinition[],
+    replayElapsedMs?: number,
+  ) => Promise<AnalysisSocketSignalSeries[]>;
 }
 
 const SIGNAL_PANEL_DEFAULT_WIDTH = 336;
@@ -230,12 +238,32 @@ async function buildCustomSignalSeries(
   return applyReplayWindowToPoints(points, replayElapsedMs);
 }
 
+function buildPersistedSignalPoints(series: AnalysisSocketSignalSeries): SignalPoint[] {
+  return series.points
+    .flatMap((point) => {
+      const timestampMs = parseSignalTimestamp(point.timestamp);
+      if (timestampMs == null || !isNumericSignalValue(point.value)) {
+        return [];
+      }
+
+      return [{
+        messageId: point.messageId,
+        index: point.index,
+        timestamp: point.timestamp,
+        timestampMs,
+        value: point.value,
+      }];
+    })
+    .sort((left, right) => left.timestampMs - right.timestampMs || left.index - right.index);
+}
+
 export function SignalView({
   captureId = null,
   messages,
   replayElapsedMs,
   selectedMessageId,
   signalFormats = {},
+  evaluatePersistedSignals,
 }: Readonly<SignalViewProps>) {
   const [signalPanelMode, setSignalPanelMode] = useState<"list" | "create" | "edit">("list");
   const signalCatalog = useMemo(
@@ -399,6 +427,61 @@ export function SignalView({
   }, [signalPanelWidth]);
 
   useEffect(() => {
+    if (captureId && evaluatePersistedSignals) {
+      const definitions = (showSignalEditor ? [draftSignal] : plottedSavedSignals).map((signal) => ({
+        signalId: signal.id,
+        name: signal.name.trim() || "Draft signal",
+        valueExpression: signal.valueExpression,
+        includeExpression: signal.includeExpression,
+      }));
+
+      if (!definitions.length) {
+        setResolvedSignalSeries([]);
+        setChartError(null);
+        setSignalPending(false);
+        return;
+      }
+
+      let cancelled = false;
+      setSignalPending(true);
+      setChartError(null);
+
+      void evaluatePersistedSignals(definitions, replayElapsedMs)
+        .then((seriesCollection) => {
+          if (cancelled) {
+            return;
+          }
+
+          setResolvedSignalSeries(
+            seriesCollection.map((series, index) => ({
+              signalId: series.signalId,
+              name: series.name.trim() || `Signal ${index + 1}`,
+              color: SIGNAL_SERIES_COLORS[index % SIGNAL_SERIES_COLORS.length],
+              points: buildPersistedSignalPoints(series),
+            })),
+          );
+        })
+        .catch((error: unknown) => {
+          if (cancelled) {
+            return;
+          }
+
+          setResolvedSignalSeries([]);
+          setChartError(
+            error instanceof Error ? error.message : "Failed to evaluate signal conditions",
+          );
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setSignalPending(false);
+          }
+        });
+
+      return () => {
+        cancelled = true;
+      };
+    }
+
     if (showSignalEditor) {
       let cancelled = false;
       setSignalPending(true);
@@ -483,7 +566,7 @@ export function SignalView({
     return () => {
       cancelled = true;
     };
-  }, [captureId, draftSignal, messages, plottedSavedSignals, replayElapsedMs, showSignalEditor]);
+  }, [captureId, draftSignal, evaluatePersistedSignals, messages, plottedSavedSignals, replayElapsedMs, showSignalEditor]);
 
   const chartRows = useMemo(() => {
     const rows = new Map<number, SignalChartRow>();

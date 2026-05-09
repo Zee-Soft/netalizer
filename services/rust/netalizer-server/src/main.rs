@@ -17,9 +17,12 @@ use anyhow::{Context, Result};
 use auth::{AuthService, AuthenticatedToken};
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, Multipart, Path as AxumPath, Query, State},
+    extract::{
+        DefaultBodyLimit, Multipart, Path as AxumPath, Query, State,
+        ws::{Message, WebSocket, WebSocketUpgrade},
+    },
     http::{HeaderMap, StatusCode},
-    response::{Html, IntoResponse},
+    response::{Html, IntoResponse, Response},
     routing::get,
 };
 use binary_parser::{
@@ -244,6 +247,163 @@ struct NormalizedCaptureMessagesQuery {
     replay_elapsed_ms: Option<u64>,
 }
 
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AnalysisSocketAuthQuery {
+    access_token: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AnalysisSocketFiltersInput {
+    query: Option<String>,
+    protocol: Option<String>,
+    #[serde(default)]
+    source: Vec<String>,
+    #[serde(default)]
+    destination: Vec<String>,
+    expression: Option<String>,
+    replay_elapsed_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AnalysisSocketSignalDefinitionInput {
+    signal_id: String,
+    name: String,
+    value_expression: String,
+    #[serde(default)]
+    include_expression: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+enum AnalysisSocketClientMessage {
+    /// Replace the active filter set. Server resets viewport state and emits a
+    /// `cachePurged` event so the grid drops its current Infinite Row Model
+    /// cache and re-asks for blocks.
+    SetFilters {
+        #[serde(default)]
+        action_id: Option<String>,
+        #[serde(default)]
+        filters: AnalysisSocketFiltersInput,
+    },
+    /// Declare the row range the client is viewing. Server stores the
+    /// viewport on the session and replies with a `block` covering it.
+    /// Modeled on ag-grid's Viewport / Server-Side Row Model semantics:
+    /// the client owns the viewport bounds, the server owns the data.
+    SetViewport {
+        #[serde(default)]
+        action_id: Option<String>,
+        start_row: usize,
+        end_row: usize,
+    },
+    /// Subscribe to a derived-signal series. Server pushes a `signalSeries`
+    /// event for each definition and re-pushes when underlying state changes.
+    SubscribeSignals {
+        #[serde(default)]
+        action_id: Option<String>,
+        subscription_id: String,
+        #[serde(default)]
+        definitions: Vec<AnalysisSocketSignalDefinitionInput>,
+    },
+    UnsubscribeSignals {
+        #[serde(default)]
+        action_id: Option<String>,
+        subscription_id: String,
+    },
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum AnalysisSocketErrorScope {
+    Session,
+    Messages,
+    Signals,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AnalysisSocketSignalSeries {
+    signal_id: String,
+    name: String,
+    matched_count: usize,
+    points: Vec<EvaluateCaptureSignalPointDto>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+enum AnalysisSocketServerMessage {
+    /// Response to `setViewport`. `last_row` is `Some` when the server knows
+    /// the total matching count and the block reaches the end of the dataset.
+    Block {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        action_id: Option<String>,
+        start_row: usize,
+        end_row: usize,
+        rows: Vec<ParsedMessageDto>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        last_row: Option<usize>,
+        protocols: Vec<ProtocolSummaryDto>,
+        total_matching: usize,
+    },
+    /// Tells the client to purge its Infinite Row Model cache and re-fetch.
+    /// Emitted after `setFilters` and after live data invalidates the cache.
+    CachePurged {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        action_id: Option<String>,
+        total_matching: usize,
+        protocols: Vec<ProtocolSummaryDto>,
+    },
+    /// Live dataset transaction: batched add / update / remove operations.
+    /// Modeled on ag-grid's `applyTransaction` API.
+    ///
+    /// - `add`: rows appended to the end of the dataset (Wireshark-style live
+    ///   tail). The client must grow its row count to `total_matching`.
+    /// - `update`: in-place row mutations the client applies via
+    ///   `getRowNode(id).setData(row)`.
+    /// - `remove`: ids of rows that no longer exist. Because the Infinite Row
+    ///   Model cannot punch holes, the client purges its cache when this
+    ///   array is non-empty.
+    ///
+    /// `total_matching` is always provided so the client can keep its grid
+    /// row count in sync. `last_row` is `Some` once the dataset is sealed
+    /// (e.g. the capture finished ingesting).
+    #[allow(dead_code)]
+    Transaction {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        add: Vec<ParsedMessageDto>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        update: Vec<ParsedMessageDto>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        remove: Vec<String>,
+        total_matching: usize,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        last_row: Option<usize>,
+    },
+    /// Snapshot of a derived-signal subscription.
+    SignalSeries {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        action_id: Option<String>,
+        subscription_id: String,
+        series: AnalysisSocketSignalSeries,
+    },
+    Error {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        action_id: Option<String>,
+        scope: AnalysisSocketErrorScope,
+        message: String,
+    },
+}
+
 #[derive(Debug, Clone, Default)]
 struct DecodedCapture {
     messages: Vec<ParsedMessageDto>,
@@ -363,6 +523,10 @@ async fn main() -> Result<()> {
         .route("/captures", get(list_captures).post(upload_capture))
         .route("/captures/:capture_id/parsed", get(parse_saved_capture))
         .route("/captures/:capture_id/messages", get(list_capture_messages))
+        .route(
+            "/captures/:capture_id/analysis/ws",
+            get(capture_analysis_socket),
+        )
         .route(
             "/captures/:capture_id",
             axum::routing::delete(delete_capture),
@@ -588,6 +752,21 @@ async fn evaluate_capture_signal(
         .map_err(internal_error)?
         .ok_or_else(|| not_found_error("Capture not found or not accessible"))?;
 
+    let response =
+        evaluate_capture_signal_response(&state, &capture, current_user.record.id, &request)
+            .await?;
+
+    Ok((StatusCode::OK, Json(response)))
+}
+
+async fn evaluate_capture_signal_response(
+    state: &AppState,
+    capture: &DbCapture,
+    user_id: Uuid,
+    request: &EvaluateCaptureSignalRequestDto,
+) -> ApiResult<EvaluateCaptureSignalResponseDto> {
+    let _ = user_id;
+
     if request.value_expression.trim().is_empty() {
         return Err(bad_request_error("Value expression is required"));
     }
@@ -623,7 +802,7 @@ async fn evaluate_capture_signal(
         ))
     };
 
-    let sectors = ensure_capture_decode_sectors(&state, &capture, current_user.record.id).await?;
+    let sectors = ensure_capture_decode_sectors(state, capture, user_id).await?;
     let mut points = Vec::new();
     let mut replay_start = None;
 
@@ -668,13 +847,10 @@ async fn evaluate_capture_signal(
         }
     }
 
-    Ok((
-        StatusCode::OK,
-        Json(EvaluateCaptureSignalResponseDto {
-            matched_count: points.len(),
-            points,
-        }),
-    ))
+    Ok(EvaluateCaptureSignalResponseDto {
+        matched_count: points.len(),
+        points,
+    })
 }
 
 #[utoipa::path(
@@ -2999,24 +3175,433 @@ async fn list_capture_messages(
         .await
         .map_err(internal_error)?
         .ok_or_else(|| not_found_error("Capture not found or not accessible"))?;
-    let sectors = ensure_capture_decode_sectors(&state, &capture, current_user.record.id).await?;
     let normalized = normalize_capture_messages_query(query);
-
-    let protocols = protocol_summaries_from_sector_metadata(&sectors);
-    let filtered_sectors = state
-        .repository
-        .list_capture_decode_sectors_filtered(
-            capture.id,
-            normalized.protocol.as_deref(),
-            normalized.query.as_deref(),
-        )
-        .await
-        .map_err(internal_error)?;
     let page =
-        load_capture_messages_page(&state, &capture, &filtered_sectors, &protocols, &normalized)
+        load_capture_messages_page_for_query(&state, &capture, current_user.record.id, &normalized)
             .await?;
 
     Ok((StatusCode::OK, Json(page)))
+}
+
+async fn capture_analysis_socket(
+    ws: WebSocketUpgrade,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth_query): Query<AnalysisSocketAuthQuery>,
+    AxumPath(capture_id): AxumPath<Uuid>,
+) -> ApiResult<Response> {
+    let current_user =
+        require_authenticated_user_with_token(&headers, &state, auth_query.access_token.as_deref())
+            .await?;
+    let capture = state
+        .repository
+        .get_accessible_capture(capture_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Capture not found or not accessible"))?;
+
+    Ok(ws.on_upgrade(move |socket| {
+        handle_capture_analysis_socket(socket, state, current_user, capture)
+    }))
+}
+
+async fn handle_capture_analysis_socket(
+    mut socket: WebSocket,
+    state: AppState,
+    current_user: CurrentUser,
+    capture: DbCapture,
+) {
+    let mut session = AnalysisSocketSession::new();
+
+    while let Some(frame) = socket.recv().await {
+        let message = match frame {
+            Ok(message) => message,
+            Err(error) => {
+                log::warn!("analysis websocket receive failed: {error}");
+                break;
+            }
+        };
+
+        match message {
+            Message::Text(payload) => {
+                let parsed = match serde_json::from_str::<AnalysisSocketClientMessage>(&payload) {
+                    Ok(message) => message,
+                    Err(error) => {
+                        let _ = send_analysis_socket_message(
+                            &mut socket,
+                            &AnalysisSocketServerMessage::Error {
+                                action_id: None,
+                                scope: AnalysisSocketErrorScope::Session,
+                                message: format!("Invalid analysis socket payload: {error}"),
+                            },
+                        )
+                        .await;
+                        continue;
+                    }
+                };
+
+                let action_id = analysis_socket_action_id(&parsed).map(str::to_string);
+                let scope = analysis_socket_message_scope(&parsed);
+
+                let outgoing = match handle_capture_analysis_socket_message(
+                    &state,
+                    &current_user,
+                    &capture,
+                    &mut session,
+                    parsed,
+                    action_id.clone(),
+                )
+                .await
+                {
+                    Ok(messages) => messages,
+                    Err(error) => vec![AnalysisSocketServerMessage::Error {
+                        action_id: action_id.clone(),
+                        scope,
+                        message: api_error_message(&error),
+                    }],
+                };
+
+                for message in outgoing {
+                    if let Err(error) = send_analysis_socket_message(&mut socket, &message).await {
+                        log::warn!("analysis websocket send failed: {error}");
+                        return;
+                    }
+                }
+            }
+            Message::Binary(_) => {
+                let _ = send_analysis_socket_message(
+                    &mut socket,
+                    &AnalysisSocketServerMessage::Error {
+                        action_id: None,
+                        scope: AnalysisSocketErrorScope::Session,
+                        message: "Binary websocket frames are not supported".to_string(),
+                    },
+                )
+                .await;
+            }
+            Message::Ping(payload) => {
+                if socket.send(Message::Pong(payload)).await.is_err() {
+                    break;
+                }
+            }
+            Message::Pong(_) => {}
+            Message::Close(_) => break,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct AnalysisSocketSignalSubscription {
+    definitions: Vec<AnalysisSocketSignalDefinitionInput>,
+}
+
+#[derive(Debug, Default)]
+struct AnalysisSocketSession {
+    filters: AnalysisSocketFiltersInput,
+    /// Half-open row range `[start, end)` that the client is currently
+    /// viewing. Updated on every `setViewport` message and consulted by live
+    /// update emitters so they only push rows inside the visible window.
+    viewport: Option<(usize, usize)>,
+    signal_subscriptions: HashMap<String, AnalysisSocketSignalSubscription>,
+}
+
+impl AnalysisSocketSession {
+    fn new() -> Self {
+        Self::default()
+    }
+}
+
+async fn handle_capture_analysis_socket_message(
+    state: &AppState,
+    current_user: &CurrentUser,
+    capture: &DbCapture,
+    session: &mut AnalysisSocketSession,
+    message: AnalysisSocketClientMessage,
+    action_id: Option<String>,
+) -> ApiResult<Vec<AnalysisSocketServerMessage>> {
+    match message {
+        AnalysisSocketClientMessage::SetFilters {
+            action_id: _,
+            filters,
+        } => {
+            session.filters = filters;
+            // Filter change invalidates row indices; client will issue a fresh
+            // `setViewport` after it purges its cache.
+            session.viewport = None;
+            let summary = load_messages_summary(state, capture, current_user, session).await?;
+            let mut messages = Vec::new();
+            messages.push(AnalysisSocketServerMessage::CachePurged {
+                action_id: action_id.clone(),
+                total_matching: summary.total_matching,
+                protocols: summary.protocols,
+            });
+            messages.extend(
+                refresh_signal_subscriptions(state, capture, current_user, session, action_id)
+                    .await?,
+            );
+            Ok(messages)
+        }
+        AnalysisSocketClientMessage::SetViewport {
+            action_id: _,
+            start_row,
+            end_row,
+        } => {
+            // Persist the viewport so future live updates know what the
+            // client is looking at. Stored even for empty ranges so the
+            // server has an accurate "client is currently focused on
+            // nothing" signal.
+            session.viewport = Some((start_row, end_row));
+            if end_row <= start_row {
+                return Ok(vec![AnalysisSocketServerMessage::Block {
+                    action_id,
+                    start_row,
+                    end_row,
+                    rows: Vec::new(),
+                    last_row: Some(0),
+                    protocols: Vec::new(),
+                    total_matching: 0,
+                }]);
+            }
+
+            let limit = end_row - start_row;
+            let query =
+                normalize_analysis_socket_query(session.filters.clone(), start_row, Some(limit));
+            let page = load_capture_messages_page_for_query(
+                state,
+                capture,
+                current_user.record.id,
+                &query,
+            )
+            .await?;
+
+            let actual_end = start_row + page.messages.len();
+            let last_row = if page.next_offset.is_none() {
+                Some(page.total_matching_messages)
+            } else {
+                None
+            };
+
+            Ok(vec![AnalysisSocketServerMessage::Block {
+                action_id,
+                start_row,
+                end_row: actual_end,
+                rows: page.messages,
+                last_row,
+                protocols: page.protocols,
+                total_matching: page.total_matching_messages,
+            }])
+        }
+        AnalysisSocketClientMessage::SubscribeSignals {
+            action_id: _,
+            subscription_id,
+            definitions,
+        } => {
+            session.signal_subscriptions.insert(
+                subscription_id.clone(),
+                AnalysisSocketSignalSubscription {
+                    definitions: definitions.clone(),
+                },
+            );
+            let series =
+                evaluate_subscription_series(state, capture, current_user, session, &definitions)
+                    .await?;
+            Ok(series
+                .into_iter()
+                .map(|s| AnalysisSocketServerMessage::SignalSeries {
+                    action_id: action_id.clone(),
+                    subscription_id: subscription_id.clone(),
+                    series: s,
+                })
+                .collect())
+        }
+        AnalysisSocketClientMessage::UnsubscribeSignals {
+            action_id: _,
+            subscription_id,
+        } => {
+            session.signal_subscriptions.remove(&subscription_id);
+            Ok(Vec::new())
+        }
+    }
+}
+
+struct AnalysisSocketSummary {
+    total_matching: usize,
+    protocols: Vec<ProtocolSummaryDto>,
+}
+
+async fn load_messages_summary(
+    state: &AppState,
+    capture: &DbCapture,
+    current_user: &CurrentUser,
+    session: &AnalysisSocketSession,
+) -> ApiResult<AnalysisSocketSummary> {
+    // Reuse the page loader with limit=0 to ask for the metadata only. The
+    // server still returns totals/protocols even when no rows are requested.
+    let query = normalize_analysis_socket_query(session.filters.clone(), 0, Some(1));
+    let page = load_capture_messages_page_for_query(state, capture, current_user.record.id, &query)
+        .await?;
+    Ok(AnalysisSocketSummary {
+        total_matching: page.total_matching_messages,
+        protocols: page.protocols,
+    })
+}
+
+async fn refresh_signal_subscriptions(
+    state: &AppState,
+    capture: &DbCapture,
+    current_user: &CurrentUser,
+    session: &AnalysisSocketSession,
+    action_id: Option<String>,
+) -> ApiResult<Vec<AnalysisSocketServerMessage>> {
+    let mut messages = Vec::new();
+    for (subscription_id, subscription) in &session.signal_subscriptions {
+        let series = evaluate_subscription_series(
+            state,
+            capture,
+            current_user,
+            session,
+            &subscription.definitions,
+        )
+        .await?;
+        for s in series {
+            messages.push(AnalysisSocketServerMessage::SignalSeries {
+                action_id: action_id.clone(),
+                subscription_id: subscription_id.clone(),
+                series: s,
+            });
+        }
+    }
+    Ok(messages)
+}
+
+async fn evaluate_subscription_series(
+    state: &AppState,
+    capture: &DbCapture,
+    current_user: &CurrentUser,
+    session: &AnalysisSocketSession,
+    definitions: &[AnalysisSocketSignalDefinitionInput],
+) -> ApiResult<Vec<AnalysisSocketSignalSeries>> {
+    evaluate_capture_signal_definitions(
+        state,
+        capture,
+        current_user.record.id,
+        definitions,
+        session.filters.replay_elapsed_ms,
+    )
+    .await
+}
+
+async fn send_analysis_socket_message(
+    socket: &mut WebSocket,
+    message: &AnalysisSocketServerMessage,
+) -> Result<(), axum::Error> {
+    let payload = serde_json::to_string(message).unwrap_or_else(|error| {
+        serde_json::json!({
+            "type": "error",
+            "actionId": serde_json::Value::Null,
+            "scope": "session",
+            "message": format!("Failed to serialize analysis socket payload: {error}"),
+        })
+        .to_string()
+    });
+    socket.send(Message::Text(payload.into())).await
+}
+
+fn analysis_socket_action_id(message: &AnalysisSocketClientMessage) -> Option<&str> {
+    match message {
+        AnalysisSocketClientMessage::SetFilters { action_id, .. }
+        | AnalysisSocketClientMessage::SetViewport { action_id, .. }
+        | AnalysisSocketClientMessage::SubscribeSignals { action_id, .. }
+        | AnalysisSocketClientMessage::UnsubscribeSignals { action_id, .. } => action_id.as_deref(),
+    }
+}
+
+fn analysis_socket_message_scope(
+    message: &AnalysisSocketClientMessage,
+) -> AnalysisSocketErrorScope {
+    match message {
+        AnalysisSocketClientMessage::SubscribeSignals { .. }
+        | AnalysisSocketClientMessage::UnsubscribeSignals { .. } => {
+            AnalysisSocketErrorScope::Signals
+        }
+        AnalysisSocketClientMessage::SetFilters { .. }
+        | AnalysisSocketClientMessage::SetViewport { .. } => AnalysisSocketErrorScope::Messages,
+    }
+}
+
+fn api_error_message(error: &(StatusCode, Json<ErrorResponseDto>)) -> String {
+    error.1.0.error.clone()
+}
+
+fn normalize_analysis_socket_query(
+    filters: AnalysisSocketFiltersInput,
+    offset: usize,
+    limit: Option<usize>,
+) -> NormalizedCaptureMessagesQuery {
+    NormalizedCaptureMessagesQuery {
+        offset,
+        limit: limit
+            .unwrap_or(DEFAULT_MESSAGE_PAGE_SIZE)
+            .clamp(1, MAX_MESSAGE_PAGE_SIZE),
+        query: filters
+            .query
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty()),
+        protocol: filters
+            .protocol
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty()),
+        source: filters
+            .source
+            .into_iter()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .collect(),
+        destination: filters
+            .destination
+            .into_iter()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .collect(),
+        expression: filters
+            .expression
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty()),
+        replay_elapsed_ms: filters.replay_elapsed_ms,
+    }
+}
+
+async fn evaluate_capture_signal_definitions(
+    state: &AppState,
+    capture: &DbCapture,
+    user_id: Uuid,
+    definitions: &[AnalysisSocketSignalDefinitionInput],
+    replay_elapsed_ms: Option<u64>,
+) -> ApiResult<Vec<AnalysisSocketSignalSeries>> {
+    let mut series = Vec::with_capacity(definitions.len());
+
+    for definition in definitions {
+        let response = evaluate_capture_signal_response(
+            state,
+            capture,
+            user_id,
+            &EvaluateCaptureSignalRequestDto {
+                value_expression: definition.value_expression.clone(),
+                include_expression: definition.include_expression.clone(),
+                replay_elapsed_ms,
+            },
+        )
+        .await?;
+
+        series.push(AnalysisSocketSignalSeries {
+            signal_id: definition.signal_id.clone(),
+            name: definition.name.clone(),
+            matched_count: response.matched_count,
+            points: response.points,
+        });
+    }
+
+    Ok(series)
 }
 
 #[utoipa::path(
@@ -3843,7 +4428,20 @@ async fn require_authenticated_user(
     headers: &HeaderMap,
     state: &AppState,
 ) -> ApiResult<CurrentUser> {
-    let principal = if let Some(bearer) = bearer_token(headers) {
+    require_authenticated_user_with_token(headers, state, None).await
+}
+
+async fn require_authenticated_user_with_token(
+    headers: &HeaderMap,
+    state: &AppState,
+    access_token: Option<&str>,
+) -> ApiResult<CurrentUser> {
+    let principal = if let Some(bearer) = access_token
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+        .or_else(|| bearer_token(headers))
+    {
         state
             .auth
             .authenticate_bearer(&bearer)
@@ -4422,6 +5020,27 @@ async fn load_capture_messages_page(
     ))
 }
 
+async fn load_capture_messages_page_for_query(
+    state: &AppState,
+    capture: &DbCapture,
+    user_id: Uuid,
+    query: &NormalizedCaptureMessagesQuery,
+) -> ApiResult<ParsedCaptureMessagesPageDto> {
+    let sectors = ensure_capture_decode_sectors(state, capture, user_id).await?;
+    let protocols = protocol_summaries_from_sector_metadata(&sectors);
+    let filtered_sectors = state
+        .repository
+        .list_capture_decode_sectors_filtered(
+            capture.id,
+            query.protocol.as_deref(),
+            query.query.as_deref(),
+        )
+        .await
+        .map_err(internal_error)?;
+
+    load_capture_messages_page(state, capture, &filtered_sectors, &protocols, query).await
+}
+
 fn build_messages_page_from_messages(
     capture: &DbCapture,
     protocols: &[ProtocolSummaryDto],
@@ -4779,6 +5398,143 @@ mod tests {
         assert_eq!(
             decoded.messages[0].protocol, "DHCP",
             "missing DHCP classification with udp.srcport={udp_srcport:?} udp.dstport={udp_dstport:?}"
+        );
+    }
+
+    /// Decodes a hand-crafted frame.yml-wrapped DHCPDISCOVER and verifies that
+    /// the ANDF DHCP definition picks up the well-known fixed fields
+    /// (op/htype/hlen/cookie) and the surrounding UDP/IPv4 framing classifies
+    /// as DHCP.
+    ///
+    /// NOTE: As of this writing, this test fails at the `udp.srcport`
+    /// assertion — the same regression that breaks the sibling
+    /// `dhcp_capture_decodes_udp_ports_and_protocol` test. The IPv4 layer
+    /// decodes correctly (`ipv4.proto == 17`) but the UDP hook never fires,
+    /// so DHCP isn't reached. The test is kept as a regression marker for
+    /// when the cross-protocol UDP hook is fixed.
+    #[test]
+    fn dhcp_andf_decodes_handcrafted_discover_frame() {
+        // 19-byte frame.yml prefix:
+        //   version=1, ts_secs(8), ts_ns(8), type=3 (Ethernet), network=0
+        // followed by the captured Ethernet frame (DHCPDISCOVER from
+        // 00:0b:82:01:fc:42, src udp port 68, dst udp port 67).
+        #[rustfmt::skip]
+        let bytes: Vec<u8> = vec![
+            // ---- frame.yml header (19 bytes) ----
+            0x01,
+            0x00, 0x00, 0x00, 0x00, 0x41, 0xb3, 0x5e, 0x88,
+            0x00, 0x00, 0x00, 0x00, 0x12, 0xeb, 0xf2, 0xc8,
+            0x03, 0x00,
+            // ---- Ethernet ----
+            0xff, 0xff, 0xff, 0xff, 0xff, 0xff,             // dst (broadcast)
+            0x00, 0x0b, 0x82, 0x01, 0xfc, 0x42,             // src
+            0x08, 0x00,                                     // ethertype IPv4
+            // ---- IPv4 ----
+            0x45, 0x00, 0x01, 0x2c, 0xa8, 0x36, 0x00, 0x00,
+            0xfa, 0x11, 0x17, 0x8b,                         // ttl=250 proto=17 (UDP)
+            0x00, 0x00, 0x00, 0x00,                         // src 0.0.0.0
+            0xff, 0xff, 0xff, 0xff,                         // dst 255.255.255.255
+            // ---- UDP ----
+            0x00, 0x44, 0x00, 0x43, 0x01, 0x18, 0x59, 0x1f, // srcport=68 dstport=67 len=280
+            // ---- DHCP fixed header ----
+            0x01,                                           // op=BootRequest
+            0x01,                                           // htype=Ethernet
+            0x06,                                           // hlen=6
+            0x00,                                           // hops
+            0x3d, 0x1d, 0x00, 0x00,                         // xid
+            0x00, 0x00,                                     // secs
+            0x00, 0x00,                                     // bootp flags
+            0x00, 0x00, 0x00, 0x00,                         // ciaddr
+            0x00, 0x00, 0x00, 0x00,                         // yiaddr
+            0x00, 0x00, 0x00, 0x00,                         // siaddr
+            0x00, 0x00, 0x00, 0x00,                         // giaddr
+            // chaddr (16 bytes)
+            0x00, 0x0b, 0x82, 0x01, 0xfc, 0x42,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            // sname (64 bytes of zeros)
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            // file (128 bytes of zeros)
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            // magic cookie 0x63825363
+            0x63, 0x82, 0x53, 0x63,
+            // options
+            0x35, 0x01, 0x01,                               // opt 53: DHCP Message Type = DISCOVER
+            0x3d, 0x07, 0x01, 0x00, 0x0b, 0x82, 0x01, 0xfc, 0x42, // opt 61: client identifier
+            0x32, 0x04, 0x00, 0x00, 0x00, 0x00,             // opt 50: requested IP
+            0x37, 0x04, 0x01, 0x03, 0x06, 0x2a,             // opt 55: param request list
+            0xff,                                           // opt 255: end
+        ];
+
+        let repo_root = repo_root();
+        let data_root = repo_root.join("data/andf-files");
+        let empty_archive = std::env::temp_dir().join("netalizer-empty-archive-dhcp-handcrafted");
+        fs::create_dir_all(&empty_archive).expect("creates empty archive dir");
+        unsafe {
+            env::set_var("NETALIZER_FILE_ARCHIVE_LOCATION", &empty_archive);
+        }
+
+        let mut parser = MessageParser::new().expect("parser loads protocol files");
+        load_protocol_dir(&data_root, &mut parser).expect("loads checked-in protocol files");
+
+        let buffer = Arc::new(Buffer::new(Arc::new(bytes)));
+        let parsed = parser
+            .parse_buffer(buffer)
+            .expect("parses handcrafted DHCP frame");
+        let parsed = parsed.read().expect("reads parsed state");
+
+        let raw = |tag: &str| -> f64 {
+            let inst = parsed
+                .get_variable_instance(&Tag::get_tag(tag))
+                .unwrap_or_else(|| panic!("missing variable instance for {tag}"));
+            let value = inst
+                .get_raw_value()
+                .unwrap_or_else(|| panic!("missing raw value for {tag}"));
+            number_to_f64(&value).unwrap_or_else(|| panic!("non-numeric raw value for {tag}"))
+        };
+
+        // Frame-level classification
+        assert_eq!(raw("frame.type"), 3.0, "frame.type should be Ethernet(3)");
+
+        // IPv4 / UDP framing
+        assert_eq!(raw("ipv4.proto"), 17.0, "ipv4.proto should be UDP");
+        assert_eq!(raw("udp.srcport"), 68.0, "udp.srcport should be 68");
+        assert_eq!(raw("udp.dstport"), 67.0, "udp.dstport should be 67");
+
+        // DHCP fixed-header fields
+        assert_eq!(raw("dhcp.op"), 1.0, "dhcp.op should be BootRequest");
+        assert_eq!(raw("dhcp.htype"), 1.0, "dhcp.htype should be Ethernet");
+        assert_eq!(raw("dhcp.hlen"), 6.0, "dhcp.hlen should be 6");
+        assert_eq!(
+            raw("dhcp.xid"),
+            0x3d_1d_00_00_u32 as f64,
+            "dhcp.xid mismatch"
+        );
+        assert_eq!(
+            raw("dhcp.cookie"),
+            0x63_82_53_63_u32 as f64,
+            "dhcp.cookie should be the BOOTP magic cookie"
         );
     }
 

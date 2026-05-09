@@ -92,6 +92,28 @@ function getAuthToken() {
 	return sessionToken && sessionToken.trim() ? sessionToken.trim() : null
 }
 
+export function getParserApiBaseUrl() {
+	return getApiBaseUrl()
+}
+
+export function getParserAuthToken() {
+	return getAuthToken()
+}
+
+export function buildCaptureAnalysisWebSocketUrl(captureId: string) {
+	const url = new URL(getApiBaseUrl())
+	url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+	url.pathname = `${url.pathname.replace(/\/$/, '')}/captures/${encodeURIComponent(captureId)}/analysis/ws`
+	url.search = ''
+
+	const token = getAuthToken()
+	if (token) {
+		url.searchParams.set('accessToken', token)
+	}
+
+	return url.toString()
+}
+
 function buildHeaders(contentType?: string) {
 	const headers = new Headers()
 	if (contentType) {

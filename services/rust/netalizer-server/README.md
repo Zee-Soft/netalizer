@@ -65,7 +65,7 @@ High-level request flow for persisted uploads:
 6. Split decoded messages into sectors/pages.
 7. Persist sector metadata in PostgreSQL.
 8. Persist sector JSON payloads in object storage.
-9. Return capture metadata plus the first message page.
+9. Return the capture record so the client can open the analysis WebSocket.
 
 ```mermaid
 sequenceDiagram
@@ -83,7 +83,10 @@ sequenceDiagram
   Parser-->>API: Parsed messages
   API->>DB: Insert decoded sector metadata
   API->>S3: Store decoded sector JSON
-  API-->>Client: Capture record + first page
+  API-->>Client: Capture record
+  Client->>API: WS /captures/:id/analysis/ws
+  Client->>API: setFilters / setViewport
+  API-->>Client: cachePurged + block
 ```
 
 ## Data Model
@@ -172,7 +175,7 @@ The OpenAPI document is served from `GET /openapi.json` and Scalar docs are avai
 ### Persisted captures
 
 - `POST /captures`
-  Uploads and persists a capture, returning `UploadCaptureResponseDto` with the capture record and first page.
+  Uploads and persists a capture, returning `UploadCaptureResponseDto` with the capture record. The browser then opens the analysis WebSocket to load rows.
 
 - `GET /captures`
   Lists all captures visible to the current caller.
@@ -180,8 +183,11 @@ The OpenAPI document is served from `GET /openapi.json` and Scalar docs are avai
 - `GET /captures/{capture_id}/parsed`
   Returns a full parsed capture for smaller persisted captures.
 
+- `WS /captures/{capture_id}/analysis/ws`
+  Primary analysis transport. Carries `setFilters`, `setViewport`, `subscribeSignals`, `unsubscribeSignals` from the client and `block`, `cachePurged`, `transaction`, `signalSeries`, `error` from the server. Implements ag-grid Server-Side / Viewport semantics: the client declares the visible row range; the server stores it on the per-connection session and replies with the matching rows. The `transaction` server message is the live-update channel (Wireshark-style live tail, in-place updates, removals). See [docs/analysis-websocket.md](../../../docs/analysis-websocket.md).
+
 - `GET /captures/{capture_id}/messages`
-  Returns paged decoded messages with support for:
+  Legacy server-paged messages endpoint. Reuses the same page loader as the WebSocket. Kept in use for mock/in-memory flows. Supports:
   - `offset`
   - `limit`
   - `query`
@@ -205,12 +211,10 @@ The OpenAPI document is served from `GET /openapi.json` and Scalar docs are avai
 flowchart LR
     Web[Web Client] --> List[GET /captures]
     Web --> Upload[POST /captures]
-    Upload --> FirstPage[first page returned]
-    Web --> Messages[GET /captures/{capture_id}/messages]
-    Messages --> Search[query + protocol filters]
-    Messages --> Jump[offset + limit]
+    Web <-->|setFilters / setViewport / subscribeSignals<br/>block / cachePurged / transaction / signalSeries| WS[WS /captures/:id/analysis/ws]
+    Web --> Messages[GET /captures/:id/messages<br/>legacy / mock fallback]
     Web --> Groups[GET /groups]
-    Web --> Share[POST /captures/{capture_id}/shares/groups]
+    Web --> Share[POST /captures/:id/shares/groups]
     Share --> Access[Group-based access to capture]
 ```
 
@@ -328,17 +332,20 @@ The most important API response types are:
 
 ### Search behavior
 
-Paged capture browsing supports:
+Capture browsing supports:
 
 - free-text query search
 - protocol filtering
-- offset/limit paging
+- source / destination filtering
+- expression filtering over flattened signals
+- replay-elapsed cursor
+- viewport-driven row windowing over the analysis WebSocket; the legacy REST endpoint also supports `offset`/`limit` paging for mock flows
 
 Sector metadata is indexed in PostgreSQL to keep large-capture browsing responsive.
 
 ### Full capture guardrail
 
-The `GET /captures/{capture_id}/parsed` endpoint intentionally refuses very large captures and directs callers to the paged endpoint instead.
+The `GET /captures/{capture_id}/parsed` endpoint intentionally refuses very large captures and directs callers to the analysis WebSocket (or the legacy paged endpoint) instead.
 
 ### Generated API client
 

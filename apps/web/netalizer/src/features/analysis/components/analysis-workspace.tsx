@@ -1,5 +1,6 @@
 import { ChevronRight, Filter, Pause, Play, RotateCcw, X } from "lucide-react";
 import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { GridApi, IDatasource } from "ag-grid-community";
 import { useNavigate } from "react-router-dom";
 import { AnalysisShell } from "@/features/analysis/components/analysis-shell";
 import { DataSelectModal } from "@/features/analysis/components/data-select-modal";
@@ -11,6 +12,10 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { Separator } from "@/components/ui/separator";
 import { EMPTY_FILTERS, type Filters } from "@/features/analysis/lib/analysis-filters";
+import {
+  createAnalysisSocketClient,
+  type AnalysisSocketClient,
+} from "@/features/analysis/lib/analysis-socket";
 import {
   clearCaptureSession,
   evaluateCaptureExpression,
@@ -384,7 +389,9 @@ export function AnalysisWorkspace({
   const [replayPlaying, setReplayPlaying] = useState(false);
   const [replayElapsedMs, setReplayElapsedMs] = useState(0);
   const [replaySpeed, setReplaySpeed] = useState<(typeof REPLAY_SPEED_OPTIONS)[number]>(1);
+  const [analysisSocket, setAnalysisSocket] = useState<AnalysisSocketClient | null>(null);
   const messagePanelResizeState = useRef<{ startX: number; startWidth: number } | null>(null);
+  const gridApiRef = useRef<GridApi<ParsedMessage> | null>(null);
   const hasVehicleDataSelection = Boolean(session?.capture.vehicleId);
   const replayQueryElapsedMs = replayEnabled ? replayElapsedMs : undefined;
 
@@ -395,6 +402,32 @@ export function AnalysisWorkspace({
   const activeExpression = expressionText.trim();
   const sourceFilters = useMemo(() => [...filters.sources].sort(), [filters.sources]);
   const destinationFilters = useMemo(() => [...filters.destinations].sort(), [filters.destinations]);
+  const analysisSocketFilters = useMemo(() => ({
+    query: filters.quickFilter || undefined,
+    protocol: filters.protocol ?? undefined,
+    source: sourceFilters.length > 0 ? sourceFilters : undefined,
+    destination: destinationFilters.length > 0 ? destinationFilters : undefined,
+    expression: activeExpression || undefined,
+    replayElapsedMs: replayQueryElapsedMs,
+  }), [activeExpression, destinationFilters, filters.protocol, filters.quickFilter, replayQueryElapsedMs, sourceFilters]);
+
+  const messageDatasource = useMemo<IDatasource | undefined>(() => {
+    if (!analysisSocket) return undefined;
+    return {
+      rowCount: undefined,
+      getRows: (params) => {
+        analysisSocket
+          .setViewport(params.startRow, params.endRow)
+          .then((block) => {
+            params.successCallback(block.rows, block.lastRow);
+          })
+          .catch((error) => {
+            console.error("setViewport failed", error);
+            params.failCallback();
+          });
+      },
+    };
+  }, [analysisSocket]);
 
   const capture = useMemo<ParsedCapture | null>(() => {
     if (!session || !page) return null;
@@ -427,6 +460,124 @@ export function AnalysisWorkspace({
   }, [session?.capture.id]);
 
   useEffect(() => {
+    if (!session || session.mockCapture) {
+      setAnalysisSocket(null);
+      return;
+    }
+
+    const nextSocket = createAnalysisSocketClient(session.capture.id);
+    const unsubscribe = nextSocket.subscribe({
+      onBlock: (event) => {
+        setPagingPending(false);
+        setExpressionPending(false);
+        setPagingError(null);
+        if (event.rows.length === 0 && (event.lastRow ?? 0) === 0) {
+          // empty dataset
+          setMessages([]);
+        } else {
+          setMessages((current) => {
+            const byId = new Map(current.map((m) => [m.id, m]));
+            for (const row of event.rows) byId.set(row.id, row);
+            return [...byId.values()].sort((l, r) => l.index - r.index);
+          });
+        }
+        setSelectedMessageId((current) => current ?? event.rows[0]?.id ?? null);
+        setPage((currentPage) =>
+          currentPage
+            ? {
+                ...currentPage,
+                totalMatchingMessages: event.totalMatching,
+                protocols: event.protocols,
+              }
+            : currentPage,
+        );
+      },
+      onCachePurged: (event) => {
+        setPagingError(null);
+        setMessages([]);
+        setSelectedMessageId(null);
+        gridApiRef.current?.purgeInfiniteCache();
+        setPage((currentPage) =>
+          currentPage
+            ? {
+                ...currentPage,
+                totalMatchingMessages: event.totalMatching,
+                protocols: event.protocols,
+              }
+            : currentPage,
+        );
+        setSession((currentSession) => {
+          if (!currentSession) return currentSession;
+          const nextSession: CaptureSession = {
+            ...currentSession,
+            page: {
+              ...currentSession.page,
+              totalMatchingMessages: event.totalMatching,
+              protocols: event.protocols,
+              messages: [],
+            },
+          };
+          saveCaptureSession(nextSession);
+          return nextSession;
+        });
+      },
+      onTransaction: (event) => {
+        const api = gridApiRef.current;
+
+        // Removes can't be expressed in the Infinite Row Model without
+        // punching holes, so we purge and let the grid re-fetch.
+        if (event.remove.length > 0) {
+          api?.purgeInfiniteCache();
+        }
+
+        // In-place updates: targeted setData on each affected row node.
+        if (api && event.update.length > 0) {
+          for (const row of event.update) {
+            const node = api.getRowNode(row.id);
+            node?.setData(row);
+          }
+        }
+
+        // Live tail (Wireshark-style): grow the grid's known row count to
+        // match the server's totalMatching. ag-grid's Infinite RM exposes
+        // setRowCount(count, isLastRowKnown) for exactly this.
+        if (api) {
+          api.setRowCount(event.totalMatching, event.lastRow !== undefined);
+        }
+
+        // Keep the local accumulator coherent so the Signals catalogue still
+        // sees freshly-arrived rows.
+        if (event.add.length > 0 || event.update.length > 0 || event.remove.length > 0) {
+          setMessages((current) => {
+            const byId = new Map(current.map((m) => [m.id, m]));
+            for (const id of event.remove) byId.delete(id);
+            for (const row of event.update) {
+              if (byId.has(row.id)) byId.set(row.id, row);
+            }
+            for (const row of event.add) byId.set(row.id, row);
+            return [...byId.values()].sort((l, r) => l.index - r.index);
+          });
+        }
+      },
+      onError: (event) => {
+        if (event.scope === "signals") {
+          return;
+        }
+        setPagingPending(false);
+        setExpressionPending(false);
+        setPagingError(event.message);
+      },
+    });
+    setAnalysisSocket(nextSocket);
+
+    return () => {
+      unsubscribe();
+      setAnalysisSocket((current) => current === nextSocket ? null : current);
+      nextSocket.dispose();
+    };
+  }, [session?.capture.id, session?.mockCapture]);
+
+  useEffect(() => {
     if (!replayEnabled || !replayPlaying) {
       return;
     }
@@ -441,53 +592,17 @@ export function AnalysisWorkspace({
   }, [replayEnabled, replayPlaying, replaySpeed]);
 
   useEffect(() => {
-    if (!session || session.mockCapture) {
+    if (!analysisSocket) {
       return;
     }
 
-    let cancelled = false;
     setPagingPending(true);
     setPagingError(null);
     setExpressionPending(Boolean(activeExpression));
     setExpressionError(null);
-
-    void fetchCaptureMessages(session.capture.id, {
-      offset: 0,
-      limit: 100,
-      query: filters.quickFilter || undefined,
-      protocol: filters.protocol ?? undefined,
-      source: sourceFilters.length > 0 ? sourceFilters : undefined,
-      destination: destinationFilters.length > 0 ? destinationFilters : undefined,
-      expression: activeExpression || undefined,
-      replayElapsedMs: replayQueryElapsedMs,
-    })
-      .then((nextPage) => {
-        if (cancelled) return;
-        setPage(nextPage);
-        setMessages(nextPage.messages);
-        setSelectedMessageId(nextPage.messages[0]?.id ?? null);
-        setJumpOffsetText(String(nextPage.offset));
-        const nextSession = { ...session, page: nextPage };
-        setSession(nextSession);
-        saveCaptureSession(nextSession);
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return;
-        setPagingError(
-          error instanceof Error ? error.message : "Failed to load messages",
-        );
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setPagingPending(false);
-          setExpressionPending(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [activeExpression, destinationFilters, filters.protocol, filters.quickFilter, replayQueryElapsedMs, session?.capture.id, session?.mockCapture, sourceFilters]);
+    analysisSocket.setFilters(analysisSocketFilters);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [analysisSocket, analysisSocketFilters]);
 
   const selectedMessage: ParsedMessage | null = useMemo(() => {
     if (!messages.length) return null;
@@ -596,35 +711,6 @@ export function AnalysisWorkspace({
     }));
   }
 
-  function loadMoreMessages() {
-    if (!session || !page?.nextOffset || pagingPending) {
-      return;
-    }
-
-    setPagingPending(true);
-    setPagingError(null);
-    void fetchCaptureMessages(session.capture.id, {
-      offset: page.nextOffset,
-      limit: page.limit,
-      query: filters.quickFilter || undefined,
-      protocol: filters.protocol ?? undefined,
-      source: sourceFilters.length > 0 ? sourceFilters : undefined,
-      destination: destinationFilters.length > 0 ? destinationFilters : undefined,
-      expression: activeExpression || undefined,
-      replayElapsedMs: replayQueryElapsedMs,
-    })
-      .then((nextPage) => {
-        setPage(nextPage);
-        setMessages((current) => [...current, ...nextPage.messages]);
-      })
-      .catch((error: unknown) => {
-        setPagingError(
-          error instanceof Error ? error.message : "Failed to load more messages",
-        );
-      })
-      .finally(() => setPagingPending(false));
-  }
-
   function jumpToOffset() {
     if (!session) return;
     const parsed = Number.parseInt(jumpOffsetText, 10);
@@ -633,29 +719,34 @@ export function AnalysisWorkspace({
       return;
     }
 
-    setPagingPending(true);
+    if (session.mockCapture) {
+      setPagingPending(true);
+      setPagingError(null);
+      void fetchCaptureMessages(session.capture.id, {
+        offset: parsed,
+        limit: page?.limit ?? 100,
+        ...analysisSocketFilters,
+      })
+        .then((nextPage) => {
+          setPage(nextPage);
+          setMessages(nextPage.messages);
+          setSelectedMessageId(nextPage.messages[0]?.id ?? null);
+        })
+        .catch((error: unknown) => {
+          setPagingError(
+            error instanceof Error ? error.message : "Failed to jump to offset",
+          );
+        })
+        .finally(() => setPagingPending(false));
+      return;
+    }
+
+    if (!analysisSocket) {
+      return;
+    }
+
     setPagingError(null);
-    void fetchCaptureMessages(session.capture.id, {
-      offset: parsed,
-      limit: page?.limit ?? 100,
-      query: filters.quickFilter || undefined,
-      protocol: filters.protocol ?? undefined,
-      source: sourceFilters.length > 0 ? sourceFilters : undefined,
-      destination: destinationFilters.length > 0 ? destinationFilters : undefined,
-      expression: activeExpression || undefined,
-      replayElapsedMs: replayQueryElapsedMs,
-    })
-      .then((nextPage) => {
-        setPage(nextPage);
-        setMessages(nextPage.messages);
-        setSelectedMessageId(nextPage.messages[0]?.id ?? null);
-      })
-      .catch((error: unknown) => {
-        setPagingError(
-          error instanceof Error ? error.message : "Failed to jump to offset",
-        );
-      })
-      .finally(() => setPagingPending(false));
+    gridApiRef.current?.ensureIndexVisible(parsed, "top");
   }
 
   return (
@@ -854,15 +945,16 @@ export function AnalysisWorkspace({
 
                   <div className="min-h-0 flex-1 overflow-hidden">
                     <MessageGrid
-                      messages={messages}
+                      messages={session?.mockCapture ? messages : undefined}
+                      datasource={session?.mockCapture ? undefined : messageDatasource}
+                      onGridReady={(api) => {
+                        gridApiRef.current = api;
+                      }}
                       signalFormats={page?.signalFormats ?? {}}
                       selectedMessageId={selectedMessage?.id ?? null}
                       onSelectMessage={(message) => setSelectedMessageId(message.id)}
                       quickFilter={filters.quickFilter}
                       signalColumns={signalColumns}
-                      hasMore={Boolean(page?.nextOffset)}
-                      loadingMore={pagingPending}
-                      onReachEnd={loadMoreMessages}
                     />
                   </div>
 
@@ -929,6 +1021,10 @@ export function AnalysisWorkspace({
                 <div className="min-h-0 flex-1 overflow-hidden p-2">
                   <SignalView
                     captureId={session?.mockCapture ? null : session?.capture.id ?? null}
+                    evaluatePersistedSignals={analysisSocket
+                      ? (definitions) =>
+                        analysisSocket.evaluateSignalsOnce(definitions)
+                      : undefined}
                     messages={messages}
                     replayElapsedMs={replayQueryElapsedMs}
                     selectedMessageId={selectedMessage?.id ?? null}

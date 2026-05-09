@@ -94,7 +94,7 @@ Important behavior:
 - captures attach to vehicles
 - vehicles can resolve platform and platform version context for protocol selection
 - capture rows show capture kind (`message` or `signal`)
-- opening a capture loads the first page and persists an analysis session in browser storage
+- opening a capture opens a per-capture WebSocket analysis session and persists session metadata in browser storage
 
 ### 2. Platforms And Protocols
 
@@ -169,44 +169,50 @@ Capabilities include:
 
 ### 4.1 Messages View
 
-The Messages view is already aligned with the intended backend-owned model.
+The Messages view is fully aligned with the intended backend-owned model.
 
 Current behavior:
 
-- the UI requests pages from `GET /captures/:capture_id/messages`
-- the backend returns only the requested page plus associated metadata
-- scrolling loads another page rather than streaming the full capture into the browser
-- filtering is applied server-side for text, protocol, source, destination, and expression queries
+- the UI opens a per-capture WebSocket at `/captures/:capture_id/analysis/ws` and uses it for all message and signal traffic
+- the grid uses ag-grid's Infinite Row Model; on scroll it tells the server `setViewport { startRow, endRow }` to declare the visible window, and the server replies with a `block` covering that range
+- the server stores the active filter set and the active viewport on the per-connection session, so the backend always knows what the user is looking at
+- filtering is applied server-side for text, protocol, source, destination, and expression queries; a `setFilters` message replaces the filter set and the server emits `cachePurged` so the grid re-fetches
 - decoded message sectors are cached server-side so the backend can serve windows of data efficiently
+- the protocol carries `transaction { add, update, remove, totalMatching, lastRow? }` events for live mutations (Wireshark-style live tail, late corrections, retractions); the frontend applies `add` via `setRowCount`, `update` via `setData` on the affected row node, and `remove` via a cache purge
+- live ingestion is wired end-to-end on the client; backend emission of `transaction` is reserved for the live-capture work
 
-The frontend keeps only the currently loaded window and some local UI state such as selected row, side-panel width, and persisted session selection.
+The frontend keeps only the currently visible blocks (Infinite RM cache) plus a small accumulator used by the Signals catalogue and some local UI state such as selected row, side-panel width, and persisted session selection.
+
+Legacy REST endpoints (`GET /captures/:capture_id/messages`, `POST /captures/:capture_id/signals/evaluate`) are still served and reuse the same page loader; they remain in use only for mock/in-memory captures and one-off evaluations.
 
 ### 4.2 Signals View
 
-The Signals view is only partially aligned with the intended backend-owned model today.
+The Signals view shares the analysis WebSocket with the Messages view and is mostly aligned with the intended backend-owned model.
 
 Current behavior:
 
-- the page shares the same capture session and currently loaded message window as the Messages view
-- the signal catalog shown in the UI is currently derived from the messages already loaded into the browser
-- when evaluating saved or custom derived signals for a persisted capture, the UI can ask the backend to evaluate the entire accessible capture through `POST /captures/:capture_id/signals/evaluate`
-- if there is no persisted capture id available, signal evaluation falls back to client-side evaluation against the in-memory messages already loaded in the browser
+- the page shares the same capture session, the same WebSocket connection, the same filter set, and the same replay cursor as the Messages view
+- saved and custom derived signals are evaluated server-side: the UI can either run a one-shot evaluation (`evaluateSignalsOnce`, an internal subscribe/unsubscribe over the WS) or open a long-lived subscription (`subscribeSignals` / `unsubscribeSignals`) that re-emits `signalSeries` whenever the underlying state changes
+- the legacy `POST /captures/:capture_id/signals/evaluate` REST endpoint is still served and is used as a fallback when no WebSocket session is available (e.g. mock/in-memory captures)
+- one-off expression validation (the formula editor) still uses `POST /evaluate-signal`
+- the signal catalog shown in the UI is currently derived from the messages already loaded into the Messages accumulator
 
 This means Signals is currently a hybrid model:
 
 - catalog and some exploratory affordances are frontend-derived from the current loaded message slice
-- persisted derived-signal evaluation can already be executed backend-side across the whole capture
+- evaluation of derived signals over the full capture is fully backend-side
 
 Target behavior:
 
 - the backend should own the signal catalog
 - the backend should own signal windowing, aggregation, and replay position
 - the frontend should receive only the chart/table payload needed for the current viewport or replay range
-- live and replay streams should extend the same server-owned paging/windowing model rather than pushing full raw datasets into the browser
+- live and replay streams already extend the same server-owned WebSocket model and the same `transaction` hook used by the Messages view; live signal updates will arrive as additional `signalSeries` emissions on the existing subscriptions
 
 Detailed page-level documentation for both views lives in:
 
-- `docs/messages-and-signals-pages.md`
+- `docs/messages-and-signals-pages.md` — product+engineering walkthrough of both pages
+- `docs/analysis-websocket.md` — wire-level reference for the analysis WebSocket protocol (`setFilters`, `setViewport`, `subscribeSignals`, `block`, `cachePurged`, `transaction`, `signalSeries`, `error`)
 
 ### 5. Settings And Administration
 
@@ -495,7 +501,7 @@ Behavior:
 - protocol parser built from scope
 - capture decoded into parsed messages
 - decoded sectors cached
-- first page returned immediately
+- capture record returned immediately so the UI can open the analysis WebSocket and request the initial viewport
 
 ### Signal captures
 
@@ -510,7 +516,7 @@ Behavior:
 - raw file stored in object storage
 - capture row inserted in PostgreSQL with `capture_kind = signal`
 - message decoder skipped
-- first page is empty message data
+- analysis WebSocket returns an empty viewport
 - future signal-specific pipeline can consume the stored artifact
 
 ### Kind detection
@@ -553,15 +559,17 @@ sequenceDiagram
     API->>API: Skip message decode
   end
 
-  API-->>UI: Capture record + first page
-  UI->>API: GET /captures/:id/messages
-  API-->>UI: Paged messages
+  API-->>UI: Capture record
+  UI->>API: WS /captures/:id/analysis/ws
+  UI->>API: setFilters / setViewport {startRow, endRow}
+  API-->>UI: cachePurged + block (rows for the requested viewport)
+  Note over UI,API: future live ingestion: API-->>UI: transaction {add, update, remove}
 ```
 
 Operational notes:
 
-- upload returns enough data for the UI to open immediately without waiting for a second full decode pass
-- message captures are chunked into decoded sectors so later page reads can avoid reparsing the original raw capture on every request
+- upload returns enough data for the UI to open the analysis WebSocket immediately without waiting for a second full decode pass
+- message captures are chunked into decoded sectors so later viewport reads can avoid reparsing the original raw capture on every request
 - signal captures are stored durably first, leaving room for a future dedicated signal-native indexing and query pipeline
 
 ## Protocol Lifecycle
@@ -702,7 +710,7 @@ The Messages and Signals pages are thin route wrappers around `AnalysisWorkspace
 - expression dialog state
 - selected message state
 - side pane sizing
-- message paging calls
+- analysis WebSocket session and viewport-driven datasource
 - signal tree and signal filter interactions
 
 This shared shell should be understood as UI orchestration, not the source of truth for analysis data. Product intent is that the backend owns the analysis state that matters at scale:
@@ -716,67 +724,90 @@ This shared shell should be understood as UI orchestration, not the source of tr
 
 The frontend should remain a renderer and interaction surface over those server results.
 
-### Detailed message paging model
+### Detailed message viewport model
 
-Current Messages view behavior is a page-window model.
+The Messages view is a server-windowed virtual data grid driven by ag-grid's Infinite Row Model and a single per-capture WebSocket. The browser never owns the full decoded corpus.
 
 1. The user selects a persisted capture.
-2. The frontend restores or creates a capture session.
-3. The frontend requests a page with `offset`, `limit`, and optional filters.
-4. The backend loads only the sectors needed for that slice when no advanced filter requires a wider scan.
-5. The backend returns:
-   - page metadata
-   - protocol counts for the current filtered view
-   - signal format metadata
-   - the requested message rows
-   - a `nextOffset` when another page exists
-6. The UI renders the rows and asks for the next page on scroll.
+2. The frontend restores or creates a capture session and opens `WS /captures/:capture_id/analysis/ws`.
+3. The frontend sends `setFilters` with the active filter set.
+4. The server replies with `cachePurged { totalMatching, protocols }` so the grid drops any stale cache.
+5. As the grid scrolls, ag-grid's `IDatasource.getRows(start, end)` fires; the frontend translates each call into `setViewport { startRow, endRow }`.
+6. The server stores the viewport on the per-connection session, loads only the sectors needed for that slice, and replies with `block { rows, lastRow?, totalMatching, protocols }`.
+7. Filter changes resend `setFilters`; the server resets the viewport and emits `cachePurged`, the grid invalidates its cache, and ag-grid re-asks for visible viewports.
+8. Live ingestion (reserved on the backend, wired on the client) arrives as `transaction { add, update, remove, totalMatching, lastRow? }`. The client applies `add` via `setRowCount`, `update` via per-row `setData`, and `remove` via a cache purge.
 
 ```mermaid
 sequenceDiagram
   participant User
-  participant UI
+  participant UI as ag-grid Infinite RM
+  participant WS as Analysis WebSocket
   participant API
   participant Cache as Decoded sector cache
 
   User->>UI: Open capture in Messages
-  UI->>API: GET messages page with offset and filters
-  API->>Cache: Read matching cached sectors
-  Cache-->>API: Sector payloads and metadata
-  API-->>UI: Page rows, counts, signal formats, nextOffset
-  User->>UI: Scroll to end
-  UI->>API: GET next page
-  API-->>UI: Additional page rows
+  UI->>WS: open
+  UI->>WS: setFilters
+  WS->>API: setFilters
+  API-->>WS: cachePurged {totalMatching, protocols}
+  WS-->>UI: onCachePurged
+  UI->>WS: setViewport {0, 100}
+  WS->>API: setViewport
+  API->>Cache: read matching cached sectors
+  Cache-->>API: sector payloads and metadata
+  API-->>WS: block {rows, lastRow?, totalMatching}
+  WS-->>UI: onBlock
+
+  User->>UI: Scroll
+  UI->>WS: setViewport {100, 200}
+  WS-->>UI: block
+
+  Note over API,UI: Future live ingestion
+  API-->>WS: transaction {add, update, remove, totalMatching}
+  WS-->>UI: onTransaction
 ```
 
 ### Detailed signal evaluation model
 
-Current Signals view behavior is split across two modes.
+Current Signals view behavior is split across three modes, all sharing the same WebSocket session.
 
-Persisted-capture mode:
+Persisted-capture one-shot:
 
-- the frontend sends value and include expressions to the backend
+- the frontend sends `subscribeSignals` with value and include expressions and unsubscribes after the matching `signalSeries` events arrive (`evaluateSignalsOnce`)
 - the backend evaluates those expressions against decoded messages across the accessible capture
-- the backend returns timestamped points for the derived series
+- the backend returns timestamped points for each derived series
 
-Fallback in-memory mode:
+Persisted-capture long-lived subscription:
 
-- if there is no persisted capture id, the frontend evaluates against the currently loaded in-memory messages only
-- this is useful for mock and local flows, but it is not the desired long-term model for production-scale data
+- the frontend opens a long-lived `subscribeSignals` and listens for repeated `signalSeries` emissions whenever filters or underlying state change
+- this is the basis for live signal updates without rebinding
+
+Fallback (REST / in-memory):
+
+- when there is no WebSocket session (mock/in-memory captures), the frontend uses `POST /captures/:capture_id/signals/evaluate` for persisted captures and falls back to client-side evaluation against in-memory messages otherwise
+- one-off expression validation in the formula editor still uses `POST /evaluate-signal`
 
 ```mermaid
 sequenceDiagram
   participant User
   participant UI
+  participant WS as Analysis WebSocket
   participant API
   participant Cache as Decoded sector cache
 
   User->>UI: Define derived signal
-  UI->>API: POST persisted signal evaluation request
-  API->>Cache: Iterate decoded sectors
-  Cache-->>API: Decoded messages
-  API->>API: Apply include and value expressions
-  API-->>UI: Timestamped signal points
+  UI->>WS: subscribeSignals {definitions}
+  WS->>API: subscribeSignals
+  API->>Cache: iterate decoded sectors
+  Cache-->>API: decoded messages
+  API->>API: apply include and value expressions
+  API-->>WS: signalSeries (one per definition)
+  WS-->>UI: onSignalSeries
+
+  User->>UI: Change filters
+  UI->>WS: setFilters
+  WS->>API: setFilters
+  API-->>WS: signalSeries (re-emitted for active subscriptions)
 ```
 
 ## Backend Architecture
@@ -849,6 +880,7 @@ The API is documented through OpenAPI and exposed by:
 - `DELETE /captures/:capture_id`
 - `GET /captures/:capture_id/parsed`
 - `GET /captures/:capture_id/messages`
+- `WS /captures/:capture_id/analysis/ws`
 - `POST /captures/:capture_id/shares/groups`
 - `POST /captures/:capture_id/signals/evaluate`
 - `POST /evaluate-expression`
@@ -856,8 +888,9 @@ The API is documented through OpenAPI and exposed by:
 
 Notes on these endpoints:
 
-- `GET /captures/:capture_id/messages` is the current server-paged message delivery path used by the Messages view.
-- `POST /captures/:capture_id/signals/evaluate` is the current backend-wide derived-signal evaluation path for persisted captures.
+- `WS /captures/:capture_id/analysis/ws` is the primary analysis transport. It carries `setFilters`, `setViewport`, `subscribeSignals`, `unsubscribeSignals` from the client and `block`, `cachePurged`, `transaction`, `signalSeries`, `error` from the server. See `docs/analysis-websocket.md` for the wire-level reference.
+- `GET /captures/:capture_id/messages` is the legacy server-paged message delivery path. It reuses the same page loader as the WebSocket and is kept for mock/in-memory flows.
+- `POST /captures/:capture_id/signals/evaluate` is the legacy backend-wide derived-signal evaluation path for persisted captures. The WebSocket's `subscribeSignals` / `evaluateSignalsOnce` is the preferred entry point.
 - `POST /evaluate-expression` and `POST /evaluate-signal` are utility evaluation endpoints and are not the long-term shape of a full backend-owned live/replay analysis protocol.
 
 For the analysis UI, the important distinction is:
@@ -1034,17 +1067,17 @@ flowchart LR
 
 Current implementation status relative to that model:
 
-- Messages: mostly aligned already through server paging and server-side filtering.
-- Signals: partially aligned; backend persisted evaluation exists, but cataloging and some view state are still derived client-side from the currently loaded messages.
-- Live streaming: not yet implemented as a first-class end-to-end server-owned analysis flow.
-- Replayability: not yet implemented as a first-class backend cursor/time-window flow.
+- Messages: fully aligned. The view runs against ag-grid's Infinite Row Model with `setViewport` driving a per-connection WebSocket. The backend stores the active filter set and the active viewport on the session and replies with `block` events. A `transaction` channel is wired end-to-end on the client for live ingestion (Wireshark-style live tail, in-place updates, removals); backend emission is reserved for the live-capture work.
+- Signals: mostly aligned. Derived-signal evaluation runs server-side over the same WebSocket via `subscribeSignals` / `evaluateSignalsOnce`, sharing the active filter set and replay cursor with Messages. The signal catalogue is the remaining client-derived piece.
+- Live streaming: protocol-ready. The `transaction` server message and the per-session viewport cover live tail, in-place updates, and removals. The remaining work is the backend ingest stream that emits these events.
+- Replayability: shares the protocol. `replayElapsedMs` already lives in the filter set, so the same WebSocket flow drives the replay cursor; an explicit replay metadata endpoint (`start`, `end`, `duration`) is still pending.
 
 What is still missing for the target model:
 
-- server-owned signal catalog endpoints
-- server-owned chart window endpoints with explicit range and downsampling controls
-- replay cursors and time-window APIs
-- live ingestion cursors that can feed the same window contract used by historical analysis
+- server-owned signal catalog endpoints (catalog still derived from the loaded message slice on the client)
+- server-owned chart window endpoints with explicit range and downsampling controls (long signal series are currently sent in full)
+- explicit replay metadata endpoint (`start`, `end`, `duration`) so the scrubber can show absolute timeline bounds
+- backend ingest stream that drives `transaction` emissions on the existing WebSocket protocol
 - durable server-side state for named analysis sessions when multi-user collaboration or resumable replay becomes important
 
 ## Local Development Topology

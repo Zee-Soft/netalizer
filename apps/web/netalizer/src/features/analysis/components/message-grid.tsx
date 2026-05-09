@@ -1,6 +1,11 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { AgGridReact } from "ag-grid-react";
-import type { ColDef } from "ag-grid-community";
+import type {
+  ColDef,
+  GridApi,
+  GridReadyEvent,
+  IDatasource,
+} from "ag-grid-community";
 import { getMessageSummary } from "@/features/analysis/lib/message-summary";
 import {
   formatSignalValue,
@@ -14,15 +19,26 @@ import "ag-grid-community/styles/ag-grid.css";
 import "ag-grid-community/styles/ag-theme-quartz.css";
 
 interface MessageGridProps {
-  messages: ParsedMessage[];
+  /**
+   * Static messages for ag-grid's Client-Side Row Model. Pass for in-memory
+   * mock captures.
+   */
+  messages?: ParsedMessage[];
+  /**
+   * ag-grid `IDatasource` for the Infinite Row Model. Pass for socket-driven
+   * persisted captures so the backend owns paging.
+   */
+  datasource?: IDatasource;
   signalFormats: Record<string, string>;
   selectedMessageId: string | null;
   onSelectMessage: (message: ParsedMessage) => void;
   quickFilter?: string;
   signalColumns?: string[];
-  hasMore?: boolean;
-  loadingMore?: boolean;
-  onReachEnd?: () => void;
+  /**
+   * Receives the ag-grid `GridApi` once the grid is ready. Workspace uses it
+   * to purge the infinite cache on filter changes and apply live row updates.
+   */
+  onGridReady?: (api: GridApi<ParsedMessage>) => void;
 }
 
 function compareGridValues(left: unknown, right: unknown): number {
@@ -52,14 +68,13 @@ function signalGetter(key: string) {
 
 export function MessageGrid({
   messages,
+  datasource,
   signalFormats,
   selectedMessageId,
   onSelectMessage,
   quickFilter,
   signalColumns = [],
-  hasMore = false,
-  loadingMore = false,
-  onReachEnd,
+  onGridReady,
 }: Readonly<MessageGridProps>) {
   const columnDefs = useMemo<ColDef<ParsedMessage>[]>(() => {
     const baseColumns: ColDef<ParsedMessage>[] = [
@@ -135,28 +150,47 @@ export function MessageGrid({
     return [...baseColumns, ...dynamicColumns];
   }, [signalColumns, signalFormats]);
 
+  const gridApiRef = useRef<GridApi<ParsedMessage> | null>(null);
+  const datasourceRef = useRef<IDatasource | undefined>(datasource);
+
+  useEffect(() => {
+    datasourceRef.current = datasource;
+    const api = gridApiRef.current;
+    if (api && datasource) {
+      api.setGridOption("datasource", datasource);
+    }
+  }, [datasource]);
+
+  const handleGridReady = (event: GridReadyEvent<ParsedMessage>) => {
+    gridApiRef.current = event.api;
+    if (datasourceRef.current) {
+      event.api.setGridOption("datasource", datasourceRef.current);
+    }
+    onGridReady?.(event.api);
+  };
+
+  const useInfinite = Boolean(datasource);
+
   return (
     <div className="ag-theme-quartz-dark netalizer-grid h-full w-full">
       <AgGridReact
-        rowData={messages}
+        key={useInfinite ? "infinite" : "clientSide"}
+        rowModelType={useInfinite ? "infinite" : "clientSide"}
+        rowData={useInfinite ? undefined : messages}
+        cacheBlockSize={useInfinite ? 100 : undefined}
+        cacheOverflowSize={useInfinite ? 2 : undefined}
+        maxBlocksInCache={useInfinite ? 20 : undefined}
+        infiniteInitialRowCount={useInfinite ? 100 : undefined}
         columnDefs={columnDefs}
         defaultColDef={{ sortable: true, filter: true, resizable: true }}
-        quickFilterText={quickFilter}
+        quickFilterText={useInfinite ? undefined : quickFilter}
         rowHeight={28}
         headerHeight={30}
         suppressCellFocus
         animateRows={false}
         getRowId={(params) => params.data.id}
         rowSelection="single"
-        onBodyScrollEnd={(event) => {
-          if (!hasMore || loadingMore || !onReachEnd) {
-            return;
-          }
-          const verticalRange = event.api.getVerticalPixelRange();
-          if (verticalRange.bottom >= verticalRange.top) {
-            onReachEnd();
-          }
-        }}
+        onGridReady={handleGridReady}
         onRowClicked={(event) => {
           if (event.data) {
             onSelectMessage(event.data);

@@ -13,8 +13,6 @@ const meta = {
     onSelectMessage: () => {},
     quickFilter: "",
     signalColumns: ["ipv4.src", "udp.dst_port", "frame.timestamp"],
-    hasMore: false,
-    loadingMore: false,
   },
   parameters: {
     layout: "fullscreen",

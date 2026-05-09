@@ -169,34 +169,6 @@ export default function AnalysisPage() {
     );
   }
 
-  function loadMoreMessages() {
-    if (!session || !page?.nextOffset || pagingPending) {
-      return;
-    }
-
-    setPagingPending(true);
-    setPagingError(null);
-    void fetchCaptureMessages(session.capture.id, {
-      offset: page.nextOffset,
-      limit: page.limit,
-      query: filters.quickFilter || undefined,
-      protocol: filters.protocol ?? undefined,
-      source: sourceFilters.length > 0 ? sourceFilters : undefined,
-      destination: destinationFilters.length > 0 ? destinationFilters : undefined,
-      expression: activeExpression || undefined,
-    })
-      .then((nextPage) => {
-        setPage(nextPage);
-        setMessages((current) => [...current, ...nextPage.messages]);
-      })
-      .catch((error: unknown) => {
-        setPagingError(
-          error instanceof Error ? error.message : "Failed to load more messages",
-        );
-      })
-      .finally(() => setPagingPending(false));
-  }
-
   function jumpToOffset() {
     if (!session) return;
     const parsed = Number.parseInt(jumpOffsetText, 10);
@@ -397,9 +369,6 @@ export default function AnalysisPage() {
                         onSelectMessage={(m) => setSelectedMessageId(m.id)}
                         quickFilter={filters.quickFilter}
                         signalColumns={signalColumns}
-                        hasMore={Boolean(page?.nextOffset)}
-                        loadingMore={pagingPending}
-                        onReachEnd={loadMoreMessages}
                       />
                     </div>
                     <div className="flex h-7 shrink-0 items-center justify-between border-t border-border bg-card/20 px-2 text-[10px] text-muted-foreground">
