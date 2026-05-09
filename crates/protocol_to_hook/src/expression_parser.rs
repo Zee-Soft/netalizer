@@ -44,6 +44,11 @@ static TOKENIZER_RE: LazyLock<Regex> = LazyLock::new(|| {
       r"min",
       r"max",
       r",",
+      // Variable / state references must come BEFORE the bare `\^` operator,
+      // otherwise `^.hdr_len` is greedily split into `^` (XOR) + `.` + `hdr_len`
+      // by leftmost-first alternation, dropping the parent-scope qualifier.
+      r"#[a-zA-Z_\d-]+",
+      r"(?:\^\.)*[a-zA-Z_][a-zA-Z_\d\.]*(?::[a-zA-Z]+)?",
       r"\^",
       r"\|",
       r"&",
@@ -57,8 +62,6 @@ static TOKENIZER_RE: LazyLock<Regex> = LazyLock::new(|| {
       r"%",
       r">",
       r"<",
-      r"#[a-zA-Z_\d-]+",
-      r"(?:\^\.)*[a-zA-Z_][a-zA-Z_\d\.]*(?::[a-zA-Z]+)?",
     ]
     .join("|")
   ))
@@ -71,9 +74,11 @@ pub fn gen_expression_option(
   states: &HashMap<String, u64>,
   variable_tag: &str,
 ) -> Expression {
-  expression.as_ref().map_or(Expression::Constant(number_zero()), |f| {
-    gen_expression(f, states, variable_tag)
-  })
+  expression
+    .as_ref()
+    .map_or(Expression::Constant(number_zero()), |f| {
+      gen_expression(f, states, variable_tag)
+    })
 }
 
 /// Compiles an ExpressionValue into an executable Expression.
@@ -85,9 +90,9 @@ pub fn gen_expression(
   variable_tag: &str,
 ) -> Expression {
   match expression {
-    ExpressionValue::Float(float) => Expression::Constant(
-      number_from_str(&float.to_string()).unwrap_or_else(number_zero),
-    ),
+    ExpressionValue::Float(float) => {
+      Expression::Constant(number_from_str(&float.to_string()).unwrap_or_else(number_zero))
+    }
     ExpressionValue::Integer(int) => Expression::Constant(number_from_u64(*int)),
     ExpressionValue::String(string) => expression_from_str(string.as_str(), states, variable_tag),
   }
@@ -100,7 +105,9 @@ pub fn validate_expression(
 ) -> Result<()> {
   match expression {
     ExpressionValue::Float(_) | ExpressionValue::Integer(_) => Ok(()),
-    ExpressionValue::String(string) => validate_expression_from_str(string.as_str(), states, variable_tag),
+    ExpressionValue::String(string) => {
+      validate_expression_from_str(string.as_str(), states, variable_tag)
+    }
   }
 }
 
@@ -150,7 +157,10 @@ fn tokenize_expression(value: &str) -> Result<Vec<&str>> {
   let mut position = 0;
 
   for mat in TOKENIZER_RE.find_iter(value) {
-    if !value[position..mat.start()].chars().all(char::is_whitespace) {
+    if !value[position..mat.start()]
+      .chars()
+      .all(char::is_whitespace)
+    {
       return Err(anyhow!(
         "Invalid token near '{}'",
         value[position..mat.start()].trim()
@@ -178,7 +188,8 @@ fn rec_expression_checked(
   let mut tokens = vec![];
   while index < vec.len() {
     if vec[index].starts_with('(') {
-      let (sub_tokens, size) = rec_expression_checked(&vec[index + 1..], states, variable_tag, true)?;
+      let (sub_tokens, size) =
+        rec_expression_checked(&vec[index + 1..], states, variable_tag, true)?;
       tokens.push(Token::Tokens(sub_tokens));
       index += size + 1;
     } else if vec[index].starts_with(')') {
@@ -279,19 +290,19 @@ fn rec_expression(
 fn token_from_str(value: &str, states: &HashMap<String, u64>, variable_tag: &str) -> Token {
   fn parse_number_token(value: &str) -> Result<Token> {
     if let Some(value) = value.strip_prefix("0x") {
-      return Ok(Token::Constant(number_from_i64(
-        i64::from_str_radix(value, 16)?,
-      )));
+      return Ok(Token::Constant(number_from_i64(i64::from_str_radix(
+        value, 16,
+      )?)));
     }
     if let Some(value) = value.strip_prefix("0b") {
-      return Ok(Token::Constant(number_from_i64(
-        i64::from_str_radix(value, 2)?,
-      )));
+      return Ok(Token::Constant(number_from_i64(i64::from_str_radix(
+        value, 2,
+      )?)));
     }
     if let Some(value) = value.strip_prefix("0o") {
-      return Ok(Token::Constant(number_from_i64(
-        i64::from_str_radix(value, 8)?,
-      )));
+      return Ok(Token::Constant(number_from_i64(i64::from_str_radix(
+        value, 8,
+      )?)));
     }
 
     number_from_str(value)
@@ -388,41 +399,107 @@ mod tests {
 
   #[test]
   fn validation_rejects_trailing_operator() {
-    assert!(validate_expression(
-      &ExpressionValue::String("udp.dst_port == &&".to_string()),
-      &HashMap::new(),
-      ""
-    )
-    .is_err());
+    assert!(
+      validate_expression(
+        &ExpressionValue::String("udp.dst_port == &&".to_string()),
+        &HashMap::new(),
+        ""
+      )
+      .is_err()
+    );
   }
 
   #[test]
   fn validation_rejects_unknown_token() {
-    assert!(validate_expression(
-      &ExpressionValue::String("udp.dst_port ? 1".to_string()),
-      &HashMap::new(),
-      ""
-    )
-    .is_err());
+    assert!(
+      validate_expression(
+        &ExpressionValue::String("udp.dst_port ? 1".to_string()),
+        &HashMap::new(),
+        ""
+      )
+      .is_err()
+    );
   }
 
   #[test]
   fn validation_rejects_unbalanced_parentheses() {
-    assert!(validate_expression(
-      &ExpressionValue::String("(udp.dst_port == 1".to_string()),
-      &HashMap::new(),
-      ""
-    )
-    .is_err());
+    assert!(
+      validate_expression(
+        &ExpressionValue::String("(udp.dst_port == 1".to_string()),
+        &HashMap::new(),
+        ""
+      )
+      .is_err()
+    );
   }
 
   #[test]
   fn validation_accepts_valid_logical_expression() {
-    assert!(validate_expression(
-      &ExpressionValue::String("udp.dst_port == 1 && !tcp.flags.syn".to_string()),
+    assert!(
+      validate_expression(
+        &ExpressionValue::String("udp.dst_port == 1 && !tcp.flags.syn".to_string()),
+        &HashMap::new(),
+        ""
+      )
+      .is_ok()
+    );
+  }
+
+  /// Regression: `^.hdr_len` MUST be tokenized as a single parent-scope variable
+  /// reference and resolve to `<parent>.hdr_len`. A previous regex ordering bug
+  /// caused leftmost-first alternation to match the bare `\^` (BitwiseXor) operator
+  /// first, splitting `^.hdr_len` into `^` + `hdr_len` and dropping the parent
+  /// qualifier — silently breaking length expressions like
+  /// `eth.payload:length - ^.hdr_len * 4 * 8` for IPv4 (and any other parent-scope
+  /// length resolution).
+  #[test]
+  fn caret_parent_scope_resolves_to_parent_qualified_tag() {
+    let expr = gen_expression(
+      &ExpressionValue::String("^.hdr_len".to_string()),
       &HashMap::new(),
-      ""
-    )
-    .is_ok());
+      "ipv4.payload",
+    );
+
+    // Pretend we're solving with hdr_len=5. The variable callback should be
+    // invoked for the FULL "ipv4.hdr_len" tag, not for bare "hdr_len".
+    let requested = std::cell::RefCell::new(Vec::<String>::new());
+    let result = expr.solve(
+      |tag, _| {
+        requested.borrow_mut().push(tag.get_name().to_string());
+        Some(number_from_u64(5))
+      },
+      |_| None,
+    );
+
+    assert_eq!(
+      requested.into_inner(),
+      vec!["ipv4.hdr_len".to_string()],
+      "^.hdr_len from variable_tag=ipv4.payload must resolve to ipv4.hdr_len"
+    );
+    assert!(result.is_some());
+  }
+
+  /// Regression: composite length expression as used by IPv4 Payload —
+  /// `eth.payload:length - ^.hdr_len * 4 * 8` — must resolve at runtime when
+  /// both `eth.payload:length` and `<parent>.hdr_len` are available.
+  #[test]
+  fn ipv4_payload_length_expression_resolves() {
+    let expr = gen_expression(
+      &ExpressionValue::String("eth.payload:length - ^.hdr_len * 4 * 8".to_string()),
+      &HashMap::new(),
+      "ipv4.payload",
+    );
+
+    let result = expr.solve(
+      |tag, var_type| match (tag.get_name(), var_type) {
+        ("eth.payload", VariableType::Length) => Some(number_from_u64(2312)),
+        ("ipv4.hdr_len", VariableType::Value) => Some(number_from_u64(5)),
+        _ => None,
+      },
+      |_| None,
+    );
+
+    // 2312 - 5*4*8 = 2312 - 160 = 2152
+    assert_eq!(result, Some(number_from_u64(2152)));
   }
 }

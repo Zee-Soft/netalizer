@@ -88,7 +88,7 @@ DROP INDEX IF EXISTS protocol_database_vehicle_instance_id_idx;
 CREATE INDEX IF NOT EXISTS protocol_database_vehicle_type_id_idx ON protocol_database(vehicle_type_id, created_at DESC);
 
 -- Replace the scope_kind CHECK with the new allowed set.
-DO $ $ DECLARE conname_to_drop TEXT;
+DO $$ DECLARE conname_to_drop TEXT;
 
 BEGIN FOR conname_to_drop IN
 SELECT
@@ -105,7 +105,7 @@ WHERE
 
 END LOOP;
 
-END $ $;
+END $$;
 
 ALTER TABLE
 	protocol_database

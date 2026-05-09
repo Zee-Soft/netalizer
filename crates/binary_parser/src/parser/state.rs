@@ -1,5 +1,6 @@
 use crate::Endianess;
 use crate::Hook;
+use crate::RuntimeContext;
 use crate::buffer::Buffer;
 use crate::expression::Expression;
 use crate::expression::Number;
@@ -13,7 +14,6 @@ use crate::traits::SchemaInitializer;
 use crate::traits::SchemaInstance;
 use crate::traits::State;
 use crate::traits::VariableInstance;
-use crate::RuntimeContext;
 use crate::{number_from_u64, number_zero};
 
 use log::{debug, trace};
