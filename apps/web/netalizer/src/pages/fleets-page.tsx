@@ -709,6 +709,12 @@ export default function FleetsPage() {
       {/* New fleet dialog */}
       <Dialog open={fleetDialogOpen} onOpenChange={setFleetDialogOpen}>
         <DialogPopup>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!fleetSaving) void submitFleet();
+            }}
+          >
           <DialogHeader>
             <DialogTitle>New fleet</DialogTitle>
             <DialogDescription>
@@ -748,21 +754,27 @@ export default function FleetsPage() {
               Cancel
             </Button>
             <Button
-              type="button"
+              type="submit"
               className="gap-2"
               disabled={fleetSaving}
-              onClick={() => void submitFleet()}
             >
               <Plus className="h-4 w-4" />
               {fleetSaving ? "Creating…" : "Create"}
             </Button>
           </DialogFooter>
+          </form>
         </DialogPopup>
       </Dialog>
 
       {/* New vehicle dialog */}
       <Dialog open={vehicleDialogOpen} onOpenChange={setVehicleDialogOpen}>
         <DialogPopup>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!vehicleSaving) void submitVehicle();
+            }}
+          >
           <DialogHeader>
             <DialogTitle>New vehicle</DialogTitle>
             <DialogDescription>Add a vehicle to a fleet.</DialogDescription>
@@ -837,15 +849,15 @@ export default function FleetsPage() {
               Cancel
             </Button>
             <Button
-              type="button"
+              type="submit"
               className="gap-2"
               disabled={vehicleSaving}
-              onClick={() => void submitVehicle()}
             >
               <Plus className="h-4 w-4" />
               {vehicleSaving ? "Creating…" : "Create"}
             </Button>
           </DialogFooter>
+          </form>
         </DialogPopup>
       </Dialog>
     </AnalysisShell>

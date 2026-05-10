@@ -1823,10 +1823,15 @@ function FieldHoverCard({
   const endBit = stats.startBit + stats.totalBits - 1;
   const endByte = Math.floor(endBit / 8);
   const lengthBytes = stats.totalBits / 8;
+  const rawLengthExpr = field.length.trim();
+  const lengthIsExpression =
+    rawLengthExpr !== "" && (Number.isNaN(Number(rawLengthExpr)) || !Number.isFinite(Number(rawLengthExpr)));
   const rows: { label: string; value: React.ReactNode }[] = [];
   rows.push({
     label: "Length",
-    value: (
+    value: lengthIsExpression ? (
+      <span className="font-mono text-foreground">{rawLengthExpr}</span>
+    ) : (
       <span>
         <span className="text-foreground">{stats.totalBits}</span>
         <span className="text-muted-foreground"> bit{stats.totalBits === 1 ? "" : "s"}</span>
