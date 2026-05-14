@@ -74,6 +74,9 @@ use uuid::Uuid;
 #[derive(Clone)]
 struct AppState {
     protocol_root: Arc<PathBuf>,
+    /// Optional secondary protocol root with DBC files. Loaded recursively
+    /// after `protocol_root` when building the per-request message parser.
+    dbc_root: Option<Arc<PathBuf>>,
     repository: Arc<Repository>,
     storage: Arc<CaptureStorage>,
     auth: Arc<AuthService>,
@@ -448,8 +451,32 @@ async fn main() -> Result<()> {
             .await
             .context("failed to start live source")?;
 
+    // Eagerly validate protocol/DBC roots at boot so operators see a
+    // concrete count (and any parse warnings) before traffic arrives,
+    // instead of finding out via per-request decode failures.
+    log::info!(
+        "Protocol root: {} (exists: {})",
+        config.protocol_root.display(),
+        config.protocol_root.exists()
+    );
+    if let Some(dbc_root) = config.dbc_root.as_deref() {
+        log::info!(
+            "DBC root: {} (exists: {})",
+            dbc_root.display(),
+            dbc_root.exists()
+        );
+    } else {
+        log::info!("DBC root: (not configured)");
+    }
+    if let Err(error) =
+        build_message_parser(config.protocol_root.as_path(), config.dbc_root.as_deref())
+    {
+        log::warn!("Initial protocol load failed: {error:#}");
+    }
+
     let state = AppState {
         protocol_root: Arc::new(config.protocol_root.clone()),
+        dbc_root: config.dbc_root.clone().map(Arc::new),
         repository,
         storage,
         auth,
@@ -2060,6 +2087,9 @@ async fn list_global_protocols(
 ) -> ApiResult<impl IntoResponse> {
     let _ = require_authenticated_user(&headers, &state).await?;
     let mut records = enumerate_builtin_protocols(state.protocol_root.as_ref().as_path());
+    if let Some(dbc_root) = state.dbc_root.as_deref() {
+        records.extend(enumerate_builtin_protocols(dbc_root.as_path()));
+    }
     let stored = state
         .repository
         .list_global_protocols()
@@ -2362,15 +2392,8 @@ async fn get_global_protocol_content(
     let _ = require_authenticated_user(&headers, &state).await?;
 
     if let Some(relative) = protocol_id.strip_prefix("builtin:") {
-        let root = state.protocol_root.as_ref().as_path();
-        let candidate = root.join(relative);
-        let canonical_root = root.canonicalize().map_err(internal_error)?;
-        let canonical = candidate
-            .canonicalize()
-            .map_err(|_| not_found_error("Builtin protocol not found"))?;
-        if !canonical.starts_with(&canonical_root) {
-            return Err(not_found_error("Builtin protocol not found"));
-        }
+        let canonical = resolve_builtin_protocol_path(&state, relative)
+            .ok_or_else(|| not_found_error("Builtin protocol not found"))?;
         let bytes = std::fs::read(&canonical).map_err(internal_error)?;
         let name = canonical
             .file_name()
@@ -2892,15 +2915,8 @@ async fn get_database_content(
     let current_user = require_authenticated_user(&headers, &state).await?;
 
     if let Some(relative) = database_id.strip_prefix("builtin:") {
-        let root = state.protocol_root.as_ref().as_path();
-        let candidate = root.join(relative);
-        let canonical_root = root.canonicalize().map_err(internal_error)?;
-        let canonical = candidate
-            .canonicalize()
-            .map_err(|_| not_found_error("Builtin protocol not found"))?;
-        if !canonical.starts_with(&canonical_root) {
-            return Err(not_found_error("Builtin protocol not found"));
-        }
+        let canonical = resolve_builtin_protocol_path(&state, relative)
+            .ok_or_else(|| not_found_error("Builtin protocol not found"))?;
         let bytes = std::fs::read(&canonical).map_err(internal_error)?;
         let name = canonical
             .file_name()
@@ -4009,9 +4025,22 @@ async fn share_capture_with_group(
     ))
 }
 
-fn build_message_parser(protocol_root: &Path) -> Result<MessageParser> {
+fn build_message_parser(protocol_root: &Path, dbc_root: Option<&Path>) -> Result<MessageParser> {
     let mut parser = MessageParser::new().context("Failed to initialize MessageParser")?;
-    load_protocol_dir(protocol_root, &mut parser)?;
+    let (loaded, skipped) = load_protocol_dir(protocol_root, &mut parser)?;
+    log::info!(
+        "Loaded {loaded} protocol files from {} ({skipped} skipped)",
+        protocol_root.display()
+    );
+    if let Some(dbc_root) = dbc_root
+        && dbc_root.exists()
+    {
+        let (loaded, skipped) = load_protocol_dir(dbc_root, &mut parser)?;
+        log::info!(
+            "Loaded {loaded} protocol files from {} ({skipped} skipped)",
+            dbc_root.display()
+        );
+    }
     Ok(parser)
 }
 
@@ -4024,7 +4053,10 @@ async fn build_message_parser_for_scope(
     user_id: Uuid,
     scope: VehicleScopeContext,
 ) -> Result<MessageParser> {
-    let mut parser = build_message_parser(state.protocol_root.as_ref().as_path())?;
+    let mut parser = build_message_parser(
+        state.protocol_root.as_ref().as_path(),
+        state.dbc_root.as_deref().map(|p| p.as_path()),
+    )?;
     let databases = select_effective_protocol_databases(
         state.repository.list_protocol_databases(user_id).await?,
         scope,
@@ -4121,14 +4153,22 @@ fn number_to_signal_value(value: &Number) -> SignalValueDto {
     }
 }
 
-fn load_protocol_dir(dir: &Path, parser: &mut MessageParser) -> Result<()> {
+/// Recursively load every supported protocol file under `dir`.
+/// Returns `(loaded, skipped)` counts so callers can surface coverage at
+/// startup. A file is counted as `skipped` if it has the right extension
+/// but the parser refused it (e.g. malformed DBC).
+fn load_protocol_dir(dir: &Path, parser: &mut MessageParser) -> Result<(usize, usize)> {
+    let mut loaded = 0usize;
+    let mut skipped = 0usize;
     for entry in std::fs::read_dir(dir)
         .with_context(|| format!("Failed to read protocol dir {}", dir.display()))?
     {
         let entry = entry?;
         let path = entry.path();
         if path.is_dir() {
-            load_protocol_dir(&path, parser)?;
+            let (l, s) = load_protocol_dir(&path, parser)?;
+            loaded += l;
+            skipped += s;
             continue;
         }
 
@@ -4136,14 +4176,18 @@ fn load_protocol_dir(dir: &Path, parser: &mut MessageParser) -> Result<()> {
             continue;
         };
 
-        if matches!(ext, "yml" | "dbc" | "vsdb")
-            && let Err(error) = parser.load_file(path.clone())
-        {
-            log::warn!("Skipping protocol file {}: {error:#}", path.display());
+        if matches!(ext, "yml" | "dbc" | "vsdb") {
+            match parser.load_file(path.clone()) {
+                Ok(()) => loaded += 1,
+                Err(error) => {
+                    skipped += 1;
+                    log::warn!("Skipping protocol file {}: {error:#}", path.display());
+                }
+            }
         }
     }
 
-    Ok(())
+    Ok((loaded, skipped))
 }
 
 fn enumerate_builtin_protocols(root: &Path) -> Vec<GlobalProtocolRecordDto> {
@@ -4151,6 +4195,31 @@ fn enumerate_builtin_protocols(root: &Path) -> Vec<GlobalProtocolRecordDto> {
     collect_builtin_protocols(root, root, &mut records);
     records.sort_by(|left, right| left.name.cmp(&right.name));
     records
+}
+
+/// Resolve a `builtin:<relative>` id to its on-disk path, searching the
+/// primary protocol root first and the DBC root second. Returns the
+/// canonicalized path on success so callers can serve the bytes safely
+/// without falling outside the configured roots.
+fn resolve_builtin_protocol_path(state: &AppState, relative: &str) -> Option<PathBuf> {
+    let mut roots: Vec<&Path> = vec![state.protocol_root.as_ref().as_path()];
+    if let Some(dbc_root) = state.dbc_root.as_deref() {
+        roots.push(dbc_root.as_path());
+    }
+    for root in roots {
+        let canonical_root = match root.canonicalize() {
+            Ok(p) => p,
+            Err(_) => continue,
+        };
+        let candidate = root.join(relative);
+        let Ok(canonical) = candidate.canonicalize() else {
+            continue;
+        };
+        if canonical.starts_with(&canonical_root) {
+            return Some(canonical);
+        }
+    }
+    None
 }
 
 fn collect_builtin_protocols(root: &Path, dir: &Path, records: &mut Vec<GlobalProtocolRecordDto>) {

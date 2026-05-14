@@ -6,6 +6,10 @@ use anyhow::{Context, Result};
 pub struct AppConfig {
     pub bind: String,
     pub protocol_root: PathBuf,
+    /// Optional secondary protocol root containing DBC files (e.g. opendbc).
+    /// Loaded recursively after `protocol_root` on startup. When `None`, only
+    /// `protocol_root` is loaded.
+    pub dbc_root: Option<PathBuf>,
     pub database_url: String,
     pub decode_sector_size: usize,
     pub dev_auth_subject: Option<String>,
@@ -48,6 +52,25 @@ impl AppConfig {
                 .join("andf-files")
         };
 
+        let dbc_root = if let Ok(root) = env::var("NETALIZER_DBC_ROOT") {
+            let trimmed = root.trim().to_string();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(PathBuf::from(trimmed))
+            }
+        } else {
+            let default = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../..")
+                .join("data")
+                .join("dbc-files");
+            if default.exists() {
+                Some(default)
+            } else {
+                None
+            }
+        };
+
         let issuer_url = env::var("KEYCLOAK_ISSUER_URL")
             .unwrap_or_else(|_| "http://keycloak:8080/realms/netalizer".to_string());
         let jwks_url = env::var("KEYCLOAK_JWKS_URL").unwrap_or_else(|_| {
@@ -60,6 +83,7 @@ impl AppConfig {
         Ok(Self {
             bind: env::var("NETALIZER_SERVER_BIND").unwrap_or_else(|_| "0.0.0.0:9002".to_string()),
             protocol_root,
+            dbc_root,
             database_url: env::var("DATABASE_URL").context("DATABASE_URL is required")?,
             decode_sector_size: env_usize("NETALIZER_DECODE_SECTOR_SIZE", 250),
             dev_auth_subject: env::var("NETALIZER_DEV_AUTH_SUBJECT")

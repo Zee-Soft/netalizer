@@ -3,6 +3,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use log::info;
 use mf4_parser::{CanRecord, Record};
+use std::fs::File;
 
 use pcap_parser::LinkType;
 
@@ -10,6 +11,7 @@ use pcap_parser::LinkType;
 #[derive(Debug, Clone, Copy)]
 pub enum FileFormat {
   Pcap,
+  Zst,
   Mf4,
   Vsb,
 }
@@ -19,6 +21,7 @@ impl FileFormat {
   pub fn detect(path: &Path) -> Option<FileFormat> {
     path.extension().and_then(|ext| match ext.to_str()? {
       "pcap" | "pcapng" | "cap" => Some(FileFormat::Pcap),
+      "zst" => Some(FileFormat::Zst),
       "mf4" | "mdf4" => Some(FileFormat::Mf4),
       "vsb" => Some(FileFormat::Vsb),
       _ => None,
@@ -44,6 +47,23 @@ impl FrameSource {
           .with_context(|| format!("Failed to read file: {}", path.display()))?;
         let packets = pcap_parser::parse(&data)?;
         info!("Loaded {} packets from PCAP", packets.len());
+        Ok(FrameSource::Pcap(packets))
+      }
+      FileFormat::Zst => {
+        let file = File::open(path)
+          .with_context(|| format!("Failed to open compressed file: {}", path.display()))?;
+        let decompressed = zstd::stream::decode_all(file)
+          .with_context(|| format!("Failed to decompress ZST file: {}", path.display()))?;
+        let packets = pcap_parser::parse(&decompressed).with_context(|| {
+          format!(
+            "ZST payload is not a supported PCAP stream: {}",
+            path.display()
+          )
+        })?;
+        info!(
+          "Loaded {} packets from ZST-compressed PCAP",
+          packets.len()
+        );
         Ok(FrameSource::Pcap(packets))
       }
       FileFormat::Mf4 => {
@@ -84,26 +104,54 @@ impl FrameSource {
 fn pcap_to_frames(packets: Vec<pcap_parser::Packet>) -> Vec<Vec<u8>> {
   packets
     .into_iter()
-    .map(|pkt| {
-      let frame_type: u8 = match pkt.link_type {
-        LinkType::Ethernet => 3,
-        _ => 0, // Unknown
-      };
-
-      let ts_nanos = pkt.timestamp_nanos();
-      let ts_secs = ts_nanos / 1_000_000_000;
-      let ts_sub = ts_nanos % 1_000_000_000;
-
-      let mut frame = Vec::with_capacity(19 + pkt.data.len());
-      frame.push(1); // version
-      frame.extend_from_slice(&ts_secs.to_le_bytes()); // 8 bytes
-      frame.extend_from_slice(&ts_sub.to_le_bytes()); // 8 bytes
-      frame.push(frame_type); // type
-      frame.push(0); // network
-      frame.extend_from_slice(&pkt.data);
-      frame
+    .filter_map(|pkt| match pkt.link_type {
+      LinkType::Ethernet => Some(build_frame(pkt.timestamp_nanos(), 3, 0, pkt.data)),
+      LinkType::CanSocketcan => socketcan_packet_to_frame(pkt),
+      _ => Some(build_frame(pkt.timestamp_nanos(), 0, 0, pkt.data)),
     })
     .collect()
+}
+
+/// Convert a single LINKTYPE_CAN_SOCKETCAN packet (16 or 72 bytes) into a CAN
+/// frame.yml-format frame matching `build_can_payload`'s shape.
+fn socketcan_packet_to_frame(pkt: pcap_parser::Packet) -> Option<Vec<u8>> {
+  // SocketCAN classic frame = 16 bytes, CAN-FD frame = 72 bytes. Both share
+  // the first 8-byte header layout used here.
+  if pkt.data.len() < 16 {
+    return None;
+  }
+
+  let raw_id = u32::from_be_bytes([pkt.data[0], pkt.data[1], pkt.data[2], pkt.data[3]]);
+  let is_extended = (raw_id & 0x8000_0000) != 0;
+  let message_id = raw_id & 0x1FFF_FFFF;
+
+  let dlc = pkt.data[4];
+  let data_len = (dlc as usize).min(pkt.data.len() - 8);
+  let data = pkt.data[8..8 + data_len].to_vec();
+
+  let mut flags = 0u8;
+  if is_extended {
+    flags |= 1 << 7;
+  }
+  if pkt.data.len() >= 72 {
+    // CAN-FD record: byte 5 carries FDF/BRS/ESI flags in SocketCAN.
+    let fd_flags = pkt.data[5];
+    flags |= 1 << 4; // fd_present
+    if fd_flags & 0x01 != 0 {
+      flags |= 1 << 2; // BRS
+    }
+    if fd_flags & 0x02 != 0 {
+      flags |= 1 << 1; // ESI
+    }
+  }
+
+  let mut payload = Vec::with_capacity(6 + data.len());
+  payload.extend_from_slice(&message_id.to_le_bytes());
+  payload.push(flags);
+  payload.push(dlc);
+  payload.extend_from_slice(&data);
+
+  Some(build_frame(pkt.timestamp_nanos(), 1, 0, payload))
 }
 
 fn mf4_to_frames(records: Vec<mf4_parser::Record>) -> Vec<Vec<u8>> {

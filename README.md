@@ -459,6 +459,7 @@ Important variables:
 | `NETALIZER_SERVER_BIND` | `0.0.0.0:9002` | HTTP bind address |
 | `DATABASE_URL` | none | PostgreSQL connection string |
 | `NETALIZER_PROTOCOL_ROOT` | repo `data/andf-files` | built-in protocol definition root |
+| `NETALIZER_DBC_ROOT` | repo `data/dbc-files` (if present) | optional secondary root of DBC files (e.g. opendbc) loaded recursively after `NETALIZER_PROTOCOL_ROOT`; set to empty string to disable |
 | `NETALIZER_DECODE_SECTOR_SIZE` | `250` | number of messages per decoded sector |
 | `NETALIZER_DEV_AUTH_SUBJECT` | unset | bypass auth in local development |
 | `NETALIZER_S3_ENDPOINT` | `http://minio:9000` | object-store endpoint |

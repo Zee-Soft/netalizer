@@ -8,6 +8,7 @@ anyhow.workspace = true
 log.workspace = true
 env_logger.workspace = true
 clap = { workspace = true, features = ["derive"] }
+zstd = "0.13"
 
 [dependencies.binary_parser]
 path = "../../../crates/binary_parser"

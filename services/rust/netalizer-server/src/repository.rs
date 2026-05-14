@@ -213,6 +213,9 @@ pub struct DbVehiclePlatform {
 #[derive(Debug, Clone, FromRow)]
 pub struct DbDevice {
     pub id: Uuid,
+    /// Hydrated by `sqlx::FromRow` for ownership checks in joins; not read
+    /// directly from Rust today.
+    #[allow(dead_code)]
     pub owner_user_id: Uuid,
     pub agent_id: String,
     pub name: String,

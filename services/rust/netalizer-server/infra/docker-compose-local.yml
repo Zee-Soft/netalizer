@@ -32,6 +32,7 @@ services:
     environment:
       - NETALIZER_SERVER_BIND=0.0.0.0:9002
       - NETALIZER_PROTOCOL_ROOT=/app/data/andf-files
+      - NETALIZER_DBC_ROOT=/app/data/dbc-files
       - DATABASE_URL=postgres://admin:password@db:5432/DB?sslmode=disable
       - NETALIZER_S3_ENDPOINT=http://minio:9000
       - NETALIZER_S3_REGION=us-east-1
@@ -46,7 +47,7 @@ services:
       - ./:/app
       - cargo-cache:/usr/local/cargo/registry
       - target-cache:/app/target
-    command: cargo watch -x "run -p netalizer_server" -w services/rust -w crates -w tools/rust -w /app/data/andf-files
+    command: cargo watch -x "run -p netalizer_server" -w services/rust -w crates -w tools/rust -w /app/data/andf-files -w /app/data/dbc-files
     depends_on:
       db:
         condition: service_healthy

@@ -28,6 +28,7 @@ pub enum LinkType {
   ArcnetLinux = 129,
   LinuxIrda = 144,
   LinuxLapd = 177,
+  CanSocketcan = 227,
   LinuxSll2 = 276,
   Unknown(u32),
 }
@@ -61,6 +62,7 @@ impl From<u32> for LinkType {
       129 => LinkType::ArcnetLinux,
       144 => LinkType::LinuxIrda,
       177 => LinkType::LinuxLapd,
+      227 => LinkType::CanSocketcan,
       276 => LinkType::LinuxSll2,
       other => LinkType::Unknown(other),
     }
@@ -96,6 +98,7 @@ impl LinkType {
       LinkType::ArcnetLinux => 129,
       LinkType::LinuxIrda => 144,
       LinkType::LinuxLapd => 177,
+      LinkType::CanSocketcan => 227,
       LinkType::LinuxSll2 => 276,
       LinkType::Unknown(v) => v,
     }
