@@ -276,6 +276,12 @@ export default function PlatformsIndexPage() {
 
       <Dialog open={versionDialogOpen} onOpenChange={setVersionDialogOpen}>
         <DialogPopup>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!versionSaving) void submitVersion();
+            }}
+          >
           <DialogHeader>
             <DialogTitle>New version of {selectedPlatform.name}</DialogTitle>
             <DialogDescription>
@@ -310,15 +316,15 @@ export default function PlatformsIndexPage() {
               Cancel
             </Button>
             <Button
-              type="button"
+              type="submit"
               className="gap-2"
               disabled={versionSaving}
-              onClick={() => void submitVersion()}
             >
               <Plus className="h-4 w-4" />
               {versionSaving ? "Creating…" : "Create version"}
             </Button>
           </DialogFooter>
+          </form>
         </DialogPopup>
       </Dialog>
 
@@ -332,6 +338,12 @@ export default function PlatformsIndexPage() {
         }}
       >
         <DialogPopup>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (duplicatingVersionId !== duplicateSource?.id) void submitDuplicate();
+            }}
+          >
           <DialogHeader>
             <DialogTitle>
               Duplicate v{duplicateSource?.versionNumber}
@@ -371,10 +383,9 @@ export default function PlatformsIndexPage() {
               Cancel
             </Button>
             <Button
-              type="button"
+              type="submit"
               className="gap-2"
               disabled={duplicatingVersionId === duplicateSource?.id}
-              onClick={() => void submitDuplicate()}
             >
               <Copy className="h-4 w-4" />
               {duplicatingVersionId === duplicateSource?.id
@@ -382,6 +393,7 @@ export default function PlatformsIndexPage() {
                 : "Duplicate"}
             </Button>
           </DialogFooter>
+          </form>
         </DialogPopup>
       </Dialog>
 
@@ -395,6 +407,12 @@ export default function PlatformsIndexPage() {
         }}
       >
         <DialogPopup>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!editSaving) void submitEditVersion();
+            }}
+          >
           <DialogHeader>
             <DialogTitle>Edit v{editTarget?.versionNumber} details</DialogTitle>
             <DialogDescription>
@@ -431,15 +449,15 @@ export default function PlatformsIndexPage() {
               Cancel
             </Button>
             <Button
-              type="button"
+              type="submit"
               className="gap-2"
               disabled={editSaving}
-              onClick={() => void submitEditVersion()}
             >
               <Pencil className="h-4 w-4" />
               {editSaving ? "Saving…" : "Save"}
             </Button>
           </DialogFooter>
+          </form>
         </DialogPopup>
       </Dialog>
     </>

@@ -41,7 +41,7 @@ services:
       - NETALIZER_S3_SECRET_KEY=minioadmin
       - NETALIZER_S3_ALLOW_HTTP=true
       - NETALIZER_DEV_AUTH_SUBJECT=local-dev-user
-      - KEYCLOAK_ISSUER_URL=http://keycloak:8080/realms/netalizer
+      - KEYCLOAK_ISSUER_URL=${AUTH_KEYCLOAK_ISSUER:-https://euc1.auth.ac/auth/realms/znackasha}
       - RUST_LOG=info
     volumes:
       - ./:/app

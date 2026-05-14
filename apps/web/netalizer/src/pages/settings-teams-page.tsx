@@ -148,6 +148,12 @@ export default function SettingsTeamsPage() {
 
       <Dialog open={teamDialogOpen} onOpenChange={setTeamDialogOpen}>
         <DialogPopup>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!teamSaving) void submitTeam();
+            }}
+          >
           <DialogHeader>
             <DialogTitle>Create Team</DialogTitle>
           </DialogHeader>
@@ -177,11 +183,12 @@ export default function SettingsTeamsPage() {
             <Button type="button" variant="outline" onClick={() => setTeamDialogOpen(false)}>
               Cancel
             </Button>
-            <Button type="button" className="gap-2" disabled={teamSaving} onClick={() => void submitTeam()}>
+            <Button type="submit" className="gap-2" disabled={teamSaving}>
               <Shield className="h-4 w-4" />
               {teamSaving ? "Creating…" : "Create Team"}
             </Button>
           </DialogFooter>
+          </form>
         </DialogPopup>
       </Dialog>
     </SettingsLayout>

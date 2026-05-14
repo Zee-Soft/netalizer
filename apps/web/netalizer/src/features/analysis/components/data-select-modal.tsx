@@ -1,4 +1,4 @@
-import { FileArchive, Trash2, UploadCloud } from "lucide-react";
+import { CarFront, FileArchive, Radio, Trash2, UploadCloud } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Dialog,
@@ -13,11 +13,15 @@ import {
   deleteCapture,
   fetchCaptureMessages,
   listCaptures,
-  listProtocolDatabases,
   listVehicleContext,
   uploadCapture,
 } from "@/features/analysis/lib/parser-client";
-import type { CaptureRecord, CaptureSession, FleetRecord, ProtocolDatabaseRecord, PlatformRecord } from "@/features/analysis/types/analysis";
+import type {
+  CaptureRecord,
+  CaptureSession,
+  FleetRecord,
+  PlatformRecord,
+} from "@/features/analysis/types/analysis";
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -25,10 +29,17 @@ function formatBytes(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+const ALL_VEHICLES = "__all__" as const;
+const UNASSIGNED = "__unassigned__" as const;
+
+type SourceKind = "capture" | "upload" | "live";
+
 type DataSelectModalProps = {
   open: boolean;
   mode: "messages" | "signals";
   currentCaptureId?: string | null;
+  /** When set, locks the vehicle picker to this vehicle (e.g. fleet-page row uploads). */
+  lockedVehicleId?: string | null;
   onOpenChange: (open: boolean) => void;
   onSelectSession: (session: CaptureSession) => void;
   onCaptureDeleted?: (captureId: string) => void;
@@ -38,6 +49,7 @@ export function DataSelectModal({
   open,
   mode,
   currentCaptureId,
+  lockedVehicleId,
   onOpenChange,
   onSelectSession,
   onCaptureDeleted,
@@ -50,28 +62,37 @@ export function DataSelectModal({
   const [capturesError, setCapturesError] = useState<string | null>(null);
   const [deletePendingId, setDeletePendingId] = useState<string | null>(null);
   const [captures, setCaptures] = useState<CaptureRecord[]>([]);
-  const [databases, setDatabases] = useState<ProtocolDatabaseRecord[]>([]);
   const [fleets, setFleets] = useState<FleetRecord[]>([]);
   const [_platforms, setPlatforms] = useState<PlatformRecord[]>([]);
+  const [source, setSource] = useState<SourceKind>("capture");
   const [selectedFleetId, setSelectedFleetId] = useState("");
-  const [selectedVehicleId, setSelectedVehicleId] = useState("");
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string>(ALL_VEHICLES);
 
   const vehicleOptions = useMemo(() => {
     const fleet = fleets.find((item) => item.id === selectedFleetId);
     return fleet ? fleet.vehicles : fleets.flatMap((item) => item.vehicles);
   }, [fleets, selectedFleetId]);
 
+  const selectedVehicle = useMemo(
+    () =>
+      selectedVehicleId === ALL_VEHICLES
+        ? null
+        : vehicleOptions.find((vehicle) => vehicle.id === selectedVehicleId) ?? null,
+    [selectedVehicleId, vehicleOptions],
+  );
+
   const refresh = useCallback(async () => {
     setCapturesPending(true);
     setCapturesError(null);
     try {
-      const [captureList, databaseList, context] = await Promise.all([
+      const [captureList, context] = await Promise.all([
         listCaptures(),
-        listProtocolDatabases().catch(() => []),
-        listVehicleContext().catch(() => ({ fleets: [] as FleetRecord[], platforms: [] as PlatformRecord[] })),
+        listVehicleContext().catch(() => ({
+          fleets: [] as FleetRecord[],
+          platforms: [] as PlatformRecord[],
+        })),
       ]);
       setCaptures(captureList);
-      setDatabases(databaseList);
       setFleets(context.fleets);
       setPlatforms(context.platforms);
     } catch (caught) {
@@ -88,14 +109,26 @@ export function DataSelectModal({
     void refresh();
   }, [open, refresh]);
 
+  // Hydrate the picker from `lockedVehicleId` once fleets are loaded.
+  useEffect(() => {
+    if (!lockedVehicleId || fleets.length === 0) return;
+    const fleet = fleets.find((f) =>
+      f.vehicles.some((v) => v.id === lockedVehicleId),
+    );
+    if (fleet) setSelectedFleetId(fleet.id);
+    setSelectedVehicleId(lockedVehicleId);
+  }, [lockedVehicleId, fleets]);
+
   const processCaptureFile = useCallback(
     async (file: File) => {
       setCaptureLoading(true);
       setCaptureError(null);
       try {
-        const session = await uploadCapture(file, {
-          vehicleId: selectedVehicleId || undefined,
-        });
+        // Uploads from the messages/signals workspace are persisted but
+        // unassigned — no fleet/vehicle association is set at upload time.
+        // Users can assign the capture to a vehicle afterwards from the
+        // fleet view (TODO: surface that action on the captures list row).
+        const session = await uploadCapture(file, {});
         onSelectSession(session);
       } catch (caught) {
         setCaptureError(
@@ -105,7 +138,7 @@ export function DataSelectModal({
         setCaptureLoading(false);
       }
     },
-    [onSelectSession, selectedVehicleId],
+    [onSelectSession],
   );
 
   const openCapture = useCallback(
@@ -113,7 +146,10 @@ export function DataSelectModal({
       setCaptureLoading(true);
       setCaptureError(null);
       try {
-        const page = await fetchCaptureMessages(capture.id, { offset: 0, limit: 100 });
+        const page = await fetchCaptureMessages(capture.id, {
+          offset: 0,
+          limit: 100,
+        });
         onSelectSession({ capture, page });
       } catch (caught) {
         setCaptureError(
@@ -147,137 +183,160 @@ export function DataSelectModal({
     [currentCaptureId, onCaptureDeleted],
   );
 
-  const recentCaptures = useMemo(
-    () => captures.slice().sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt)),
-    [captures],
-  );
+  // Filter captures by the selected fleet/vehicle scope.
+  const visibleCaptures = useMemo(() => {
+    const sorted = captures
+      .slice()
+      .sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
+    if (selectedVehicleId === UNASSIGNED) {
+      return sorted.filter(
+        (capture) => !capture.vehicleId && !capture.fleetId,
+      );
+    }
+    if (selectedVehicleId !== ALL_VEHICLES) {
+      return sorted.filter((capture) => capture.vehicleId === selectedVehicleId);
+    }
+    if (selectedFleetId) {
+      return sorted.filter((capture) => capture.fleetId === selectedFleetId);
+    }
+    return sorted;
+  }, [captures, selectedVehicleId, selectedFleetId]);
+
+  const scopeLabel = useMemo(() => {
+    if (selectedVehicleId === UNASSIGNED) return "Unassigned";
+    if (selectedVehicle) {
+      const fleetName =
+        fleets.find((f) => f.id === selectedFleetId)?.name ??
+        selectedVehicle.fleetName;
+      return fleetName ? `${selectedVehicle.name} · ${fleetName}` : selectedVehicle.name;
+    }
+    if (selectedFleetId) {
+      return fleets.find((f) => f.id === selectedFleetId)?.name ?? "Fleet";
+    }
+    return "All vehicles";
+  }, [selectedVehicleId, selectedVehicle, selectedFleetId, fleets]);
+
+  const modeLabel = mode === "messages" ? "Messages" : "Signals";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPopup className="w-[min(calc(100vw-2rem),960px)] rounded-[24px] border-border bg-card/95 backdrop-blur-sm">
-        <DialogHeader className="border-border px-6 py-5">
-          <DialogTitle>Select Data</DialogTitle>
+      <DialogPopup className="rounded-[24px]">
+        <DialogHeader>
+          <DialogTitle>Open data — {modeLabel}</DialogTitle>
           <DialogDescription>
-            Choose an existing capture or upload a new one for the {mode} workspace.
+            Pick a vehicle to load its captures, upload a new one, or stream
+            live data when that connector lands.
           </DialogDescription>
         </DialogHeader>
-        <DialogBody className="space-y-6 p-6">
-          <div className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr]">
-            <div className="rounded-[24px] border border-border bg-background/35 p-5">
-              <div className="mb-4 flex items-start justify-between gap-4">
-                <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                    Upload New Capture
-                  </div>
-                  <div className="mt-2 text-sm text-foreground">
-                    Drop a file here or browse to add new data without leaving analysis.
-                  </div>
-                </div>
-                <div className="rounded-2xl border border-border bg-card/40 px-3 py-2 text-right">
-                  <div className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
-                    Databases
-                  </div>
-                  <div className="text-lg font-semibold tabular-nums">{databases.length}</div>
-                </div>
+        <DialogBody className="space-y-4">
+          {/* Source switcher */}
+          <div className="inline-flex items-center gap-1 rounded-full border border-border bg-background/40 p-1">
+            <button
+              type="button"
+              onClick={() => setSource("capture")}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${
+                source === "capture"
+                  ? "bg-primary/15 text-primary"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <FileArchive className="h-3.5 w-3.5" />
+              Vehicle capture
+            </button>
+            <button
+              type="button"
+              onClick={() => setSource("upload")}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium transition-colors ${
+                source === "upload"
+                  ? "bg-primary/15 text-primary"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <UploadCloud className="h-3.5 w-3.5" />
+              Upload new
+            </button>
+            <button
+              type="button"
+              disabled
+              title="Live streaming will be available in a future release"
+              className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium text-muted-foreground/60"
+            >
+              <Radio className="h-3.5 w-3.5" />
+              Live
+              <span className="ml-1 rounded-full border border-border bg-background/60 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.14em]">
+                Soon
+              </span>
+            </button>
+          </div>
+
+          {/* Vehicle scope picker — only used to filter the captures list. */}
+          {source === "capture" ? (
+            <div className="rounded-2xl border border-border bg-background/35 p-4">
+              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                <CarFront className="h-3.5 w-3.5" />
+                Vehicle scope
               </div>
-
-              <button
-                type="button"
-                onClick={() => captureInputRef.current?.click()}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  setDraggingCapture(false);
-                  const file = event.dataTransfer.files[0];
-                  if (file) void processCaptureFile(file);
-                }}
-                onDragOver={(event) => {
-                  event.preventDefault();
-                  setDraggingCapture(true);
-                }}
-                onDragLeave={() => setDraggingCapture(false)}
-                className={`group flex min-h-72 w-full flex-col items-center justify-center rounded-[24px] border-2 border-dashed px-8 py-14 text-center transition-colors ${
-                  draggingCapture
-                    ? "border-primary/60 bg-primary/5"
-                    : "border-border bg-background/30 hover:border-primary/30 hover:bg-card/50"
-                }`}
-              >
-                <div className="mb-4 rounded-full border border-border bg-card p-4 text-muted-foreground transition-colors group-hover:text-primary">
-                  <UploadCloud className="h-8 w-8" />
-                </div>
-                <p className="text-base font-medium">Drop a capture file or click to browse</p>
-                <p className="mt-2 text-[12px] text-muted-foreground">PCAP · PCAPNG · MF4 · VSB</p>
-                <Button size="sm" className="mt-6 h-8 px-4 text-xs" disabled={captureLoading}>
-                  {captureLoading ? "Loading…" : "Browse Capture"}
-                </Button>
-                <input
-                  ref={captureInputRef}
-                  type="file"
-                  accept=".pcap,.pcapng,.blf,.mf4,.vsb"
-                  className="hidden"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    if (file) void processCaptureFile(file);
-                  }}
-                />
-              </button>
-
-              <div className="mt-4 rounded-2xl border border-border bg-card/35 p-4">
-                <div className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Decode Vehicle Context</div>
-                <div className="mt-2 text-[12px] text-muted-foreground">
-                  Select a vehicle to load fleet and vehicle-type-specific protocol overlays for this capture.
-                </div>
-
-                <div className="mt-3 grid gap-3">
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+                  Fleet
                   <select
                     value={selectedFleetId}
+                    disabled={Boolean(lockedVehicleId)}
                     onChange={(event) => {
                       const fleetId = event.target.value;
                       setSelectedFleetId(fleetId);
-                      const firstVehicle = fleets.find((fleet) => fleet.id === fleetId)?.vehicles[0]?.id ?? "";
-                      setSelectedVehicleId(firstVehicle);
+                      setSelectedVehicleId(ALL_VEHICLES);
                     }}
-                    className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
+                    className="h-9 w-full rounded-lg border border-border bg-background/70 px-3 text-sm text-foreground outline-none transition-colors focus:border-primary/40 disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    <option value="">No fleet scope</option>
+                    <option value="">All fleets</option>
                     {fleets.map((fleet) => (
-                      <option key={fleet.id} value={fleet.id}>{fleet.name}</option>
+                      <option key={fleet.id} value={fleet.id}>
+                        {fleet.name}
+                      </option>
                     ))}
                   </select>
+                </label>
 
+                <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+                  Vehicle
                   <select
                     value={selectedVehicleId}
-                    onChange={(event) => setSelectedVehicleId(event.target.value)}
-                    className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm outline-none transition-colors focus:border-primary/40"
+                    disabled={Boolean(lockedVehicleId)}
+                    onChange={(event) =>
+                      setSelectedVehicleId(event.target.value || ALL_VEHICLES)
+                    }
+                    className="h-9 w-full rounded-lg border border-border bg-background/70 px-3 text-sm text-foreground outline-none transition-colors focus:border-primary/40 disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    <option value="">No vehicle scope</option>
+                    <option value={ALL_VEHICLES}>All vehicles</option>
+                    <option value={UNASSIGNED}>Unassigned</option>
                     {vehicleOptions.map((vehicle) => (
-                      <option key={vehicle.id} value={vehicle.id}>{vehicle.name}</option>
+                      <option key={vehicle.id} value={vehicle.id}>
+                        {vehicle.name}
+                      </option>
                     ))}
                   </select>
-                </div>
+                </label>
               </div>
-
-              {captureError ? (
-                <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-red-300">
-                  {captureError}
-                </div>
-              ) : null}
             </div>
+          ) : null}
 
-            <div className="rounded-[24px] border border-border bg-background/35 p-5">
-              <div className="mb-4 flex items-center justify-between gap-3">
+          {source === "capture" ? (
+            /* Captures list */
+            <div className="rounded-2xl border border-border bg-background/35 p-4">
+              <div className="mb-3 flex items-center justify-between gap-3">
                 <div>
                   <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                    Existing Captures
+                    Captures · {scopeLabel}
                   </div>
-                  <div className="mt-1 text-[12px] text-muted-foreground">
-                    Select previously uploaded data and stay inside the current workspace.
+                  <div className="mt-1 text-[11px] text-muted-foreground">
+                    {visibleCaptures.length} available
                   </div>
                 </div>
                 <Button
                   size="sm"
                   variant="outline"
-                  className="h-8 px-3 text-xs"
+                  className="h-7 px-3 text-[11px]"
                   onClick={() => void refresh()}
                   disabled={capturesPending}
                 >
@@ -286,23 +345,32 @@ export function DataSelectModal({
               </div>
 
               {capturesPending ? (
-                <div className="text-[12px] text-muted-foreground">Loading captures…</div>
+                <div className="text-[12px] text-muted-foreground">
+                  Loading captures…
+                </div>
               ) : capturesError ? (
                 <div className="rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-red-300">
                   {capturesError}
                 </div>
-              ) : recentCaptures.length > 0 ? (
-                <div className="space-y-2">
-                  {recentCaptures.map((capture) => {
+              ) : visibleCaptures.length > 0 ? (
+                <div className="max-h-[42vh] space-y-2 overflow-y-auto pr-1">
+                  {visibleCaptures.map((capture) => {
                     const isCurrent = currentCaptureId === capture.id;
                     const canDelete = capture.effectivePermission === "owner";
                     const deletePending = deletePendingId === capture.id;
                     return (
-                      <button
+                      <div
                         key={capture.id}
-                        type="button"
+                        role="button"
+                        tabIndex={0}
                         onClick={() => void openCapture(capture)}
-                        className={`flex w-full items-center justify-between gap-4 rounded-2xl border px-4 py-3 text-left transition-colors ${
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            void openCapture(capture);
+                          }
+                        }}
+                        className={`flex w-full cursor-pointer items-center justify-between gap-4 rounded-xl border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
                           isCurrent
                             ? "border-primary/30 bg-primary/8"
                             : "border-border bg-card/35 hover:border-primary/20 hover:bg-card/55"
@@ -317,11 +385,19 @@ export function DataSelectModal({
                             <span>•</span>
                             <span>{capture.totalMessageCount} msgs</span>
                             <span>•</span>
-                            <span>{new Date(capture.uploadedAt).toLocaleString()}</span>
-                            {capture.vehicleName || capture.platformName || capture.fleetName ? (
+                            <span>
+                              {new Date(capture.uploadedAt).toLocaleString()}
+                            </span>
+                            {capture.vehicleName ||
+                            capture.platformName ||
+                            capture.fleetName ? (
                               <>
                                 <span>•</span>
-                                <span>{capture.vehicleName || capture.platformName || capture.fleetName}</span>
+                                <span>
+                                  {capture.vehicleName ||
+                                    capture.platformName ||
+                                    capture.fleetName}
+                                </span>
                               </>
                             ) : null}
                           </div>
@@ -335,7 +411,7 @@ export function DataSelectModal({
                                 void removeCapture(capture);
                               }}
                               disabled={deletePending}
-                              className="inline-flex h-8 items-center justify-center rounded-lg border border-border bg-background/60 px-2 text-[10px] text-muted-foreground transition-colors hover:border-destructive/30 hover:text-destructive disabled:opacity-50"
+                              className="inline-flex h-7 items-center justify-center rounded-md border border-border bg-background/60 px-2 text-[10px] text-muted-foreground transition-colors hover:border-destructive/30 hover:text-destructive disabled:opacity-50"
                               aria-label={`Delete ${capture.fileName}`}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -346,23 +422,120 @@ export function DataSelectModal({
                               Current
                             </span>
                           ) : null}
-                          <FileArchive className="h-5 w-5 text-muted-foreground" />
+                          <FileArchive className="h-4 w-4 text-muted-foreground" />
                         </div>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
               ) : (
-                <div className="rounded-2xl border border-dashed border-border px-4 py-10 text-center text-[12px] text-muted-foreground">
-                  No captures available yet.
+                <div className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-[12px] text-muted-foreground">
+                  <div>
+                    No captures for {scopeLabel.toLowerCase()} yet.
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="mt-3 h-7 px-3 text-[11px]"
+                    onClick={() => setSource("upload")}
+                  >
+                    <UploadCloud className="h-3 w-3" />
+                    Upload one
+                  </Button>
                 </div>
               )}
             </div>
-          </div>
+          ) : source === "upload" ? (
+            /* Upload */
+            <div className="rounded-2xl border border-border bg-background/35 p-4">
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                    Upload new capture
+                  </div>
+                  <div className="mt-1 text-[11px] text-muted-foreground">
+                    The capture starts <span className="text-foreground">unassigned</span>. Open it now for analysis and assign it to a vehicle later from the fleet view.
+                  </div>
+                </div>
+                <span className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+                  PCAP · PCAPNG · MF4 · VSB
+                </span>
+              </div>
 
-          <div className="rounded-[20px] border border-border bg-background/35 px-4 py-3 text-[12px] text-muted-foreground">
-            Protocol selection is now part of analysis. Manage fleet, vehicle, and instance overlays in the protocols page without leaving this workspace.
-          </div>
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => captureInputRef.current?.click()}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    captureInputRef.current?.click();
+                  }
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  setDraggingCapture(false);
+                  const file = event.dataTransfer.files[0];
+                  if (file) void processCaptureFile(file);
+                }}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  setDraggingCapture(true);
+                }}
+                onDragLeave={() => setDraggingCapture(false)}
+                className={`group flex min-h-56 w-full cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-10 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                  draggingCapture
+                    ? "border-primary/60 bg-primary/5"
+                    : "border-border bg-background/30 hover:border-primary/30 hover:bg-card/50"
+                }`}
+              >
+                <div className="mb-3 rounded-full border border-border bg-card p-3 text-muted-foreground transition-colors group-hover:text-primary">
+                  <UploadCloud className="h-6 w-6" />
+                </div>
+                <p className="text-[13px] font-medium">
+                  Drop a capture file or click to browse
+                </p>
+                <Button
+                  size="sm"
+                  className="mt-4 h-8 px-4 text-xs"
+                  disabled={captureLoading}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    captureInputRef.current?.click();
+                  }}
+                >
+                  {captureLoading ? "Loading…" : "Browse capture"}
+                </Button>
+                <input
+                  ref={captureInputRef}
+                  type="file"
+                  accept=".pcap,.pcapng,.blf,.mf4,.vsb"
+                  className="hidden"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) void processCaptureFile(file);
+                  }}
+                />
+              </div>
+
+              {captureError ? (
+                <div className="mt-3 rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-red-300">
+                  {captureError}
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-dashed border-border bg-background/30 px-6 py-16 text-center">
+              <Radio className="mx-auto h-7 w-7 text-muted-foreground" />
+              <div className="mt-3 text-sm font-medium">
+                Live streaming is on the way
+              </div>
+              <div className="mx-auto mt-2 max-w-md text-[12px] text-muted-foreground">
+                Soon you'll be able to attach this workspace to a live vehicle
+                connector and stream {modeLabel.toLowerCase()} in real time.
+              </div>
+            </div>
+          )}
         </DialogBody>
       </DialogPopup>
     </Dialog>

@@ -512,6 +512,15 @@ pub struct UpdatePlatformVersionRequestDto {
     pub notes: Option<String>,
 }
 
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateCaptureRequestDto {
+    /// New owning vehicle id, or `null` to mark the capture unassigned.
+    /// Field must be present (use `null` to clear).
+    #[schema(example = "20f6a030-c353-45ca-8dfa-f35fa8351dc5")]
+    pub vehicle_id: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct GlobalProtocolRecordDto {

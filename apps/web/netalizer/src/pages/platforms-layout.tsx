@@ -441,6 +441,12 @@ export default function PlatformsLayout() {
 
       <Dialog open={platformDialogOpen} onOpenChange={setPlatformDialogOpen}>
         <DialogPopup>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!platformSaving) void submitPlatform();
+            }}
+          >
           <DialogHeader>
             <DialogTitle>New platform</DialogTitle>
             <DialogDescription>
@@ -490,15 +496,15 @@ export default function PlatformsLayout() {
               Cancel
             </Button>
             <Button
-              type="button"
+              type="submit"
               className="gap-2"
               disabled={platformSaving}
-              onClick={() => void submitPlatform()}
             >
               <Plus className="h-4 w-4" />
               {platformSaving ? "Creating…" : "Create"}
             </Button>
           </DialogFooter>
+          </form>
         </DialogPopup>
       </Dialog>
     </AnalysisShell>

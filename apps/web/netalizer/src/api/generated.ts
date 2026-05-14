@@ -45,7 +45,11 @@ export interface paths {
         delete: operations["delete_capture"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Update an existing capture
+         * @description Reassigns the owning vehicle of a capture (or clears it). Only the capture owner may make changes, and the caller must have write access on the target vehicle when one is provided.
+         */
+        patch: operations["update_capture"];
         trace?: never;
     };
     "/captures/{capture_id}/messages": {
@@ -894,6 +898,12 @@ export interface components {
              */
             includeExpression: string;
             /**
+             * Format: int64
+             * @description Optional replay cursor expressed as elapsed milliseconds from the first valid message timestamp
+             *     in the capture. When supplied, only messages at or before that replay cutoff participate.
+             */
+            replayElapsedMs?: number | null;
+            /**
              * @description Expression evaluated for each included persisted message to compute the signal value.
              * @example udp.length * 8
              */
@@ -1092,6 +1102,12 @@ export interface components {
             protocol?: string | null;
             /** @description Free-text query applied server-side when building the current page, if any. */
             query?: string | null;
+            /**
+             * Format: int64
+             * @description Optional replay cursor expressed as elapsed milliseconds from the first valid message timestamp
+             *     in the capture. When supplied, only messages at or before that replay cutoff are visible.
+             */
+            replayElapsedMs?: number | null;
             /** @description Source endpoint values applied server-side when building the current page. */
             source?: string[];
         };
@@ -1393,6 +1409,14 @@ export interface components {
              */
             subject: string;
         };
+        UpdateCaptureRequestDto: {
+            /**
+             * @description New owning vehicle id, or `null` to mark the capture unassigned.
+             *     Field must be present (use `null` to clear).
+             * @example 20f6a030-c353-45ca-8dfa-f35fa8351dc5
+             */
+            vehicleId?: string | null;
+        };
         UpdatePlatformVersionRequestDto: {
             label?: string | null;
             notes?: string | null;
@@ -1627,6 +1651,78 @@ export interface operations {
             };
         };
     };
+    update_capture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Persistent capture id to update. */
+                capture_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCaptureRequestDto"];
+            };
+        };
+        responses: {
+            /** @description Capture updated; the new record is returned. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptureRecordDto"];
+                };
+            };
+            /** @description The request payload was invalid (e.g. malformed vehicle id). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description The caller was not authenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Caller is not the capture owner or cannot write to the target vehicle. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Capture or target vehicle not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+            /** @description Update failed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponseDto"];
+                };
+            };
+        };
+    };
     list_capture_messages: {
         parameters: {
             query?: {
@@ -1644,6 +1740,8 @@ export interface operations {
                 destination?: string;
                 /** @description Optional boolean-like expression evaluated server-side against each message's flattened signals. */
                 expression?: string;
+                /** @description Optional replay cursor expressed as elapsed milliseconds from the first valid message timestamp in the capture. */
+                replayElapsedMs?: number;
             };
             header?: never;
             path: {

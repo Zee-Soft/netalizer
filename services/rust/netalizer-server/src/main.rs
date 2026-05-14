@@ -56,8 +56,8 @@ use response::{
     ParsedCaptureDto, ParsedCaptureMessagesPageDto, ParsedMessageDto, PermissionLevelDto,
     ProtocolDatabaseRecordDto, ProtocolSummaryDto, ScopedTeamAccessDto, ScopedUserAccessDto,
     ShareCaptureWithGroupRequestDto, SignalNodeDto, SignalValueDto, TeamDto, TeamMemberDto,
-    UpdateDeviceRequestDto, UpdatePlatformVersionRequestDto, UploadCaptureResponseDto,
-    UploadGlobalProtocolRequestDto, UploadGlobalProtocolResponseDto,
+    UpdateCaptureRequestDto, UpdateDeviceRequestDto, UpdatePlatformVersionRequestDto,
+    UploadCaptureResponseDto, UploadGlobalProtocolRequestDto, UploadGlobalProtocolResponseDto,
     UploadProtocolDatabaseRequestDto, UploadProtocolDatabaseResponseDto, VehicleContextResponseDto,
     VehiclePlatformRecordDto, VehiclePlatformVersionRecordDto, VehicleRecordDto,
 };
@@ -124,6 +124,7 @@ struct AppState {
         delete_protocol_database,
         list_captures,
         delete_capture,
+        update_capture,
         parse_saved_capture,
         list_capture_messages,
         create_group,
@@ -167,6 +168,7 @@ struct AppState {
         VehiclePlatformVersionRecordDto,
         CreatePlatformVersionRequestDto,
         UpdatePlatformVersionRequestDto,
+        UpdateCaptureRequestDto,
         GlobalProtocolRecordDto,
         UploadGlobalProtocolRequestDto,
         UploadGlobalProtocolResponseDto,
@@ -572,7 +574,7 @@ async fn main() -> Result<()> {
         )
         .route(
             "/captures/:capture_id",
-            axum::routing::delete(delete_capture),
+            axum::routing::patch(update_capture).delete(delete_capture),
         )
         .route(
             "/captures/:capture_id/shares/groups",
@@ -3112,6 +3114,102 @@ async fn delete_capture(
     }
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    patch,
+    path = "/captures/{capture_id}",
+    tag = "netalizer_server",
+    summary = "Update an existing capture",
+    description = "Reassigns the owning vehicle of a capture (or clears it). Only the capture owner may make changes, and the caller must have write access on the target vehicle when one is provided.",
+    params(
+        ("capture_id" = String, Path, description = "Persistent capture id to update.")
+    ),
+    request_body = UpdateCaptureRequestDto,
+    responses(
+        (status = 200, description = "Capture updated; the new record is returned.", body = CaptureRecordDto),
+        (status = 400, description = "The request payload was invalid (e.g. malformed vehicle id).", body = ErrorResponseDto),
+        (status = 401, description = "The caller was not authenticated.", body = ErrorResponseDto),
+        (status = 403, description = "Caller is not the capture owner or cannot write to the target vehicle.", body = ErrorResponseDto),
+        (status = 404, description = "Capture or target vehicle not found.", body = ErrorResponseDto),
+        (status = 500, description = "Update failed.", body = ErrorResponseDto)
+    )
+)]
+async fn update_capture(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(capture_id): AxumPath<Uuid>,
+    Json(request): Json<UpdateCaptureRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let capture = state
+        .repository
+        .get_accessible_capture(capture_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Capture not found or not accessible"))?;
+
+    if !matches!(
+        capture.effective_permission.as_str(),
+        "owner" | "delete" | "edit"
+    ) {
+        log::warn!(
+            "update_capture forbidden: capture_id={} user_id={} owner_subject={} effective_permission={}",
+            capture_id,
+            current_user.record.id,
+            capture.owner_subject,
+            capture.effective_permission,
+        );
+        return Err(forbidden_error(&format!(
+            "You do not have permission to update this capture (effective permission: {})",
+            capture.effective_permission
+        )));
+    }
+
+    let target_vehicle_id = match request.vehicle_id.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(value) => {
+            Some(Uuid::parse_str(value).map_err(|_| bad_request_error("Invalid vehicle id"))?)
+        }
+    };
+
+    if let Some(vehicle_id) = target_vehicle_id {
+        let _ = state
+            .repository
+            .get_vehicle(vehicle_id, current_user.record.id)
+            .await
+            .map_err(internal_error)?
+            .ok_or_else(|| not_found_error("Selected vehicle was not found"))?;
+        if !state
+            .repository
+            .user_can_write_vehicle(vehicle_id, current_user.record.id)
+            .await
+            .map_err(internal_error)?
+        {
+            return Err(forbidden_error(
+                "You do not have permission to assign captures to this vehicle",
+            ));
+        }
+    }
+
+    let updated = state
+        .repository
+        .update_capture_vehicle(capture_id, target_vehicle_id)
+        .await
+        .map_err(internal_error)?;
+
+    if !updated {
+        return Err(not_found_error("Capture not found or not accessible"));
+    }
+
+    let capture = state
+        .repository
+        .get_accessible_capture(capture_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| internal_error("Capture disappeared after update"))?;
+
+    Ok((StatusCode::OK, Json(map_capture_record(&capture))))
 }
 
 #[utoipa::path(

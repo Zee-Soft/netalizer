@@ -45,7 +45,7 @@ const MESSAGE_PANEL_MAX_WIDTH = 520;
 const MESSAGE_PANEL_DEFAULT_WIDTH = 360;
 const MESSAGE_PANEL_COLLAPSE_THRESHOLD = 180;
 const REPLAY_TICK_MS = 250;
-const REPLAY_SPEED_OPTIONS = [1, 2, 4] as const;
+const REPLAY_SPEED_OPTIONS = [0.25, 0.5, 1, 2, 4, 8] as const;
 
 function canUseLocalStorage() {
   return typeof window !== "undefined" && typeof window.localStorage !== "undefined";
@@ -761,6 +761,13 @@ export function AnalysisWorkspace({
                 fileSize: session.capture.fileSize,
                 totalMessages:
                   page?.totalMatchingMessages ?? session.capture.totalMessageCount,
+                vehicleName: session.capture.vehicleName,
+                fleetName: session.capture.fleetName,
+                platformName: session.capture.platformName,
+                // No streaming-capture concept yet on the backend; every uploaded
+                // capture is a sealed recording. Surface that explicitly so the
+                // user can see what they are inspecting.
+                sourceKind: session.mockCapture ? undefined : "playback",
               }
             : null
         }
@@ -773,11 +780,20 @@ export function AnalysisWorkspace({
               <div className="max-w-md rounded-[24px] border border-dashed border-border bg-card/30 px-6 py-10 text-center">
                 <div className="text-base font-medium">No capture selected</div>
                 <div className="mt-2 text-[12px] text-muted-foreground">
-                  Open the data selector to upload a new capture or reuse an existing one.
+                  Pick a playback recorded against a specific vehicle, or browse
+                  captures from your desktop.
                 </div>
-                <Button className="mt-5" onClick={() => navigate(`${basePath}/data-select`)}>
-                  Open Data Select
-                </Button>
+                <div className="mt-5 flex flex-col items-stretch justify-center gap-2 sm:flex-row sm:items-center">
+                  <Button onClick={() => navigate(`${basePath}/data-select`)}>
+                    Choose vehicle playback
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => navigate(`${basePath}/data-select`)}
+                  >
+                    Browse desktop captures
+                  </Button>
+                </div>
               </div>
             </div>
           ) : (
@@ -801,49 +817,50 @@ export function AnalysisWorkspace({
                 >
                   Replay
                 </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-8 rounded-none px-3 text-[11px]"
-                  disabled={!replayEnabled}
-                  onClick={() => setReplayPlaying((current) => !current)}
-                >
-                  {replayPlaying ? <Pause className="mr-1.5 h-3.5 w-3.5" /> : <Play className="mr-1.5 h-3.5 w-3.5" />}
-                  {replayPlaying ? "Pause" : "Play"}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-8 rounded-none px-3 text-[11px]"
-                  disabled={!replayEnabled}
-                  onClick={() => {
-                    setReplayPlaying(false);
-                    setReplayElapsedMs(0);
-                  }}
-                >
-                  <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
-                  Reset
-                </Button>
-                <label className="ml-auto flex items-center gap-2 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
-                  Speed
-                  <select
-                    value={String(replaySpeed)}
-                    disabled={!replayEnabled}
-                    onChange={(event) => setReplaySpeed(Number(event.target.value) as (typeof REPLAY_SPEED_OPTIONS)[number])}
-                    className="h-8 border border-border bg-background/60 px-2 text-[11px] text-foreground outline-none focus:border-primary/40"
-                  >
-                    {REPLAY_SPEED_OPTIONS.map((speed) => (
-                      <option key={speed} value={speed}>
-                        {speed}x
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <div className="border border-border bg-background/50 px-3 py-1.5 font-mono text-[11px] text-foreground">
-                  {replayEnabled ? formatReplayElapsed(replayElapsedMs) : "Replay off"}
-                </div>
+                {replayEnabled ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 rounded-none px-3 text-[11px]"
+                      onClick={() => setReplayPlaying((current) => !current)}
+                    >
+                      {replayPlaying ? <Pause className="mr-1.5 h-3.5 w-3.5" /> : <Play className="mr-1.5 h-3.5 w-3.5" />}
+                      {replayPlaying ? "Pause" : "Play"}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 rounded-none px-3 text-[11px]"
+                      onClick={() => {
+                        setReplayPlaying(false);
+                        setReplayElapsedMs(0);
+                      }}
+                    >
+                      <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                      Reset
+                    </Button>
+                    <label className="ml-auto flex items-center gap-2 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+                      Speed
+                      <select
+                        value={String(replaySpeed)}
+                        onChange={(event) => setReplaySpeed(Number(event.target.value) as (typeof REPLAY_SPEED_OPTIONS)[number])}
+                        className="h-8 border border-border bg-background/60 px-2 text-[11px] text-foreground outline-none focus:border-primary/40"
+                      >
+                        {REPLAY_SPEED_OPTIONS.map((speed) => (
+                          <option key={speed} value={speed}>
+                            {speed}x
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="border border-border bg-background/50 px-3 py-1.5 font-mono text-[11px] text-foreground">
+                      {formatReplayElapsed(replayElapsedMs)}
+                    </div>
+                  </>
+                ) : null}
               </div>
 
               {view === "messages" ? (

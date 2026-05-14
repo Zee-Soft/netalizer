@@ -1,4 +1,17 @@
-import { ExternalLink, Info, Plus, Trash2 } from "lucide-react";
+import {
+  Anchor,
+  ArrowLeftRight,
+  ExternalLink,
+  GitBranch,
+  Info,
+  Layers,
+  Link2,
+  List,
+  Plus,
+  Trash2,
+  Waves,
+  Webhook,
+} from "lucide-react";
 import { Fragment, useCallback, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import YAML from "yaml";
@@ -523,19 +536,21 @@ function computeLayout(fields: MessageField[], resolveExtend?: ExtendResolver): 
     const startNum = parseStartBit(field.start);
     if (bits == null) {
       hasVariable = true;
-      // Variable-length: place on its own row, full width, in the lowest free lane.
-      if (cursorBits % ROW_BITS !== 0) {
-        cursorBits = Math.ceil(cursorBits / ROW_BITS) * ROW_BITS;
-      }
+      // Variable-length: start at the true bit offset (not rounded to a row boundary)
+      // and span the remainder of the current row. If we're already row-aligned,
+      // take a full row. Subsequent fields resume on the next row so they don't
+      // visually overlap the variable cell.
       const rowIndex = Math.floor(cursorBits / ROW_BITS);
+      const bitInRow = cursorBits % ROW_BITS;
+      const len = ROW_BITS - bitInRow;
       placeSpans(
-        [{ rowIndex, bitInRow: 0, len: ROW_BITS }],
+        [{ rowIndex, bitInRow, len }],
         field,
         fieldIndex,
         true,
         false,
       );
-      cursorBits += ROW_BITS;
+      cursorBits = (rowIndex + 1) * ROW_BITS;
       totalBits = Math.max(totalBits, cursorBits);
       return;
     }
@@ -556,6 +571,31 @@ function computeLayout(fields: MessageField[], resolveExtend?: ExtendResolver): 
   });
 
   return { rows, hasVariable, totalBits };
+}
+
+function preferLong(field: MessageField): string {
+  return (
+    field.name?.trim() ||
+    field.long_name?.trim() ||
+    field.short_name?.trim() ||
+    field.tag?.trim() ||
+    ""
+  );
+}
+
+function preferShort(field: MessageField): string {
+  return (
+    field.short_name?.trim() ||
+    field.name?.trim() ||
+    field.long_name?.trim() ||
+    field.tag?.trim() ||
+    ""
+  );
+}
+
+function cellLabelFor(field: MessageField, cellWidthPx: number): string {
+  // Narrow cells (≤ ~5 bits / 90px) prefer the short_name when available.
+  return cellWidthPx <= 90 ? preferShort(field) : preferLong(field);
 }
 
 function ensureRow(rows: LayoutRow[], rowIndex: number): LayoutRow {
@@ -782,13 +822,16 @@ export function MessageEditor({
               No signals yet. Click <strong>Add Signal</strong> to start building the packet.
             </div>
           ) : (
-            <BitDiagram
-              layout={layout}
-              selectedFieldIndex={selectedFieldIndex}
-              onSelect={(idx) => setSelectedIndex(idx)}
-              decodingNames={decodingNames}
-              onOpenExtended={onOpenExtended}
-            />
+            <>
+              <BitDiagram
+                layout={layout}
+                selectedFieldIndex={selectedFieldIndex}
+                onSelect={(idx) => setSelectedIndex(idx)}
+                decodingNames={decodingNames}
+                onOpenExtended={onOpenExtended}
+              />
+              <FieldLegend fields={decoding.fields} />
+            </>
           )}
         </div>
 
@@ -884,7 +927,7 @@ function FieldDetailPanel({
           <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
             Signal #{fieldIndex + 1}
           </div>
-          <div className="truncate text-[12px] text-foreground">{field.name || "unnamed"}</div>
+          <div className="truncate text-[12px] text-foreground">{preferLong(field) || "unnamed"}</div>
         </div>
         <button
           type="button"
@@ -1408,6 +1451,7 @@ function BitDiagram({
             row={row}
             selectedFieldIndex={selectedFieldIndex}
             hoveredFieldId={hover?.fieldId ?? null}
+            fieldStats={fieldStats}
             onHover={(cellIndex, fieldId, rect) => {
               if (cellIndex == null || fieldId == null || !rect) {
                 scheduleClose();
@@ -1461,6 +1505,7 @@ function BitRow({
   row,
   selectedFieldIndex,
   hoveredFieldId,
+  fieldStats,
   onHover,
   onSelect,
   gutterWidth,
@@ -1469,6 +1514,7 @@ function BitRow({
   row: LayoutRow;
   selectedFieldIndex: number;
   hoveredFieldId: string | null;
+  fieldStats: Map<string, { totalBits: number; startBit: number; variable: boolean; cellCount: number }>;
   onHover: (cellIndex: number | null, fieldId: string | null, rect: DOMRect | null) => void;
   onSelect: (index: number) => void;
   gutterWidth: number;
@@ -1507,6 +1553,9 @@ function BitRow({
             const cellIndex = row.cells.indexOf(cell);
             const selected = cell.fieldIndex === selectedFieldIndex;
             const hovered = cell.field.id === hoveredFieldId;
+            const stats = fieldStats.get(cell.field.id);
+            const absStart = row.rowIndex * ROW_BITS + cell.startBit;
+            const isFirstCellOfField = stats ? absStart === stats.startBit : true;
             items.push(
               <button
                 type="button"
@@ -1516,14 +1565,25 @@ function BitRow({
                 onMouseLeave={() => onHover(null, null, null)}
                 onFocus={(event) => onHover(cellIndex, cell.field.id, event.currentTarget.getBoundingClientRect())}
                 onBlur={() => onHover(null, null, null)}
-                className={`flex h-7 shrink-0 items-center justify-center overflow-hidden border px-1 text-center transition-all ${paletteFor(cell.fieldIndex)} ${cell.variable ? "border-dashed" : ""} ${cell.anchored ? "ring-1 ring-inset ring-white/20" : ""} ${selected ? "ring-2 ring-primary/70 ring-offset-0 brightness-125" : ""} ${hovered && !selected ? "brightness-125 ring-1 ring-primary/40" : ""}`}
+                className={`relative flex h-7 shrink-0 items-center justify-center overflow-hidden border px-1 text-center transition-all ${paletteFor(cell.fieldIndex)} ${cell.variable ? "border-dashed" : ""} ${cell.anchored ? "ring-1 ring-inset ring-white/20" : ""} ${selected ? "ring-2 ring-primary/70 ring-offset-0 brightness-125" : ""} ${hovered && !selected ? "brightness-125 ring-1 ring-primary/40" : ""}`}
                 style={{ width: `${cell.bits * 18}px` }}
-                title={cell.anchored ? `${cell.field.name || "(unnamed)"} (anchored @ start ${cell.field.start})` : undefined}
+                title={
+                  cell.anchored
+                    ? `${preferLong(cell.field) || "(unnamed)"} (anchored @ start ${cell.field.start})`
+                    : preferLong(cell.field) || undefined
+                }
               >
                 <span className="truncate">
-                  {cell.field.name || "—"}
-                  {cell.variable ? " …" : ""}
+                  {cellLabelFor(cell.field, cell.bits * 18) || "—"}
                 </span>
+                {isFirstCellOfField ? (
+                  <FieldBadges
+                    field={cell.field}
+                    variable={cell.variable}
+                    anchored={cell.anchored}
+                    cellWidthPx={cell.bits * 18}
+                  />
+                ) : null}
               </button>,
             );
             cursor = cell.startBit + cell.bits;
@@ -1544,6 +1604,184 @@ function BitRow({
           );
         })}
       </div>
+    </div>
+  );
+}
+
+type FieldFlag = {
+  key: string;
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  className: string;
+};
+
+function getFieldFlags(field: MessageField, variable: boolean, anchored: boolean): FieldFlag[] {
+  const flags: FieldFlag[] = [];
+  if (variable) {
+    flags.push({
+      key: "variable",
+      icon: Waves,
+      label: `Variable length${field.length ? ` (${field.length})` : ""}`,
+      className: "text-amber-200",
+    });
+  }
+  if (anchored) {
+    flags.push({
+      key: "anchored",
+      icon: Anchor,
+      label: `Anchored at bit ${field.start}`,
+      className: "text-cyan-200",
+    });
+  }
+  if (field.enable) {
+    flags.push({
+      key: "enable",
+      icon: GitBranch,
+      label: `Conditional: ${field.enable}`,
+      className: "text-fuchsia-200",
+    });
+  }
+  if (field.type === "hook") {
+    flags.push({ key: "hook", icon: Webhook, label: "Hook (protocol extension point)", className: "text-emerald-200" });
+  } else if (field.type === "group") {
+    flags.push({ key: "group", icon: Layers, label: "Group", className: "text-sky-200" });
+  } else if (field.type === "derived-message") {
+    flags.push({ key: "derived", icon: Layers, label: "Derived message", className: "text-indigo-200" });
+  } else if (field.type === "lua") {
+    flags.push({ key: "lua", icon: Layers, label: "Lua", className: "text-purple-200" });
+  }
+  if (field.extend) {
+    flags.push({
+      key: "extend",
+      icon: Link2,
+      label: `Extends ${field.extend}`,
+      className: "text-blue-200",
+    });
+  }
+  if (field.states.length > 0) {
+    flags.push({
+      key: "states",
+      icon: List,
+      label: `${field.states.length} enumerated state${field.states.length === 1 ? "" : "s"}`,
+      className: "text-lime-200",
+    });
+  }
+  if (field.endian) {
+    flags.push({
+      key: "endian",
+      icon: ArrowLeftRight,
+      label: `Endian: ${field.endian}`,
+      className: "text-orange-200",
+    });
+  }
+  return flags;
+}
+
+function FieldBadges({
+  field,
+  variable,
+  anchored,
+  cellWidthPx,
+}: {
+  field: MessageField;
+  variable: boolean;
+  anchored: boolean;
+  cellWidthPx: number;
+}) {
+  const flags = getFieldFlags(field, variable, anchored);
+  if (flags.length === 0) return null;
+  // Width budget: leave room for the field name. Each badge is ~14px wide.
+  // - <= 28px: tiny — show a single colored dot (no icon)
+  // - <= 54px: 1 badge + overflow chip if needed
+  // - <= 90px: up to 2 badges + overflow chip
+  // -  > 90px: show all badges
+  const tiny = cellWidthPx <= 28;
+  const maxBadges = tiny ? 0 : cellWidthPx <= 54 ? 1 : cellWidthPx <= 90 ? 2 : flags.length;
+  if (tiny) {
+    const summary = flags.map((f) => f.label).join(" \u00b7 ");
+    return (
+      <span
+        className={`pointer-events-none absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-white/80 ${flags[0].className}`}
+        title={summary}
+        style={{ backgroundColor: "currentColor" }}
+      />
+    );
+  }
+  const visible = flags.slice(0, maxBadges);
+  const overflow = flags.slice(maxBadges);
+  return (
+    <span className="pointer-events-none absolute right-0.5 top-0.5 flex items-center gap-0.5">
+      {visible.map((f) => {
+        const Icon = f.icon;
+        return (
+          <span
+            key={f.key}
+            title={f.label}
+            className={`inline-flex h-3 w-3 items-center justify-center rounded-sm bg-black/30 ${f.className}`}
+          >
+            <Icon className="h-2.5 w-2.5" />
+          </span>
+        );
+      })}
+      {overflow.length > 0 ? (
+        <span
+          title={overflow.map((f) => f.label).join(" \u00b7 ")}
+          className="inline-flex h-3 items-center justify-center rounded-sm bg-black/40 px-0.5 text-[8px] font-semibold text-foreground/80"
+        >
+          +{overflow.length}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+function FieldLegend({ fields }: { fields: MessageField[] }) {
+  // Only surface badges that actually appear in this decoding to keep the legend focused.
+  const present = useMemo(() => {
+    const set = new Set<string>();
+    for (const f of fields) {
+      const variable = (() => {
+        const raw = f.length.trim();
+        if (raw === "") return Boolean(f.extend) ? false : true;
+        const n = Number(raw);
+        return Number.isNaN(n) || !Number.isFinite(n);
+      })();
+      const anchored = f.start != null && f.start.trim() !== "";
+      for (const flag of getFieldFlags(f, variable, anchored)) set.add(flag.key);
+    }
+    return set;
+  }, [fields]);
+  // Static legend entries — order matters for readability.
+  const entries: { key: string; icon: React.ComponentType<{ className?: string }>; label: string; className: string }[] = [
+    { key: "variable", icon: Waves, label: "Variable length", className: "text-amber-200" },
+    { key: "anchored", icon: Anchor, label: "Anchored (start)", className: "text-cyan-200" },
+    { key: "enable", icon: GitBranch, label: "Conditional (enable)", className: "text-fuchsia-200" },
+    { key: "hook", icon: Webhook, label: "Hook", className: "text-emerald-200" },
+    { key: "group", icon: Layers, label: "Group", className: "text-sky-200" },
+    { key: "extend", icon: Link2, label: "Extends template", className: "text-blue-200" },
+    { key: "states", icon: List, label: "Enumerated states", className: "text-lime-200" },
+    { key: "endian", icon: ArrowLeftRight, label: "Custom endian", className: "text-orange-200" },
+  ];
+  const visible = entries.filter((e) => present.has(e.key));
+  if (visible.length === 0) return null;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/40 pt-1.5 text-[10px] text-muted-foreground">
+      <span className="text-[9px] font-semibold uppercase tracking-[0.18em]">Legend</span>
+      {visible.map((e) => {
+        const Icon = e.icon;
+        return (
+          <span key={e.key} className="inline-flex items-center gap-1">
+            <span className={`inline-flex h-3 w-3 items-center justify-center rounded-sm bg-black/30 ${e.className}`}>
+              <Icon className="h-2.5 w-2.5" />
+            </span>
+            <span>{e.label}</span>
+          </span>
+        );
+      })}
+      <span className="inline-flex items-center gap-1">
+        <span className="inline-block h-3 w-4 border border-dashed border-foreground/50" />
+        <span>Variable-width cell</span>
+      </span>
     </div>
   );
 }
@@ -1585,10 +1823,15 @@ function FieldHoverCard({
   const endBit = stats.startBit + stats.totalBits - 1;
   const endByte = Math.floor(endBit / 8);
   const lengthBytes = stats.totalBits / 8;
+  const rawLengthExpr = field.length.trim();
+  const lengthIsExpression =
+    rawLengthExpr !== "" && (Number.isNaN(Number(rawLengthExpr)) || !Number.isFinite(Number(rawLengthExpr)));
   const rows: { label: string; value: React.ReactNode }[] = [];
   rows.push({
     label: "Length",
-    value: (
+    value: lengthIsExpression ? (
+      <span className="font-mono text-foreground">{rawLengthExpr}</span>
+    ) : (
       <span>
         <span className="text-foreground">{stats.totalBits}</span>
         <span className="text-muted-foreground"> bit{stats.totalBits === 1 ? "" : "s"}</span>
@@ -1626,6 +1869,7 @@ function FieldHoverCard({
   if (field.value) rows.push({ label: "Value", value: <span className="font-mono text-foreground">{field.value}</span> });
   if (field.start) rows.push({ label: "Start", value: <span className="font-mono text-foreground">{field.start}</span> });
   if (field.enable) rows.push({ label: "Enable", value: <span className="font-mono text-foreground">{field.enable}</span> });
+  if (field.short_name) rows.push({ label: "Short name", value: <span className="text-foreground">{field.short_name}</span> });
   if (field.tag) rows.push({ label: "Tag", value: <span className="font-mono text-foreground">{field.tag}</span> });
   if (field.states.length > 0) {
     rows.push({
@@ -1645,7 +1889,7 @@ function FieldHoverCard({
     >
       <div className={`flex items-center gap-2 border-b border-border/60 px-2 py-1.5 ${accent}`}>
         <span className="truncate font-mono text-[12px] font-semibold text-foreground">
-          {field.name || "(unnamed)"}
+          {preferLong(field) || "(unnamed)"}
         </span>
         {stats.variable ? (
           <span className="ml-auto shrink-0 border border-border/60 bg-background/40 px-1 py-px font-mono text-[9px] uppercase tracking-wider">
@@ -1653,11 +1897,39 @@ function FieldHoverCard({
           </span>
         ) : null}
       </div>
-      {field.long_name && field.long_name !== field.name ? (
-        <div className="border-b border-border/40 px-2 py-1 text-[10px] text-muted-foreground">
-          {field.long_name}
-        </div>
-      ) : null}
+      {(() => {
+        const flags = getFieldFlags(field, stats.variable, Boolean(field.start && field.start.trim()));
+        if (flags.length === 0) return null;
+        return (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border/40 px-2 py-1">
+            {flags.map((f) => {
+              const Icon = f.icon;
+              return (
+                <span
+                  key={f.key}
+                  className="inline-flex items-center gap-1 text-[10px] text-muted-foreground"
+                  title={f.label}
+                >
+                  <span className={`inline-flex h-3.5 w-3.5 items-center justify-center rounded-sm bg-black/30 ${f.className}`}>
+                    <Icon className="h-2.5 w-2.5" />
+                  </span>
+                  <span className="truncate">{f.label}</span>
+                </span>
+              );
+            })}
+          </div>
+        );
+      })()}
+      {(() => {
+        const primary = preferLong(field);
+        const sub = field.long_name && field.long_name !== primary ? field.long_name : null;
+        if (!sub) return null;
+        return (
+          <div className="border-b border-border/40 px-2 py-1 text-[10px] text-muted-foreground">
+            {sub}
+          </div>
+        );
+      })()}
       <dl className="grid grid-cols-[80px_minmax(0,1fr)] gap-x-2 gap-y-1 px-2 py-1.5">
         {rows.map((r) => (
           <Fragment key={r.label}>

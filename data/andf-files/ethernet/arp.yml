@@ -4,10 +4,17 @@ hooks:
   - expression: eth.type = 0x0806
     location: eth.payload
     decoding: ARP
+  - expression: arp.prototype == 0x0800 && arp.protosize == 4
+    location: arp.payload
+    decoding: ARPIPv4
+  - expression: arp.prototype == 0x86DD && arp.protosize == 16
+    location: arp.payload
+    decoding: ARPIPv6
 decodings:
   ARP:
     name: ARP
     long_name: Address Resolution Protocol
+    tag: arp
     type: group
     fields:
       - long_name: Hardware type
@@ -47,57 +54,77 @@ decodings:
             value: 1
           - name: Reply
             value: 2
+      - name: Payload
+        tag: payload
+        length: ( ^.hwsize + ^.protosize ) * 16
+        type: hook
+
+  ARPIPv4:
+    name: ARP for IPv4
+    long_name: Address Resolution Protocol (IPv4)
+    tag: arp4
+    type: group
+    fields:
       - long_name: Sender Hardware address
         name: Sender HW Address
         tag: src.hw
-        length: ^.hwsize * 8
-        enable: ^.hwtype != 1 || ^.hwsize != 6
+        length: arp.hwsize * 8
+        enable: arp.hwtype != 1 || arp.hwsize != 6
       - long_name: Sender MAC address
         name: Sender MAC
         tag: src.hw_mac
         extend: MACAddress
-        enable: ^.hwtype == 1 && ^.hwsize == 6
+        enable: arp.hwtype == 1 && arp.hwsize == 6
       - long_name: Sender IP address
         name: Sender IP
         tag: src.proto_ipv4
         extend: IPV4Address
-        enable: ^.prototype == 0x0800 && ^.protosize == 4
-      - long_name: Sender IP address
-        name: Sender IP
-        tag: src.proto_ipv6
-        extend: IPV6Address
-        enable: ^.prototype == 0x86DD && ^.protosize == 16
-      - long_name: Sender Protocol address
-        name: Sender proto address
-        tag: src.proto
-        length: ^.protosize * 8
-        enable: >-
-          ( ^.prototype != 0x0800 || ^.protosize != 4 ) && ( ^.prototype != 0x86DD
-          || ^.protosize != 16 )
       - long_name: Target Hardware address
         name: Target HW Address
         tag: dst.hw
-        length: ^.hwsize * 8
-        enable: ^.hwtype != 1 || ^.hwsize != 6
+        length: arp.hwsize * 8
+        enable: arp.hwtype != 1 || arp.hwsize != 6
       - long_name: Target MAC address
         name: Target MAC
         tag: dst.hw_mac
         extend: MACAddress
-        enable: ^.hwtype == 1 && ^.hwsize == 6
+        enable: arp.hwtype == 1 && arp.hwsize == 6
       - long_name: Target IP address
         name: Target IP
         tag: dst.proto_ipv4
         extend: IPV4Address
-        enable: ^.prototype == 0x0800 && ^.protosize == 4
+
+  ARPIPv6:
+    name: ARP for IPv6
+    long_name: Address Resolution Protocol (IPv6)
+    tag: arp6
+    type: group
+    fields:
+      - long_name: Sender Hardware address
+        name: Sender HW Address
+        tag: src.hw
+        length: arp.hwsize * 8
+        enable: arp.hwtype != 1 || arp.hwsize != 6
+      - long_name: Sender MAC address
+        name: Sender MAC
+        tag: src.hw_mac
+        extend: MACAddress
+        enable: arp.hwtype == 1 && arp.hwsize == 6
+      - long_name: Sender IP address
+        name: Sender IP
+        tag: src.proto_ipv6
+        extend: IPV6Address
+      - long_name: Target Hardware address
+        name: Target HW Address
+        tag: dst.hw
+        length: arp.hwsize * 8
+        enable: arp.hwtype != 1 || arp.hwsize != 6
+      - long_name: Target MAC address
+        name: Target MAC
+        tag: dst.hw_mac
+        extend: MACAddress
+        enable: arp.hwtype == 1 && arp.hwsize == 6
       - long_name: Target IP address
         name: Target IP
         tag: dst.proto_ipv6
         extend: IPV6Address
-        enable: ^.prototype == 0x86DD && ^.protosize == 16
-      - long_name: Target Protocol address
-        name: Target proto address
-        tag: dst.proto
-        length: ^.protosize * 8
-        enable: >-
-          ( ^.prototype != 0x0800 || ^.protosize != 4 ) && ( ^.prototype != 0x86DD
-          || ^.protosize != 16 )

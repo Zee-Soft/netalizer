@@ -179,6 +179,97 @@
             }
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "netalizer_server"
+        ],
+        "summary": "Update an existing capture",
+        "description": "Reassigns the owning vehicle of a capture (or clears it). Only the capture owner may make changes, and the caller must have write access on the target vehicle when one is provided.",
+        "operationId": "update_capture",
+        "parameters": [
+          {
+            "name": "capture_id",
+            "in": "path",
+            "description": "Persistent capture id to update.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCaptureRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Capture updated; the new record is returned.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureRecordDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request payload was invalid (e.g. malformed vehicle id).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The caller was not authenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not the capture owner or cannot write to the target vehicle.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Capture or target vehicle not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Update failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/captures/{capture_id}/messages": {
@@ -262,6 +353,17 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "replayElapsedMs",
+            "in": "query",
+            "description": "Optional replay cursor expressed as elapsed milliseconds from the first valid message timestamp in the capture.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
             }
           }
         ],
@@ -3397,6 +3499,15 @@
             "description": "Boolean-like expression used to decide whether a persisted message participates in the signal.",
             "example": "dhcp || udp.dstport == 67"
           },
+          "replayElapsedMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Optional replay cursor expressed as elapsed milliseconds from the first valid message timestamp\nin the capture. When supplied, only messages at or before that replay cutoff participate.",
+            "minimum": 0
+          },
           "valueExpression": {
             "type": "string",
             "description": "Expression evaluated for each included persisted message to compute the signal value.",
@@ -3852,6 +3963,15 @@
               "null"
             ],
             "description": "Free-text query applied server-side when building the current page, if any."
+          },
+          "replayElapsedMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Optional replay cursor expressed as elapsed milliseconds from the first valid message timestamp\nin the capture. When supplied, only messages at or before that replay cutoff are visible.",
+            "minimum": 0
           },
           "source": {
             "type": "array",
@@ -4460,6 +4580,19 @@
             "type": "string",
             "description": "External auth subject for the team member.",
             "example": "5ac0f3db-bad0-4e60-a2eb-5e899ce5296f"
+          }
+        }
+      },
+      "UpdateCaptureRequestDto": {
+        "type": "object",
+        "properties": {
+          "vehicleId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "New owning vehicle id, or `null` to mark the capture unassigned.\nField must be present (use `null` to clear).",
+            "example": "20f6a030-c353-45ca-8dfa-f35fa8351dc5"
           }
         }
       },
