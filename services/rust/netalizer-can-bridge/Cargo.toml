@@ -1,0 +1,24 @@
+[package]
+name = "netalizer_can_bridge"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "netalizer-can-bridge"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+async-nats = "0.35"
+clap = { version = "=4.4.18", features = ["derive", "env"] }
+env_logger.workspace = true
+futures-util.workspace = true
+log.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["full"] }
+
+# Linux-only socket. The bridge runs on the probe hardware, never on macOS.
+# Cross-compile with `cross --target aarch64-unknown-linux-gnu`.
+[target.'cfg(target_os = "linux")'.dependencies]
+socketcan = { version = "3.5", features = ["tokio"] }

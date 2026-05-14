@@ -12,6 +12,7 @@ const SettingsTeamsPage = lazy(() => import("@/pages/settings-teams-page"));
 const SettingsTeamDetailPage = lazy(() => import("@/pages/settings-team-detail-page"));
 const SettingsAccessPage = lazy(() => import("@/pages/settings-access-page"));
 const FleetsPage = lazy(() => import("@/pages/fleets-page"));
+const DevicesPage = lazy(() => import("@/pages/devices-page"));
 const MessagesDataSelectPage = lazy(
   () => import("@/features/analysis/pages/messages-data-select-page"),
 );
@@ -36,6 +37,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Navigate to="/fleets" replace />} />
             <Route path="/fleets" element={<FleetsPage />} />
+            <Route path="/devices" element={<DevicesPage />} />
             <Route path="/captures" element={<Navigate to="/fleets" replace />} />
             <Route path="/platforms" element={<PlatformsLayout />}>
               <Route index element={<PlatformsPage />} />

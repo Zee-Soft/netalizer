@@ -11,6 +11,13 @@ pub struct AppConfig {
     pub dev_auth_subject: Option<String>,
     pub s3: S3Config,
     pub keycloak: KeycloakConfig,
+    /// NATS server URL used by the live-source bridge. When `None`, the
+    /// server starts without live capture support and `/probes` will be
+    /// empty.
+    pub nats_url: Option<String>,
+    /// Subject prefix that probes publish to. Must match the agent's
+    /// `--subject-prefix` (defaults to `netalizer.device`).
+    pub nats_subject_prefix: String,
 }
 
 #[derive(Debug, Clone)]
@@ -78,6 +85,15 @@ impl AppConfig {
                     .ok()
                     .filter(|value| !value.is_empty()),
             },
+            nats_url: env::var("NATS_URL")
+                .ok()
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty()),
+            nats_subject_prefix: env::var("NATS_SUBJECT_PREFIX")
+                .ok()
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| "netalizer.device".to_string()),
         })
     }
 }

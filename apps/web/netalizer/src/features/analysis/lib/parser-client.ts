@@ -114,6 +114,342 @@ export function buildCaptureAnalysisWebSocketUrl(captureId: string) {
 	return url.toString()
 }
 
+/**
+ * Live frame as published by the server's `/devices/:device_id/live/ws`
+ * endpoint, which fans out ANDF Frame envelopes received from the
+ * Netalizer Device agent over NATS.
+ *
+ * The payload is best-effort decoded — `can` is populated for CAN frames,
+ * Ethernet bodies stay raw in `bodyHex` until DBC integration ships.
+ */
+export interface LiveDeviceFrame {
+	deviceId: string
+	kind: string
+	iface: string
+	timestampSecs: number
+	timestampNanos: number
+	network: number
+	frameType: number
+	bodyHex: string
+	can?: {
+		arbId: number
+		extended: boolean
+		error: boolean
+		remote: boolean
+		fd: boolean
+		received: boolean
+		brs: boolean
+		esi: boolean
+		dataHex: string
+	}
+}
+
+export interface LiveDeviceInterface {
+	kind: string
+	iface: string
+	network?: number
+	lastSeen: string
+	frameCount: number
+}
+
+/** Live status snapshot for a device — populated when the device's agent
+ *  has been heard on NATS since the server started. */
+export interface LiveDeviceState {
+	lastSeen: string
+	agentVersion?: string
+	interfaces: LiveDeviceInterface[]
+}
+
+/** Persistent device record. `id` is the server-assigned UUID; `agentId`
+ *  is the stable identifier the device's agent publishes under. */
+export interface DeviceRecord {
+	id: string
+	agentId: string
+	name: string
+	description?: string
+	vehicleId?: string
+	vehicleName?: string
+	fleetId?: string
+	fleetName?: string
+	createdAt: string
+	updatedAt: string
+	live?: LiveDeviceState
+}
+
+interface RawLiveDeviceFrame {
+	device_id: string
+	kind: string
+	iface: string
+	timestamp_secs: number
+	timestamp_nanos: number
+	network: number
+	frame_type: number
+	body_hex: string
+	can?: {
+		arb_id: number
+		extended: boolean
+		error: boolean
+		remote: boolean
+		fd: boolean
+		received: boolean
+		brs: boolean
+		esi: boolean
+		data_hex: string
+	}
+}
+
+interface RawLiveDeviceInterface {
+	kind: string
+	iface: string
+	network?: number
+	lastSeen: string
+	frameCount: number
+}
+
+interface RawLiveDeviceState {
+	lastSeen: string
+	agentVersion?: string
+	interfaces: RawLiveDeviceInterface[]
+}
+
+interface RawDeviceRecord {
+	id: string
+	agentId: string
+	name: string
+	description?: string
+	vehicleId?: string
+	vehicleName?: string
+	fleetId?: string
+	fleetName?: string
+	createdAt: string
+	updatedAt: string
+	live?: RawLiveDeviceState
+}
+
+function normalizeDeviceRecord(raw: RawDeviceRecord): DeviceRecord {
+	return {
+		id: raw.id,
+		agentId: raw.agentId,
+		name: raw.name,
+		description: raw.description,
+		vehicleId: raw.vehicleId,
+		vehicleName: raw.vehicleName,
+		fleetId: raw.fleetId,
+		fleetName: raw.fleetName,
+		createdAt: raw.createdAt,
+		updatedAt: raw.updatedAt,
+		live: raw.live
+			? {
+				lastSeen: raw.live.lastSeen,
+				agentVersion: raw.live.agentVersion,
+				interfaces: raw.live.interfaces.map((iface) => ({
+					kind: iface.kind,
+					iface: iface.iface,
+					network: iface.network,
+					lastSeen: iface.lastSeen,
+					frameCount: iface.frameCount,
+				})),
+			}
+			: undefined,
+	}
+}
+
+function normalizeLiveDeviceFrame(raw: RawLiveDeviceFrame): LiveDeviceFrame {
+	return {
+		deviceId: raw.device_id,
+		kind: raw.kind,
+		iface: raw.iface,
+		timestampSecs: raw.timestamp_secs,
+		timestampNanos: raw.timestamp_nanos,
+		network: raw.network,
+		frameType: raw.frame_type,
+		bodyHex: raw.body_hex,
+		can: raw.can
+			? {
+				arbId: raw.can.arb_id,
+				extended: raw.can.extended,
+				error: raw.can.error,
+				remote: raw.can.remote,
+				fd: raw.can.fd,
+				received: raw.can.received,
+				brs: raw.can.brs,
+				esi: raw.can.esi,
+				dataHex: raw.can.data_hex,
+			}
+			: undefined,
+	}
+}
+
+export interface CreateDeviceRequest {
+	agentId: string
+	name: string
+	description?: string
+	vehicleId?: string
+}
+
+export interface UpdateDeviceRequest {
+	name: string
+	description?: string
+}
+
+/** Fetch all persistent devices visible to the current user, with the
+ *  most recent live status merged in when available. */
+export async function listDevices(): Promise<DeviceRecord[]> {
+	const response = await fetch(`${getApiBaseUrl()}/devices`, {
+		method: 'GET',
+		headers: buildHeaders(),
+	})
+	if (!response.ok) {
+		throw new Error(`Failed to list devices: ${response.status} ${response.statusText}`)
+	}
+	const raw = (await response.json()) as RawDeviceRecord[]
+	return raw.map(normalizeDeviceRecord)
+}
+
+/** Fetch a single device by its server-assigned UUID. */
+export async function getDevice(deviceId: string): Promise<DeviceRecord> {
+	const response = await fetch(
+		`${getApiBaseUrl()}/devices/${encodeURIComponent(deviceId)}`,
+		{ method: 'GET', headers: buildHeaders() },
+	)
+	if (!response.ok) {
+		throw new Error(`Failed to load device: ${response.status} ${response.statusText}`)
+	}
+	return normalizeDeviceRecord((await response.json()) as RawDeviceRecord)
+}
+
+/** Register a new device. `agentId` must be globally unique and match the
+ *  identifier the device's agent publishes on NATS. */
+export async function createDevice(request: CreateDeviceRequest): Promise<DeviceRecord> {
+	const response = await fetch(`${getApiBaseUrl()}/devices`, {
+		method: 'POST',
+		headers: { ...buildHeaders(), 'content-type': 'application/json' },
+		body: JSON.stringify(request),
+	})
+	if (!response.ok) {
+		throw new Error(`Failed to create device: ${response.status} ${response.statusText}`)
+	}
+	return normalizeDeviceRecord((await response.json()) as RawDeviceRecord)
+}
+
+/** Update a device's display metadata (name + description). Use
+ *  {@link assignDeviceToVehicle} to change vehicle assignment. */
+export async function updateDevice(
+	deviceId: string,
+	request: UpdateDeviceRequest,
+): Promise<DeviceRecord> {
+	const response = await fetch(
+		`${getApiBaseUrl()}/devices/${encodeURIComponent(deviceId)}`,
+		{
+			method: 'PUT',
+			headers: { ...buildHeaders(), 'content-type': 'application/json' },
+			body: JSON.stringify(request),
+		},
+	)
+	if (!response.ok) {
+		throw new Error(`Failed to update device: ${response.status} ${response.statusText}`)
+	}
+	return normalizeDeviceRecord((await response.json()) as RawDeviceRecord)
+}
+
+/** Assign the device to a vehicle, or pass `null` to remove the
+ *  assignment. Caller must have write access on the target vehicle. */
+export async function assignDeviceToVehicle(
+	deviceId: string,
+	vehicleId: string | null,
+): Promise<DeviceRecord> {
+	const response = await fetch(
+		`${getApiBaseUrl()}/devices/${encodeURIComponent(deviceId)}/vehicle`,
+		{
+			method: 'PUT',
+			headers: { ...buildHeaders(), 'content-type': 'application/json' },
+			body: JSON.stringify({ vehicleId }),
+		},
+	)
+	if (!response.ok) {
+		throw new Error(`Failed to assign device: ${response.status} ${response.statusText}`)
+	}
+	return normalizeDeviceRecord((await response.json()) as RawDeviceRecord)
+}
+
+/** Permanently remove a device record. Live frames continue to be
+ *  observed but will be unattributed until re-registered. */
+export async function deleteDevice(deviceId: string): Promise<void> {
+	const response = await fetch(
+		`${getApiBaseUrl()}/devices/${encodeURIComponent(deviceId)}`,
+		{ method: 'DELETE', headers: buildHeaders() },
+	)
+	if (!response.ok) {
+		throw new Error(`Failed to delete device: ${response.status} ${response.statusText}`)
+	}
+}
+
+/**
+ * Build the WebSocket URL for streaming live frames from one device.
+ *
+ * `interfaces` is an optional filter of `<kind>:<iface>` pairs (e.g.
+ * `[['can', 'can0'], ['eth', 'eth0']]`); when omitted the client receives
+ * every interface on the device.
+ */
+export function buildLiveDeviceWebSocketUrl(
+	deviceId: string,
+	interfaces?: ReadonlyArray<readonly [string, string]>,
+) {
+	const url = new URL(getApiBaseUrl())
+	url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+	url.pathname = `${url.pathname.replace(/\/$/, '')}/devices/${encodeURIComponent(deviceId)}/live/ws`
+	url.search = ''
+
+	if (interfaces && interfaces.length > 0) {
+		url.searchParams.set(
+			'interfaces',
+			interfaces.map(([kind, iface]) => `${kind}:${iface}`).join(','),
+		)
+	}
+	const token = getAuthToken()
+	if (token) {
+		url.searchParams.set('accessToken', token)
+	}
+	return url.toString()
+}
+
+/**
+ * Open a WebSocket subscription to live frames from one device. Returns a
+ * disposer that closes the socket.
+ */
+export function subscribeLiveDeviceFrames(
+	deviceId: string,
+	options: {
+		interfaces?: ReadonlyArray<readonly [string, string]>
+		onFrame: (frame: LiveDeviceFrame) => void
+		onError?: (error: Event | Error) => void
+		onClose?: () => void
+	},
+): () => void {
+	const url = buildLiveDeviceWebSocketUrl(deviceId, options.interfaces)
+	const socket = new WebSocket(url)
+	socket.onmessage = (event) => {
+		if (typeof event.data !== 'string') return
+		try {
+			const raw = JSON.parse(event.data) as RawLiveDeviceFrame
+			options.onFrame(normalizeLiveDeviceFrame(raw))
+		} catch (err) {
+			options.onError?.(err instanceof Error ? err : new Error(String(err)))
+		}
+	}
+	socket.onerror = (event) => options.onError?.(event)
+	socket.onclose = () => options.onClose?.()
+
+	return () => {
+		if (
+			socket.readyState === WebSocket.OPEN ||
+			socket.readyState === WebSocket.CONNECTING
+		) {
+			socket.close()
+		}
+	}
+}
+
 function buildHeaders(contentType?: string) {
 	const headers = new Headers()
 	if (contentType) {

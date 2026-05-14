@@ -39,6 +39,8 @@ indexmap = { version = "2", features = ["serde"] }
 utoipa-scalar = "0.3.0"
 tempfile = "3.23.0"
 uuid = { version = "1.18.1", features = ["v4", "serde"] }
+async-nats = "0.35"
+futures-util.workspace = true
 
 [dependencies.binary_parser]
 path = "../../../crates/binary_parser"

@@ -1,0 +1,12 @@
+# Host-local ledger written by flash-pi-headless.sh — contains operator
+# identity / timestamps for every device flashed on this machine. Keep out
+# of source control; share via a private repo / internal share if needed.
+flashed-devices.jsonl
+.env
+logs/
+.image-cache/
+
+# Operator-local environment overrides for the flash scripts. May contain
+# Wi-Fi PSKs, Pi user passwords, provisioning tokens. Use .env.example as
+# the tracked template.
+.env

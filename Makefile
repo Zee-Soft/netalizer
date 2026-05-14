@@ -59,8 +59,12 @@ help:
 	@printf "  make migration-add s=<target> a=<name>  # create a new SQL migration pair\n"
 	@printf "  make migration-up s=<target>            # apply shared service migrations\n"
 	@printf "  make migration-down s=<target>          # rollback the latest shared migration\n"
-	@printf "\n"
-	@printf "Examples:\n"
+	@printf "\n"	@printf "Sub-Makefiles (forwarded):\n"
+	@printf "  make device-agent-help                    # list device-agent script targets\n"
+	@printf "  make device-agent-flash                   # flash an SD card via the device-agent scripts\n"
+	@printf "  make device-agent-flash-provisioned       # flash using the provisioning service\n"
+	@printf "  make device-agent <target> [VAR=value]    # forward any target to the device-agent Makefile\n"
+	@printf "\n"	@printf "Examples:\n"
 	@printf "  make service-list\n"
 	@printf "  make service-up s=netalizer-server\n"
 	@printf "  make service-down s=netalizer-server\n"
@@ -160,3 +164,37 @@ service-monitoring-up:
 .PHONY: service-monitoring-down
 service-monitoring-down:
 	$(SERVICE_MANAGER) down monitoring $(ENV)
+
+# -----------------------------------------------------------------------------
+# Sub-Makefile passthroughs
+#
+# Each entry below forwards to a Makefile that lives next to a particular
+# script/tool. Run `make <prefix>-help` to see the targets that sub-Makefile
+# exposes, or pass any of its targets/vars after the prefix, e.g.:
+#
+#   make device-agent flash BURN_DEVICE=/dev/disk4
+#   make device-agent-flash BURN_DEVICE=/dev/disk4
+#   make device-agent-help
+# -----------------------------------------------------------------------------
+
+DEVICE_AGENT_DIR := services/rust/netalizer-device-agent/scripts
+
+# When invoked as `make device-agent <target> [VAR=value]`, swallow the extra
+# goals so make does not try to build them at the root level.
+ifneq (,$(filter device-agent,$(MAKECMDGOALS)))
+DEVICE_AGENT_ARGS := $(filter-out device-agent,$(MAKECMDGOALS))
+$(eval $(DEVICE_AGENT_ARGS): ; @:)
+.PHONY: $(DEVICE_AGENT_ARGS)
+endif
+
+.PHONY: device-agent
+device-agent:
+	@$(MAKE) -C $(DEVICE_AGENT_DIR) $(DEVICE_AGENT_ARGS)
+
+.PHONY: device-agent-help device-agent-flash device-agent-flash-provisioned \
+        device-agent-ledger device-agent-env device-agent-check \
+        device-agent-init device-agent-burn device-agent-logs device-agent-log
+device-agent-help device-agent-flash device-agent-flash-provisioned \
+device-agent-ledger device-agent-env device-agent-check \
+device-agent-init device-agent-burn device-agent-logs device-agent-log:
+	@$(MAKE) -C $(DEVICE_AGENT_DIR) $(patsubst device-agent-%,%,$@)

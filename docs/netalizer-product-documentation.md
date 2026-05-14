@@ -13,11 +13,12 @@ Netalizer is a protocol-aware data analysis application for vehicle and network 
 At a product level it combines six major capabilities:
 
 1. Fleet and vehicle organization.
-2. Platform and protocol management.
-3. Built-in and user-managed protocol libraries.
-4. Capture ingestion for both message-oriented and signal-oriented data.
-5. Interactive message and signal analysis.
-6. Team and direct-access administration.
+2. Device registry (physical Netalizer agents in the field).
+3. Platform and protocol management.
+4. Built-in and user-managed protocol libraries.
+5. Capture ingestion for both message-oriented and signal-oriented data.
+6. Interactive message and signal analysis.
+7. Team and direct-access administration.
 
 The product is built from a React web application, a Rust HTTP API, PostgreSQL for metadata, S3-compatible object storage for large binary and cached data, and a set of Rust parsing crates that turn raw bytes into structured protocol messages and signals.
 
@@ -39,7 +40,7 @@ The product is built from a React web application, a Rust HTTP API, PostgreSQL f
 
 Netalizer organizes work around two parallel structures:
 
-- Operational structure: fleets, vehicles, captures, teams, and grants.
+- Operational structure: fleets, vehicles, **devices**, captures, teams, and grants.
 - Decode structure: platforms, platform versions, global protocols, platform protocols, and built-in protocol definitions.
 
 In practice, a user creates a fleet and vehicle, associates the vehicle with a platform and optionally a platform version, uploads or edits protocol definitions for that platform, uploads captures for a vehicle, and then opens those captures in either the Messages or Signals analysis workspace.
@@ -93,8 +94,50 @@ Important behavior:
 
 - captures attach to vehicles
 - vehicles can resolve platform and platform version context for protocol selection
+- vehicles can have one or more **devices** (physical Netalizer agents) assigned to them
 - capture rows show capture kind (`message` or `signal`)
 - opening a capture opens a per-capture WebSocket analysis session and persists session metadata in browser storage
+
+### 2. Devices
+
+The Devices area is the **fleet of physical capture units**. A *device* is
+the Raspberry-Pi-based hardware running
+[`netalizer-device-agent`](../services/rust/netalizer-device-agent/README.md):
+it taps one or more CAN, Ethernet, LIN, … networks and re-publishes every
+frame it sees onto the central NATS cluster.
+
+Users can:
+
+- register a device by its stable `agentId` (matches the
+  `--device-id` flag the agent publishes under)
+- give it a human-readable name and description
+- assign or unassign a device to a vehicle
+- see live status (online/offline, last-seen, per-interface frame counts)
+  merged in from the in-memory `LiveSource` (driven by NATS heartbeats)
+- delete the persistent record (live traffic continues but is
+  unattributed until re-registered)
+
+Primary frontend entry points:
+
+- `apps/web/netalizer/src/pages/devices-page.tsx` — top-level admin view of
+  every device the caller can see
+- `apps/web/netalizer/src/features/devices/components/devices-list.tsx` —
+  reusable list/CRUD component. The vehicle detail panel in
+  `fleets-page.tsx` embeds the same component filtered to the current
+  vehicle.
+
+Important behavior:
+
+- the persistent record is the source of truth — device records survive
+  even when the agent is offline
+- live status is a transient overlay populated from NATS
+  `netalizer.device.<id>.heartbeat`
+- assigning a device to a vehicle requires write access on that vehicle;
+  the dedicated `PUT /devices/{id}/vehicle` endpoint enforces this and
+  accepts an explicit `null` to unassign
+- the WebSocket `GET /devices/{id}/live/ws` accepts the device's UUID and
+  internally resolves it to the `agentId` used on NATS, so the client
+  never has to know the agent's stable string id
 
 ### 2. Platforms And Protocols
 
@@ -246,6 +289,7 @@ The web app route tree is defined in `apps/web/netalizer/src/App.tsx`.
 ```mermaid
 flowchart TD
   Root[Root route slash] --> Fleets[Fleets route slash fleets]
+  Root --> Devices[Devices route slash devices]
   Root --> Platforms[Platforms route slash platforms]
   Platforms --> PlatformsIndex[Platforms index route]
   Platforms --> ProtocolEditor[Platforms editor route]
@@ -264,6 +308,7 @@ Resolved route paths:
 
 - `/`
 - `/fleets`
+- `/devices`
 - `/platforms`
 - `/platforms/editor`
 - `/messages`
@@ -285,6 +330,22 @@ Resolved route paths:
 3. Create a fleet.
 4. Create a vehicle in that fleet.
 5. Associate the vehicle with a platform and optionally a platform version.
+
+### Workflow A.1: Provision And Register A Device
+
+1. Image the Raspberry Pi headlessly with the scripts in
+   `services/rust/netalizer-device-agent/scripts/` (`flash-pi-headless.sh`
+   on the host; `setup-waveshare-2ch-canfd.sh` + `setup-pi-ap.sh` run
+   automatically on first boot).
+2. Boot the Pi. It comes up with `can0`/`can1` configured, a Wi-Fi AP for
+   in-vehicle technicians (`uap0`), and the device agent connected to the
+   local NATS leaf.
+3. In the web UI, open `/devices` and click **Register**.
+4. Enter the device's `agentId` (the `--device-id` the agent published —
+   defaults to the Pi's hostname), a display name, and optionally pick a
+   vehicle to assign it to.
+5. The device appears in the list with a live status badge as soon as its
+   first heartbeat reaches the server.
 
 ### Workflow B: Add Protocol Logic
 
@@ -332,6 +393,7 @@ erDiagram
   PLATFORM ||--o{ PROTOCOL_DATABASE : owns
   PLATFORM_VERSION ||--o{ PROTOCOL_DATABASE : snapshots
   VEHICLE ||--o{ CAPTURE : receives
+  VEHICLE ||--o{ DEVICE : assigned_to
   TEAM ||--o{ TEAM_MEMBER : has
   FLEET ||--o{ FLEET_USER_GRANT : grants
   FLEET ||--o{ FLEET_TEAM_GRANT : grants
@@ -384,6 +446,14 @@ erDiagram
     string id
     string file_name
     string capture_kind
+    string vehicle_id
+  }
+  DEVICE {
+    string id
+    string owner_user_id
+    string agent_id
+    string name
+    string description
     string vehicle_id
   }
   TEAM {

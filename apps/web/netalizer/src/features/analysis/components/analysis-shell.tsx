@@ -1,4 +1,4 @@
-import { CarFront, FileArchive, FileUp, Network, Rows3, Settings2, Waves } from "lucide-react";
+import { CarFront, Cpu, FileArchive, FileUp, Network, Rows3, Settings2, Waves } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -11,7 +11,7 @@ function formatBytes(bytes?: number | null) {
 }
 
 type AnalysisShellProps = {
-  active: "messages" | "signals" | "fleets" | "platforms" | "settings";
+  active: "messages" | "signals" | "fleets" | "devices" | "platforms" | "settings";
   capture?: {
     fileName: string;
     fileSize: number;
@@ -25,6 +25,7 @@ type AnalysisShellProps = {
 
 const navItems = [
   { key: "fleets", to: "/fleets", label: "Fleet", icon: CarFront },
+  { key: "devices", to: "/devices", label: "Devices", icon: Cpu },
   { key: "platforms", to: "/platforms", label: "Platforms", icon: FileArchive },
   { key: "messages", to: "/messages", label: "Messages", icon: Rows3 },
   { key: "signals", to: "/signals", label: "Signals", icon: Waves },

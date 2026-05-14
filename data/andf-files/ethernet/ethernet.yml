@@ -3,9 +3,47 @@ name: Ethernet
 hooks:
   - expression: frame.type == 3
     location: frame.payload
-    decoding: Ethernet
+    decoding: ETH_Frame
 
 decodings:
+  # Outer wrapper sitting inside `frame.payload` for type==Ethernet. Splits
+  # capture-time metadata (added by the producer, e.g. the Netalizer Probe
+  # agent) from the actual on-wire L2 Ethernet frame. New metadata fields
+  # (link speed, capture direction, VLAN-stripped flag, …) should be added
+  # to `EthernetMeta` so the L2 `Ethernet` decoding stays a pure mirror of
+  # IEEE 802.3.
+  ETH_Frame:
+    name: ETH_Frame
+    tag: eth_frame
+    type: group
+    fields:
+      - name: meta
+        tag: meta
+        extend: EthernetMeta
+      - name: frame
+        tag: frame
+        extend: Ethernet
+        # Whatever bytes are left after meta belong to the L2 frame.
+        length: frame.payload:length - 8
+
+  # Capture metadata. Currently 1 byte; reserved bits are sized so the
+  # struct can grow without breaking the wire layout.
+  EthernetMeta:
+    name: EthernetMeta
+    tag: eth_meta
+    type: group
+    fields:
+      # The trailing 4 bytes of the L2 frame are the original IEEE 802.3
+      # FCS (CRC-32). Most software capture sources (libpcap on Linux, MF4
+      # ETH_Frame, …) deliver L2 frames *without* the FCS because the NIC
+      # has already validated and stripped it. Hardware taps and some
+      # BSD/macOS BPF captures keep it.
+      - name: fcs_present
+        tag: fcs_present
+        length: 1
+      - name: reserved
+        length: 7
+
   Ethernet:
     name: Ethernet
     tag: eth
@@ -26,9 +64,13 @@ decodings:
         tag: rawpayload
         aliases:
           - eth.payload
-        length: frame.payload:length - ( 48 + 48 + 16 + 32 )
+        # Subtract the L2 header (48 + 48 + 16) and the optional 32-bit FCS
+        # (only present when the sibling meta block sets fcs_present == 1).
+        length: ^.^.length - ( 48 + 48 + 16 + ^.^.meta.fcs_present * 32 )
         type: hook
       - name: Checksum
+        tag: fcs
+        enable: ^.^.meta.fcs_present == 1
         length: 32
 
   EtherType:

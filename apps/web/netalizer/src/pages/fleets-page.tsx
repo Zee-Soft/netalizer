@@ -11,6 +11,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AnalysisShell } from "@/features/analysis/components/analysis-shell";
+import { DevicesList } from "@/features/devices/components/devices-list";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -1089,6 +1090,10 @@ function VehicleDetail({
           );
         })
       )}
+
+      <div className="mt-4 border-t border-border">
+        <DevicesList vehicleId={vehicle.id} title="Devices on this vehicle" />
+      </div>
     </div>
   );
 }

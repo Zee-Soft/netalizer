@@ -207,6 +207,24 @@ pub struct DbVehiclePlatform {
     pub created_at: DateTime<Utc>,
 }
 
+/// Persistent record for a Netalizer Device. The `agent_id` field is the
+/// stable string identifier the device's agent publishes on NATS subjects
+/// (e.g. `lab-pi-1` in `netalizer.device.lab-pi-1.bus.…`).
+#[derive(Debug, Clone, FromRow)]
+pub struct DbDevice {
+    pub id: Uuid,
+    pub owner_user_id: Uuid,
+    pub agent_id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub vehicle_id: Option<Uuid>,
+    pub vehicle_name: Option<String>,
+    pub fleet_id: Option<Uuid>,
+    pub fleet_name: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
 impl Repository {
     pub async fn connect(database_url: &str) -> Result<Self> {
         let pool = PgPoolOptions::new()
@@ -2241,6 +2259,164 @@ impl Repository {
         .await?;
 
         Ok(membership)
+    }
+
+    // ────────────────────────────────────────────────────────────────────
+    // Devices
+    // ────────────────────────────────────────────────────────────────────
+
+    pub async fn create_device(
+        &self,
+        owner_user_id: Uuid,
+        agent_id: &str,
+        name: &str,
+        description: Option<&str>,
+        vehicle_id: Option<Uuid>,
+    ) -> Result<DbDevice> {
+        let inserted_id = sqlx::query_scalar::<_, Uuid>(
+            r#"
+            INSERT INTO device (
+                owner_user_id, agent_id, name, description, vehicle_id
+            )
+            VALUES ($1, $2, $3, $4, $5)
+            RETURNING id
+            "#,
+        )
+        .bind(owner_user_id)
+        .bind(agent_id)
+        .bind(name)
+        .bind(description)
+        .bind(vehicle_id)
+        .fetch_one(&self.pool)
+        .await?;
+
+        self.get_device(inserted_id, owner_user_id)
+            .await?
+            .context("Created device row was not found")
+    }
+
+    pub async fn list_devices_for_user(&self, user_id: Uuid) -> Result<Vec<DbDevice>> {
+        let devices = sqlx::query_as::<_, DbDevice>(
+            r#"
+            SELECT
+                d.id,
+                d.owner_user_id,
+                d.agent_id,
+                d.name,
+                d.description,
+                d.vehicle_id,
+                v.name AS vehicle_name,
+                v.fleet_id AS fleet_id,
+                f.name AS fleet_name,
+                d.created_at,
+                d.updated_at
+            FROM device d
+            LEFT JOIN vehicle v ON v.id = d.vehicle_id
+            LEFT JOIN fleet f ON f.id = v.fleet_id
+            WHERE d.owner_user_id = $1
+            ORDER BY d.created_at DESC
+            "#,
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(devices)
+    }
+
+    pub async fn get_device(&self, device_id: Uuid, user_id: Uuid) -> Result<Option<DbDevice>> {
+        let device = sqlx::query_as::<_, DbDevice>(
+            r#"
+            SELECT
+                d.id,
+                d.owner_user_id,
+                d.agent_id,
+                d.name,
+                d.description,
+                d.vehicle_id,
+                v.name AS vehicle_name,
+                v.fleet_id AS fleet_id,
+                f.name AS fleet_name,
+                d.created_at,
+                d.updated_at
+            FROM device d
+            LEFT JOIN vehicle v ON v.id = d.vehicle_id
+            LEFT JOIN fleet f ON f.id = v.fleet_id
+            WHERE d.id = $1 AND d.owner_user_id = $2
+            "#,
+        )
+        .bind(device_id)
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(device)
+    }
+
+    /// Update a device's metadata. Pass `Some(None)` to clear `vehicle_id`,
+    /// `None` to leave it unchanged. Same convention for `name` and
+    /// `description`.
+    pub async fn update_device(
+        &self,
+        device_id: Uuid,
+        owner_user_id: Uuid,
+        name: Option<&str>,
+        description: Option<Option<&str>>,
+        vehicle_id: Option<Option<Uuid>>,
+    ) -> Result<Option<DbDevice>> {
+        let updated_id = sqlx::query_scalar::<_, Uuid>(
+            r#"
+            UPDATE device
+            SET
+                name        = COALESCE($3, name),
+                description = CASE
+                                WHEN $4::boolean THEN $5
+                                ELSE description
+                              END,
+                vehicle_id  = CASE
+                                WHEN $6::boolean THEN $7
+                                ELSE vehicle_id
+                              END,
+                updated_at  = now()
+            WHERE id = $1 AND owner_user_id = $2
+            RETURNING id
+            "#,
+        )
+        .bind(device_id)
+        .bind(owner_user_id)
+        .bind(name)
+        .bind(description.is_some())
+        .bind(description.flatten())
+        .bind(vehicle_id.is_some())
+        .bind(vehicle_id.flatten())
+        .fetch_optional(&self.pool)
+        .await?;
+
+        match updated_id {
+            Some(id) => self.get_device(id, owner_user_id).await,
+            None => Ok(None),
+        }
+    }
+
+    pub async fn delete_device(&self, device_id: Uuid, owner_user_id: Uuid) -> Result<bool> {
+        let rows = sqlx::query(
+            r#"
+            DELETE FROM device
+            WHERE id = $1 AND owner_user_id = $2
+            "#,
+        )
+        .bind(device_id)
+        .bind(owner_user_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(rows.rows_affected() > 0)
+    }
+
+    pub async fn device_agent_id_taken(&self, agent_id: &str) -> Result<bool> {
+        let exists: (bool,) =
+            sqlx::query_as("SELECT EXISTS(SELECT 1 FROM device WHERE agent_id = $1)")
+                .bind(agent_id)
+                .fetch_one(&self.pool)
+                .await?;
+        Ok(exists.0)
     }
 }
 

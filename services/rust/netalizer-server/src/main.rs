@@ -1,5 +1,6 @@
 pub(crate) mod auth;
 pub(crate) mod config;
+pub(crate) mod live_source;
 pub(crate) mod repository;
 pub(crate) mod response;
 pub(crate) mod source;
@@ -35,15 +36,18 @@ use indexmap::IndexMap;
 use message_parser::MessageParser;
 use protocol_to_hook::{ExpressionValue, gen_expression, validate_expression};
 use repository::{
-    CaptureDecodeSectorWrite, DbCapture, DbCaptureDecodeSector, DbFleet, DbGlobalProtocol,
-    DbGroupMember, DbGroupMembership, DbProtocolDatabase, DbScopedTeamAccess, DbScopedUserAccess,
-    DbUser, DbVehicle, DbVehiclePlatform, DbVehiclePlatformVersion, Repository, ScopedAccessPolicy,
+    CaptureDecodeSectorWrite, DbCapture, DbCaptureDecodeSector, DbDevice, DbFleet,
+    DbGlobalProtocol, DbGroupMember, DbGroupMembership, DbProtocolDatabase, DbScopedTeamAccess,
+    DbScopedUserAccess, DbUser, DbVehicle, DbVehiclePlatform, DbVehiclePlatformVersion, Repository,
+    ScopedAccessPolicy,
 };
 use response::{
-    AccessPolicyDto, AddGroupMemberRequestDto, AddTeamMemberRequestDto, CaptureGroupGrantDto,
-    CaptureRecordDto, CreateFleetRequestDto, CreateGroupRequestDto, CreatePlatformRequestDto,
+    AccessPolicyDto, AddGroupMemberRequestDto, AddTeamMemberRequestDto,
+    AssignDeviceVehicleRequestDto, CaptureGroupGrantDto, CaptureRecordDto, CreateDeviceRequestDto,
+    CreateFleetRequestDto, CreateGroupRequestDto, CreatePlatformRequestDto,
     CreatePlatformVersionRequestDto, CreateTeamRequestDto, CreateVehicleRequestDto,
-    ErrorResponseDto, EvaluateCaptureSignalPointDto, EvaluateCaptureSignalRequestDto,
+    DeviceLiveInterfaceDto, DeviceLiveStateDto, DeviceRecordDto, ErrorResponseDto,
+    EvaluateCaptureSignalPointDto, EvaluateCaptureSignalRequestDto,
     EvaluateCaptureSignalResponseDto, EvaluateExpressionRequestDto, EvaluateExpressionResponseDto,
     EvaluateSignalPointDto, EvaluateSignalRequestDto, EvaluateSignalResponseDto,
     ExpressionFilterMessageDto, FleetRecordDto, GlobalProtocolRecordDto,
@@ -52,10 +56,10 @@ use response::{
     ParsedCaptureDto, ParsedCaptureMessagesPageDto, ParsedMessageDto, PermissionLevelDto,
     ProtocolDatabaseRecordDto, ProtocolSummaryDto, ScopedTeamAccessDto, ScopedUserAccessDto,
     ShareCaptureWithGroupRequestDto, SignalNodeDto, SignalValueDto, TeamDto, TeamMemberDto,
-    UpdatePlatformVersionRequestDto, UploadCaptureResponseDto, UploadGlobalProtocolRequestDto,
-    UploadGlobalProtocolResponseDto, UploadProtocolDatabaseRequestDto,
-    UploadProtocolDatabaseResponseDto, VehicleContextResponseDto, VehiclePlatformRecordDto,
-    VehiclePlatformVersionRecordDto, VehicleRecordDto,
+    UpdateDeviceRequestDto, UpdatePlatformVersionRequestDto,
+    UploadCaptureResponseDto, UploadGlobalProtocolRequestDto, UploadGlobalProtocolResponseDto,
+    UploadProtocolDatabaseRequestDto, UploadProtocolDatabaseResponseDto, VehicleContextResponseDto,
+    VehiclePlatformRecordDto, VehiclePlatformVersionRecordDto, VehicleRecordDto,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -75,6 +79,7 @@ struct AppState {
     auth: Arc<AuthService>,
     decode_sector_size: usize,
     dev_auth_subject: Option<String>,
+    live_source: live_source::LiveSource,
 }
 
 #[derive(OpenApi)]
@@ -180,7 +185,13 @@ struct AppState {
         GrantScopedTeamAccessRequestDto,
         ScopedTeamAccessDto,
         ShareCaptureWithGroupRequestDto,
-        CaptureGroupGrantDto
+        CaptureGroupGrantDto,
+        DeviceRecordDto,
+        DeviceLiveStateDto,
+        DeviceLiveInterfaceDto,
+        CreateDeviceRequestDto,
+        UpdateDeviceRequestDto,
+        AssignDeviceVehicleRequestDto
     )),
     tags(
         (
@@ -432,6 +443,10 @@ async fn main() -> Result<()> {
     let repository = Arc::new(Repository::connect(&config.database_url).await?);
     let storage = Arc::new(CaptureStorage::new(&config.s3)?);
     let auth = Arc::new(AuthService::new(config.keycloak));
+    let live_source =
+        live_source::LiveSource::start(config.nats_url.as_deref(), &config.nats_subject_prefix)
+            .await
+            .context("failed to start live source")?;
 
     let state = AppState {
         protocol_root: Arc::new(config.protocol_root.clone()),
@@ -440,6 +455,7 @@ async fn main() -> Result<()> {
         auth,
         decode_sector_size: config.decode_sector_size,
         dev_auth_subject: config.dev_auth_subject,
+        live_source,
     };
 
     let app = Router::new()
@@ -545,6 +561,16 @@ async fn main() -> Result<()> {
             "/teams/:team_id/members",
             axum::routing::post(add_team_member),
         )
+        .route("/devices", get(list_devices).post(create_device))
+        .route(
+            "/devices/:device_id",
+            get(get_device).put(update_device).delete(delete_device),
+        )
+        .route(
+            "/devices/:device_id/vehicle",
+            axum::routing::put(assign_device_vehicle),
+        )
+        .route("/devices/:device_id/live/ws", get(device_live_socket))
         .layer(DefaultBodyLimit::max(1024 * 1024 * 1024))
         .layer(CorsLayer::permissive())
         .with_state(state);
@@ -5302,6 +5328,340 @@ fn message_matches_filters(
     }
 
     true
+}
+
+// ---------------------------------------------------------------------------
+// Devices: persistent registry + live websocket bridge
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+struct DeviceLiveQuery {
+    #[serde(rename = "accessToken")]
+    access_token: Option<String>,
+    /// Optional comma-separated list of `<kind>:<iface>` filters. When set,
+    /// only frames matching one of the entries are forwarded to the client.
+    #[serde(default)]
+    interfaces: Option<String>,
+}
+
+/// List the persistent device records visible to the caller, merging in
+/// the most recent live status (heartbeat + bus traffic) when the device
+/// has been observed since the server started.
+async fn list_devices(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<Json<Vec<DeviceRecordDto>>> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let devices = state
+        .repository
+        .list_devices_for_user(current_user.record.id)
+        .await
+        .map_err(internal_error)?;
+    let live = state.live_source.devices().await;
+    let mut live_by_id: std::collections::HashMap<String, _> = live
+        .into_iter()
+        .map(|snap| (snap.device_id.clone(), snap))
+        .collect();
+
+    Ok(Json(
+        devices
+            .iter()
+            .map(|d| map_device_record(d, live_by_id.remove(&d.agent_id)))
+            .collect(),
+    ))
+}
+
+async fn create_device(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<CreateDeviceRequestDto>,
+) -> ApiResult<impl IntoResponse> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let agent_id = require_non_empty_text(&request.agent_id, "agentId")?;
+    let name = require_non_empty_text(&request.name, "name")?;
+    let description = request
+        .description
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+
+    let vehicle_id = match request.vehicle_id.as_deref() {
+        Some(v) if !v.is_empty() => {
+            let id = parse_uuid_value(v, "vehicleId")?;
+            ensure_user_can_assign_vehicle(&state, id, current_user.record.id).await?;
+            Some(id)
+        }
+        _ => None,
+    };
+
+    if state
+        .repository
+        .device_agent_id_taken(agent_id)
+        .await
+        .map_err(internal_error)?
+    {
+        return Err(bad_request_error(format!(
+            "A device with agentId {agent_id:?} is already registered"
+        )));
+    }
+
+    let device = state
+        .repository
+        .create_device(
+            current_user.record.id,
+            agent_id,
+            name,
+            description,
+            vehicle_id,
+        )
+        .await
+        .map_err(internal_error)?;
+
+    Ok((StatusCode::CREATED, Json(map_device_record(&device, None))))
+}
+
+async fn get_device(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(device_id): AxumPath<Uuid>,
+) -> ApiResult<Json<DeviceRecordDto>> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let device = state
+        .repository
+        .get_device(device_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Device was not found"))?;
+    let live = state
+        .live_source
+        .devices()
+        .await
+        .into_iter()
+        .find(|s| s.device_id == device.agent_id);
+    Ok(Json(map_device_record(&device, live)))
+}
+
+async fn update_device(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(device_id): AxumPath<Uuid>,
+    Json(request): Json<UpdateDeviceRequestDto>,
+) -> ApiResult<Json<DeviceRecordDto>> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let name = require_non_empty_text(&request.name, "name")?;
+    let description: Option<&str> = request
+        .description
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+    let updated = state
+        .repository
+        .update_device(
+            device_id,
+            current_user.record.id,
+            Some(name),
+            Some(description),
+            None,
+        )
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Device was not found"))?;
+    Ok(Json(map_device_record(&updated, None)))
+}
+
+async fn delete_device(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(device_id): AxumPath<Uuid>,
+) -> ApiResult<StatusCode> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+    let deleted = state
+        .repository
+        .delete_device(device_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?;
+    if !deleted {
+        return Err(not_found_error("Device was not found"));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Assign the device to a vehicle, or pass `vehicleId: null` to remove the
+/// assignment. The caller must have write access on the target vehicle.
+async fn assign_device_vehicle(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(device_id): AxumPath<Uuid>,
+    Json(request): Json<AssignDeviceVehicleRequestDto>,
+) -> ApiResult<Json<DeviceRecordDto>> {
+    let current_user = require_authenticated_user(&headers, &state).await?;
+
+    let vehicle_id = match request.vehicle_id.as_deref() {
+        Some(v) if !v.is_empty() => {
+            let id = parse_uuid_value(v, "vehicleId")?;
+            ensure_user_can_assign_vehicle(&state, id, current_user.record.id).await?;
+            Some(id)
+        }
+        _ => None,
+    };
+
+    let updated = state
+        .repository
+        .update_device(
+            device_id,
+            current_user.record.id,
+            None,
+            None,
+            Some(vehicle_id),
+        )
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Device was not found"))?;
+    Ok(Json(map_device_record(&updated, None)))
+}
+
+async fn ensure_user_can_assign_vehicle(
+    state: &AppState,
+    vehicle_id: Uuid,
+    user_id: Uuid,
+) -> ApiResult<()> {
+    let can = state
+        .repository
+        .user_can_write_vehicle(vehicle_id, user_id)
+        .await
+        .map_err(internal_error)?;
+    if !can {
+        return Err(forbidden_error(
+            "You do not have permission to assign devices to this vehicle",
+        ));
+    }
+    Ok(())
+}
+
+fn map_device_record(
+    device: &DbDevice,
+    live: Option<live_source::LiveDeviceSnapshot>,
+) -> DeviceRecordDto {
+    DeviceRecordDto {
+        id: device.id.to_string(),
+        agent_id: device.agent_id.clone(),
+        name: device.name.clone(),
+        description: device.description.clone(),
+        vehicle_id: device.vehicle_id.map(|v| v.to_string()),
+        vehicle_name: device.vehicle_name.clone(),
+        fleet_id: device.fleet_id.map(|f| f.to_string()),
+        fleet_name: device.fleet_name.clone(),
+        created_at: device.created_at.to_rfc3339(),
+        updated_at: device.updated_at.to_rfc3339(),
+        live: live.map(|snap| DeviceLiveStateDto {
+            last_seen: snap.last_seen.to_rfc3339(),
+            agent_version: snap.agent_version,
+            interfaces: snap
+                .interfaces
+                .into_iter()
+                .map(|iface| DeviceLiveInterfaceDto {
+                    kind: iface.kind,
+                    iface: iface.iface,
+                    network: iface.network,
+                    last_seen: iface.last_seen.to_rfc3339(),
+                    frame_count: iface.frame_count,
+                })
+                .collect(),
+        }),
+    }
+}
+
+async fn device_live_socket(
+    ws: WebSocketUpgrade,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<DeviceLiveQuery>,
+    AxumPath(device_id): AxumPath<Uuid>,
+) -> ApiResult<Response> {
+    let current_user =
+        require_authenticated_user_with_token(&headers, &state, query.access_token.as_deref())
+            .await?;
+
+    let device = state
+        .repository
+        .get_device(device_id, current_user.record.id)
+        .await
+        .map_err(internal_error)?
+        .ok_or_else(|| not_found_error("Device was not found"))?;
+
+    let receiver = state
+        .live_source
+        .subscribe_device(&device.agent_id)
+        .await
+        .map_err(|err| not_found_error(err.to_string()))?;
+
+    let filters: Option<Vec<(String, String)>> = query.interfaces.as_ref().map(|raw| {
+        raw.split(',')
+            .filter_map(|item| {
+                let item = item.trim();
+                if item.is_empty() {
+                    return None;
+                }
+                let (kind, iface) = item.split_once(':')?;
+                Some((kind.to_string(), iface.to_string()))
+            })
+            .collect()
+    });
+
+    Ok(ws.on_upgrade(move |socket| handle_device_live_socket(socket, receiver, filters)))
+}
+
+async fn handle_device_live_socket(
+    mut socket: WebSocket,
+    mut receiver: tokio::sync::broadcast::Receiver<live_source::LiveFrame>,
+    filters: Option<Vec<(String, String)>>,
+) {
+    loop {
+        tokio::select! {
+            recv = receiver.recv() => {
+                match recv {
+                    Ok(frame) => {
+                        if let Some(filters) = filters.as_ref()
+                            && !filters
+                                .iter()
+                                .any(|(k, i)| k == &frame.kind && i == &frame.iface)
+                        {
+                            continue;
+                        }
+                        let payload = match serde_json::to_string(&frame) {
+                            Ok(p) => p,
+                            Err(err) => {
+                                log::warn!("device live: serialize frame failed: {err}");
+                                continue;
+                            }
+                        };
+                        if socket.send(Message::Text(payload)).await.is_err() {
+                            return;
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
+                        log::warn!("device live: subscriber lagged by {n} frames");
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                }
+            }
+            inbound = socket.recv() => {
+                match inbound {
+                    Some(Ok(Message::Close(_))) | None => return,
+                    Some(Ok(Message::Ping(p))) => {
+                        if socket.send(Message::Pong(p)).await.is_err() {
+                            return;
+                        }
+                    }
+                    Some(Ok(_)) => {}
+                    Some(Err(err)) => {
+                        log::warn!("device live: socket error: {err}");
+                        return;
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

@@ -932,3 +932,114 @@ pub struct CreatePlatformRequestDto {
     #[serde(default)]
     pub description: Option<String>,
 }
+
+// ────────────────────────────────────────────────────────────────────────
+// Devices
+// ────────────────────────────────────────────────────────────────────────
+
+/// Per-interface live status reported by a Netalizer Device's heartbeat or
+/// observed bus traffic. Surfaced inside [`DeviceLiveStateDto`] so the UI
+/// can render which channels are flowing without a separate API call.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceLiveInterfaceDto {
+    #[schema(example = "can")]
+    pub kind: String,
+    #[schema(example = "can0")]
+    pub iface: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub network: Option<u8>,
+    #[schema(example = "2026-05-09T17:14:02.000000000+00:00")]
+    pub last_seen: String,
+    #[schema(example = 12345)]
+    pub frame_count: u64,
+}
+
+/// Live status for a Netalizer Device, populated from the in-memory
+/// [`live_source`] registry (heartbeats + bus traffic). `null` on the
+/// parent record means the device has not been heard from yet.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceLiveStateDto {
+    #[schema(example = "2026-05-09T17:14:02.000000000+00:00")]
+    pub last_seen: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "0.1.0")]
+    pub agent_version: Option<String>,
+    #[serde(default)]
+    pub interfaces: Vec<DeviceLiveInterfaceDto>,
+}
+
+/// One persistent Netalizer Device record. Combines the registered metadata
+/// (name, vehicle assignment) with the most recent live status when the
+/// device has been heard from on NATS.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceRecordDto {
+    /// Persistent UUID for the device record.
+    #[schema(example = "8b8b32cb-2e02-4d27-9e9c-7b2d3a6c1dc1")]
+    pub id: String,
+    /// Stable identifier the device's agent publishes on NATS subjects
+    /// (the agent's `--device-id` flag).
+    #[schema(example = "lab-pi-1")]
+    pub agent_id: String,
+    #[schema(example = "Lab Pi #1")]
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Optional vehicle this device is currently wired to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vehicle_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vehicle_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fleet_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fleet_name: Option<String>,
+    #[schema(example = "2026-05-09T17:14:02.000000000+00:00")]
+    pub created_at: String,
+    #[schema(example = "2026-05-09T17:14:02.000000000+00:00")]
+    pub updated_at: String,
+    /// Optional live snapshot when the device has been observed since
+    /// the server started. `null` for devices that are merely registered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub live: Option<DeviceLiveStateDto>,
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateDeviceRequestDto {
+    /// Stable identifier the device's agent publishes under (matches the
+    /// agent's `--device-id`). Must be globally unique.
+    #[schema(example = "lab-pi-1")]
+    pub agent_id: String,
+    #[schema(example = "Lab Pi #1")]
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    /// Optional vehicle to assign the device to at creation time.
+    #[serde(default)]
+    pub vehicle_id: Option<String>,
+}
+
+/// Update a device's display metadata. Only `name` and `description` are
+/// editable here; vehicle assignment uses the dedicated
+/// `PUT /devices/{id}/vehicle` endpoint to keep its semantics explicit.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateDeviceRequestDto {
+    #[schema(example = "Lab Pi #1")]
+    pub name: String,
+    /// Pass `null` or an empty string to clear the description.
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+/// Assign or clear a device's vehicle. `vehicleId == null` removes the
+/// assignment.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AssignDeviceVehicleRequestDto {
+    #[serde(default)]
+    pub vehicle_id: Option<String>,
+}
