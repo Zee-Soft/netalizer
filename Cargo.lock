@@ -1837,25 +1837,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "netalizer_device_agent"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "async-nats",
- "async-trait",
- "clap",
- "env_logger",
- "futures-util",
- "log",
- "pcap",
- "serde",
- "serde_json",
- "socketcan 3.5.0",
- "thiserror 1.0.63",
- "tokio",
-]
-
-[[package]]
 name = "netalizer_provisioning"
 version = "0.1.0"
 dependencies = [

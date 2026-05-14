@@ -90,6 +90,12 @@ hooks:
 
 decodings:                     # Optional: named/reusable type definitions
   TypeName:
+    type: group
+    tag: <tag>
+    hidden: true               # Optional: when true on a decoding root referenced
+                               # by a hook, messages produced by that hook are
+                               # filtered from the messages list, signals catalog,
+                               # and protocol histogram. Defaults to false.
     ...
 
 variables:                     # Optional: same as decodings (alias)

@@ -56,8 +56,8 @@ use response::{
     ParsedCaptureDto, ParsedCaptureMessagesPageDto, ParsedMessageDto, PermissionLevelDto,
     ProtocolDatabaseRecordDto, ProtocolSummaryDto, ScopedTeamAccessDto, ScopedUserAccessDto,
     ShareCaptureWithGroupRequestDto, SignalNodeDto, SignalValueDto, TeamDto, TeamMemberDto,
-    UpdateDeviceRequestDto, UpdatePlatformVersionRequestDto,
-    UploadCaptureResponseDto, UploadGlobalProtocolRequestDto, UploadGlobalProtocolResponseDto,
+    UpdateDeviceRequestDto, UpdatePlatformVersionRequestDto, UploadCaptureResponseDto,
+    UploadGlobalProtocolRequestDto, UploadGlobalProtocolResponseDto,
     UploadProtocolDatabaseRequestDto, UploadProtocolDatabaseResponseDto, VehicleContextResponseDto,
     VehiclePlatformRecordDto, VehiclePlatformVersionRecordDto, VehicleRecordDto,
 };
@@ -4245,6 +4245,7 @@ fn decode_capture(
     let captured_frames = parse_capture_frames(file_bytes)?;
     let mut messages = Vec::new();
     let mut signal_formats = BTreeMap::new();
+    let hidden_tags = parser.hidden_protocol_tags();
 
     for (index, captured) in captured_frames.into_iter().enumerate() {
         let buffer = Arc::new(Buffer::new(Arc::new(captured.frame.clone())));
@@ -4254,8 +4255,15 @@ fn decode_capture(
         let Some(state) = result.read().ok() else {
             continue;
         };
-        let (message, message_formats) =
-            build_message_response(index, &captured.timestamp, captured.frame, &*state);
+        let Some((message, message_formats)) = build_message_response(
+            index,
+            &captured.timestamp,
+            captured.frame,
+            &*state,
+            hidden_tags,
+        ) else {
+            continue;
+        };
         merge_signal_formats(&mut signal_formats, &message_formats);
         messages.push(message);
     }
@@ -4282,7 +4290,8 @@ fn build_message_response(
     timestamp: &str,
     frame: Vec<u8>,
     state: &dyn ProcessedState,
-) -> (ParsedMessageDto, BTreeMap<String, String>) {
+    hidden_tags: &std::collections::HashSet<String>,
+) -> Option<(ParsedMessageDto, BTreeMap<String, String>)> {
     let mut ordered_signals = IndexMap::new();
     let mut signal_formats = BTreeMap::<String, String>::new();
 
@@ -4296,6 +4305,9 @@ fn build_message_response(
         if !is_visible_tag(tag_name) {
             continue;
         }
+        if is_hidden_tag(tag_name, hidden_tags) {
+            continue;
+        }
 
         if let Some(fmt) = variable.get_format() {
             signal_formats.insert(tag_name.to_string(), fmt.to_string());
@@ -4306,11 +4318,17 @@ fn build_message_response(
         }
     }
 
+    // If every signal was hidden (or there were none), drop the message entirely
+    // so hidden decodings don't surface as empty rows.
+    if ordered_signals.is_empty() {
+        return None;
+    }
+
     signal_formats = expand_signal_formats(&ordered_signals, &signal_formats);
     let protocol = infer_protocol(ordered_signals.keys().map(|key| key.as_str()));
     let signal_tree = build_signal_tree(&ordered_signals);
 
-    (
+    Some((
         ParsedMessageDto {
             id: format!("msg-{index}"),
             index,
@@ -4325,7 +4343,7 @@ fn build_message_response(
             signal_tree,
         },
         signal_formats,
-    )
+    ))
 }
 
 fn merge_signal_formats(target: &mut BTreeMap<String, String>, source: &BTreeMap<String, String>) {
@@ -4336,6 +4354,16 @@ fn merge_signal_formats(target: &mut BTreeMap<String, String>, source: &BTreeMap
 
 fn is_visible_tag(tag: &str) -> bool {
     !tag.starts_with("parser.")
+}
+
+/// Returns `true` when `tag`'s top-level component (`foo` in `foo.bar.baz`) appears
+/// in `hidden_tags`. Comparison is case-insensitive against lowercased entries.
+fn is_hidden_tag(tag: &str, hidden_tags: &std::collections::HashSet<String>) -> bool {
+    if hidden_tags.is_empty() {
+        return false;
+    }
+    let top = tag.split('.').next().unwrap_or(tag).to_ascii_lowercase();
+    hidden_tags.contains(&top)
 }
 
 fn infer_protocol<'a>(tags: impl Iterator<Item = &'a str>) -> String {

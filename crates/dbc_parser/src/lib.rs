@@ -70,6 +70,7 @@ pub fn gen_hook_from_dbc_string(dbc_string: &str) -> Result<Protocol> {
           can_dbc::ByteOrder::LittleEndian => Endianess::Little,
           can_dbc::ByteOrder::BigEndian => Endianess::Big,
         }),
+        hidden: None,
       }))
     }).collect::<Vec<Arc<DecodingSchema>>>();
 
@@ -88,6 +89,7 @@ pub fn gen_hook_from_dbc_string(dbc_string: &str) -> Result<Protocol> {
           short_name: None,
           start: Some(ExpressionValue::Integer(*length)),
           tag: Some(name.to_lowercase()),      
+          hidden: None,
         }))),
     }
   }).collect::<Vec<HookLister>>();

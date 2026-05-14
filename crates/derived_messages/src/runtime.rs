@@ -1,4 +1,5 @@
 use std::{
+  collections::HashSet,
   env, fs,
   path::{Path, PathBuf},
   sync::{Arc, RwLock},
@@ -12,19 +13,25 @@ use crate::DerivedMessageStore;
 pub struct MessageParser {
   parser: Parser,
   pub(crate) runtime_context: Arc<DerivedMessageStore>,
+  /// Lowercased top-level protocol tags that should be filtered from user-facing
+  /// surfaces. Populated from `hidden: true` hook entries in loaded protocols.
+  hidden_protocol_tags: HashSet<String>,
 }
 
 impl MessageParser {
   pub fn new() -> Result<MessageParser> {
     let mut parser = Parser::new();
+    let mut hidden_protocol_tags = HashSet::new();
 
     for file in get_netalizer_archive_files() {
-      load_file(file, &mut parser)?;
+      let hidden = load_file(file, &mut parser)?;
+      hidden_protocol_tags.extend(hidden);
     }
 
     Ok(MessageParser {
       parser,
       runtime_context: Arc::new(DerivedMessageStore::default()),
+      hidden_protocol_tags,
     })
   }
 
@@ -32,11 +39,20 @@ impl MessageParser {
     MessageParser {
       parser: Parser::new(),
       runtime_context: Arc::new(DerivedMessageStore::default()),
+      hidden_protocol_tags: HashSet::new(),
     }
   }
 
   pub fn load_file(&mut self, path: PathBuf) -> Result<()> {
-    load_file(path, &mut self.parser)
+    let hidden = load_file(path, &mut self.parser)?;
+    self.hidden_protocol_tags.extend(hidden);
+    Ok(())
+  }
+
+  /// Returns the set of lowercased top-level protocol tags whose decoded messages
+  /// should be hidden from user-facing surfaces.
+  pub fn hidden_protocol_tags(&self) -> &HashSet<String> {
+    &self.hidden_protocol_tags
   }
 
   pub fn add_hook(&mut self, hook: Arc<Hook>) {
@@ -99,54 +115,54 @@ impl MessageParser {
   }
 }
 
-fn load_file(path: PathBuf, parser: &mut Parser) -> Result<()> {
+/// Loads a single protocol file (yml/dbc/vsdb) into `parser`, returning any
+/// hidden top-level protocol tags declared in the file.
+fn load_file(path: PathBuf, parser: &mut Parser) -> Result<Vec<String>> {
   if let Some(ext) = path.extension().and_then(|ext| ext.to_str()) {
     match ext {
-      "yml" => read_yml_file_as_hooks(&path)?.into_iter().for_each(|hook| {
-        parser.add_hook(hook);
-      }),
-      "dbc" => read_dbc_file_as_hooks(&path)?.into_iter().for_each(|hook| {
-        parser.add_hook(hook);
-      }),
-      "vsdb" => read_vsdb_file_as_hooks(&path)?
-        .into_iter()
-        .for_each(|hook| {
-          parser.add_hook(hook);
-        }),
+      "yml" => {
+        let (hooks, hidden) = read_yml_file_as_hooks(&path)?;
+        hooks.into_iter().for_each(|hook| parser.add_hook(hook));
+        return Ok(hidden);
+      }
+      "dbc" => {
+        let (hooks, hidden) = read_dbc_file_as_hooks(&path)?;
+        hooks.into_iter().for_each(|hook| parser.add_hook(hook));
+        return Ok(hidden);
+      }
+      "vsdb" => {
+        let (hooks, hidden) = read_vsdb_file_as_hooks(&path)?;
+        hooks.into_iter().for_each(|hook| parser.add_hook(hook));
+        return Ok(hidden);
+      }
       _ => (),
     }
   }
 
-  Ok(())
+  Ok(Vec::new())
 }
 
-fn read_dbc_file_as_hooks(path: &Path) -> Result<Vec<Arc<Hook>>> {
+fn read_dbc_file_as_hooks(path: &Path) -> Result<(Vec<Arc<Hook>>, Vec<String>)> {
   let yml = fs::read_to_string(path).unwrap();
   let protocol = dbc_parser::gen_hook_from_dbc_string(&yml)?;
+  let hidden = protocol.hidden_protocol_tags();
   let hooks = protocol_to_hook::gen_hook_from_protocol(protocol)?;
-  Ok(hooks.into_iter().fold(Vec::new(), |mut vec, hook| {
-    vec.push(Arc::new(hook));
-    vec
-  }))
+  Ok((hooks.into_iter().map(Arc::new).collect(), hidden))
 }
 
-fn read_yml_file_as_hooks(path: &Path) -> Result<Vec<Arc<Hook>>> {
+fn read_yml_file_as_hooks(path: &Path) -> Result<(Vec<Arc<Hook>>, Vec<String>)> {
   let yml = fs::read_to_string(path).unwrap();
   let protocol = yml_parser::gen_hook_from_yml_string(&yml)?;
+  let hidden = protocol.hidden_protocol_tags();
   let hooks = protocol_to_hook::gen_hook_from_protocol(protocol)?;
-  Ok(hooks.into_iter().fold(Vec::new(), |mut vec, hook| {
-    vec.push(Arc::new(hook));
-    vec
-  }))
+  Ok((hooks.into_iter().map(Arc::new).collect(), hidden))
 }
 
-fn read_vsdb_file_as_hooks(path: &Path) -> Result<Vec<Arc<Hook>>> {
+fn read_vsdb_file_as_hooks(path: &Path) -> Result<(Vec<Arc<Hook>>, Vec<String>)> {
   let protocol = vsdb_parser::gen_hook_from_vsdb_file(path)?;
+  let hidden = protocol.hidden_protocol_tags();
   let hooks = protocol_to_hook::gen_hook_from_protocol(protocol)?;
-  Ok(hooks.into_iter().fold(Vec::new(), |mut vec, hook| {
-    vec.push(Arc::new(hook));
-    vec
-  }))
+  Ok((hooks.into_iter().map(Arc::new).collect(), hidden))
 }
 
 fn get_netalizer_archive_files() -> Vec<PathBuf> {

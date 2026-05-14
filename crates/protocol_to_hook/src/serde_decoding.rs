@@ -16,6 +16,43 @@ pub struct Protocol {
   pub derived_messages: Vec<DerivedMessageLister>,
 }
 
+impl Protocol {
+  /// Returns the lowercased top-level decoding tags of every hook whose decoding
+  /// root (Group or Variable) is marked `hidden: true`. Used by the runtime to
+  /// filter decoded messages whose top-level protocol tag matches one of these
+  /// entries.
+  pub fn hidden_protocol_tags(&self) -> Vec<String> {
+    self
+      .hooks
+      .iter()
+      .filter(|h| is_decoding_hidden(&h.decoding))
+      .filter_map(|h| top_level_tag(&h.decoding))
+      .map(|tag| tag.to_lowercase())
+      .collect()
+  }
+}
+
+/// Returns `true` when the decoding root is flagged hidden (on its Group or Variable).
+fn is_decoding_hidden(schema: &DecodingSchema) -> bool {
+  match schema {
+    DecodingSchema::Variable(v) => v.hidden.unwrap_or(false),
+    DecodingSchema::Field(Field::Group(g)) => g.hidden.unwrap_or(false),
+    DecodingSchema::Field(_) => false,
+  }
+}
+
+/// Extracts the top-level `tag` from a decoding root, if it has one.
+/// Used to derive a stable identifier for a hidden decoding.
+fn top_level_tag(schema: &DecodingSchema) -> Option<String> {
+  match schema {
+    DecodingSchema::Variable(v) => v.tag.clone(),
+    DecodingSchema::Field(Field::Group(g)) => g.tag.clone(),
+    // Other Field variants (Hook, Switch, ElseIf, Lua, DerivedMessage) do not
+    // expose a single tag that scopes their child variables.
+    DecodingSchema::Field(_) => None,
+  }
+}
+
 /// A single hook registration: "when `expression` is true at `location`, apply `decoding`".
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct HookLister {
@@ -130,6 +167,11 @@ pub struct Group {
   pub enable: Option<ExpressionValue>,
   /// Loop configuration — causes the group to repeat (while, do_while, count, for).
   pub recursion: Option<Loop>,
+  /// When `true` and this group is the root of a hook's decoding, messages
+  /// produced by that hook are filtered from user-facing surfaces. Only
+  /// meaningful on a decoding root.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub hidden: Option<bool>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -167,6 +209,11 @@ pub struct Variable {
   pub summary: Option<bool>,
   /// Byte order: big (default) or little.
   pub endian: Option<Endianess>,
+  /// When `true` and this variable is the root of a hook's decoding, messages
+  /// produced by that hook are filtered from user-facing surfaces. Only
+  /// meaningful on a decoding root.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub hidden: Option<bool>,
 }
 
 /// A named constant for a field value (e.g. protocol number 6 = "TCP").

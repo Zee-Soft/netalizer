@@ -16,6 +16,7 @@ decodings:
     name: ETH_Frame
     tag: eth_frame
     type: group
+    hidden: true
     fields:
       - name: meta
         tag: meta

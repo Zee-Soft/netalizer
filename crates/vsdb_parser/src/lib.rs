@@ -97,6 +97,7 @@ pub fn gen_hook_from_vsdb_file(file: &Path) -> Result<Protocol> {
             enable: None,
             summary: None,
             endian,
+            hidden: None,
           }))
         })
         .collect();
@@ -120,6 +121,7 @@ pub fn gen_hook_from_vsdb_file(file: &Path) -> Result<Protocol> {
           short_name: None,
           start: None,
           tag: Some(msg.description.to_lowercase().replace(' ', "_")),
+          hidden: None,
         }))),
       })
     })
