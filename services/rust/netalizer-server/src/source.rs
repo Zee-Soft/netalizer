@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use chrono::{TimeZone, Utc};
 use mf4_parser::{CanRecord, Record};
 
@@ -7,7 +7,27 @@ pub struct CapturedFrame {
     pub frame: Vec<u8>,
 }
 
+/// Zstandard magic bytes (little-endian frame magic 0xFD2FB528).
+const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
+
+/// Parse an uploaded capture into a stream of frames in the wire format the
+/// runtime parser expects.
+///
+/// Supported inputs:
+/// - MF4 (raw)
+/// - PCAP / PCAPng with Ethernet or SocketCAN link types
+/// - Any of the above wrapped in a Zstandard (`.zst`) frame — auto-detected
+///   by magic bytes, decompressed in-memory, then dispatched recursively.
 pub fn parse_capture_frames(data: &[u8]) -> Result<Vec<CapturedFrame>> {
+    // Auto-decompress zstd-wrapped uploads so `.pcap.zst` / `.mf4.zst` /
+    // comma.ai `rlog.zst` (when re-packaged as PCAP) all work without the
+    // caller having to pre-process them.
+    if data.len() >= ZSTD_MAGIC.len() && data[..ZSTD_MAGIC.len()] == ZSTD_MAGIC {
+        let decompressed = zstd::stream::decode_all(data)
+            .context("failed to decompress zstd capture upload")?;
+        return parse_capture_frames(&decompressed);
+    }
+
     if mf4_parser::is_mf4(data) {
         return Ok(mf4_parser::parse(data)?
             .into_iter()
@@ -26,16 +46,60 @@ pub fn parse_capture_frames(data: &[u8]) -> Result<Vec<CapturedFrame>> {
 
     Ok(packets
         .into_iter()
-        .map(|pkt| {
-            let ts_nanos = pkt.timestamp_nanos();
-            let frame_type: u8 = match pkt.link_type {
-                pcap_parser::LinkType::Ethernet => 3,
-                _ => 0,
-            };
-
-            build_captured_frame(ts_nanos, frame_type, 0, pkt.data)
+        .filter_map(|pkt| match pkt.link_type {
+            pcap_parser::LinkType::Ethernet => {
+                Some(build_captured_frame(pkt.timestamp_nanos(), 3, 0, pkt.data))
+            }
+            pcap_parser::LinkType::CanSocketcan => socketcan_packet_to_frame(pkt),
+            _ => Some(build_captured_frame(pkt.timestamp_nanos(), 0, 0, pkt.data)),
         })
         .collect())
+}
+
+/// Convert one `LINKTYPE_CAN_SOCKETCAN` PCAP packet (16-byte classic or
+/// 72-byte FD record) into the runtime's CAN frame payload (frame_type=1).
+///
+/// Mirrors the equivalent helper in `tools/rust/file_reader/src/source.rs`
+/// so live and uploaded captures decode identically.
+fn socketcan_packet_to_frame(pkt: pcap_parser::Packet) -> Option<CapturedFrame> {
+    if pkt.data.len() < 16 {
+        return None;
+    }
+
+    // SocketCAN classic frames carry the can_id in big-endian. The high bit
+    // marks an extended (29-bit) identifier; the lower 29 bits are the id.
+    let raw_id = u32::from_be_bytes([pkt.data[0], pkt.data[1], pkt.data[2], pkt.data[3]]);
+    let is_extended = (raw_id & 0x8000_0000) != 0;
+    let message_id = raw_id & 0x1FFF_FFFF;
+
+    let dlc = pkt.data[4];
+    let data_len = (dlc as usize).min(pkt.data.len() - 8);
+    let data = &pkt.data[8..8 + data_len];
+
+    let mut flags = 0u8;
+    if is_extended {
+        flags |= 1 << 7;
+    }
+    // CAN-FD records are 72 bytes; the flag byte at offset 5 carries
+    // FDF/BRS/ESI bits in SocketCAN's wire layout.
+    if pkt.data.len() >= 72 {
+        let fd_flags = pkt.data[5];
+        flags |= 1 << 4; // fd_present
+        if fd_flags & 0x01 != 0 {
+            flags |= 1 << 2; // BRS
+        }
+        if fd_flags & 0x02 != 0 {
+            flags |= 1 << 1; // ESI
+        }
+    }
+
+    let mut payload = Vec::with_capacity(6 + data.len());
+    payload.extend_from_slice(&message_id.to_be_bytes());
+    payload.push(flags);
+    payload.push(dlc);
+    payload.extend_from_slice(data);
+
+    Some(build_captured_frame(pkt.timestamp_nanos(), 1, 0, payload))
 }
 
 fn build_captured_frame(

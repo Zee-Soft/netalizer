@@ -509,7 +509,7 @@ export function DataSelectModal({
                 <input
                   ref={captureInputRef}
                   type="file"
-                  accept=".pcap,.pcapng,.blf,.mf4,.vsb"
+                  accept=".pcap,.pcapng,.blf,.mf4,.vsb,.zst,.pcap.zst,.pcapng.zst,.mf4.zst"
                   className="hidden"
                   onChange={(event) => {
                     const file = event.target.files?.[0];

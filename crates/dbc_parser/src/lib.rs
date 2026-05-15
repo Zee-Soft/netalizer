@@ -9,10 +9,57 @@ use protocol_to_hook::{
 use log::info;
 
 pub fn gen_hook_from_dbc_string(dbc_string: &str) -> Result<Protocol> {
-  let dbc = DBC::try_from(dbc_string).map_err(|x| {
-    println!("{:#?}", x);
-    Error::msg("Decode Error")
-  })?;
+  // `can_dbc`'s nom-based parser is strict about two things real-world
+  // DBC files often get wrong:
+  //   1. Line endings: only `\n` is accepted; many opendbc files
+  //      (Tesla / Hyundai / Ford) ship with Windows CRLF.
+  //   2. Final line termination: the last record (often a `VAL_`) must
+  //      end with a newline; some files omit it.
+  // Normalise both up front so the parser sees an LF-terminated stream.
+  let mut s = if dbc_string.contains('\r') {
+    dbc_string.replace("\r\n", "\n").replace('\r', "\n")
+  } else {
+    dbc_string.to_string()
+  };
+  if !s.ends_with('\n') {
+    s.push('\n');
+  }
+  // Some real-world DBCs (notably Tesla's opendbc files) declare nodes
+  // across multiple indented lines:
+  //   BU_:
+  //       NEO
+  //       MCU
+  //       GTW
+  // The DBC grammar requires the node list on a single line after `BU_:`.
+  // can_dbc's nom parser bails immediately when it sees the newline,
+  // leaving an empty `DBC` (no messages, no hooks). Flatten the block
+  // into one space-separated line before parsing.
+  s = flatten_bu_block(&s);
+  let input: &str = &s;
+
+  // `can_dbc::Error::Incomplete` carries a fully-built `DBC` alongside the
+  // unparsed tail — that means the parser made it through enough of the
+  // file to extract messages & signals, and only choked on something
+  // optional (typically attribute definitions, value tables for unknown
+  // signals, etc.). Treat that case as a successful load so messy DBCs in
+  // the wild (Tesla, comma_body, certain VW/PSA files) still yield usable
+  // hooks instead of being dropped entirely.
+  let dbc = match DBC::try_from(input) {
+    Ok(dbc) => dbc,
+    Err(can_dbc::Error::Incomplete(dbc, remaining)) => {
+      let preview: String = remaining.chars().take(80).collect();
+      log::warn!(
+        "dbc_parser: parsed partially; unrecognised trailing content (first 80 chars): {preview:?}"
+      );
+      dbc
+    }
+    Err(err) => {
+      // Compact the error so logs remain readable. The full nom diagnostic
+      // is dumped at debug level for anyone who needs to dig in.
+      log::debug!("dbc_parser: full DBC decode error: {err:#?}");
+      return Err(Error::msg("Decode Error"));
+    }
+  };
 
   let messages = dbc.messages().iter().map(|message| {
     let id = message.message_id();
@@ -39,7 +86,27 @@ pub fn gen_hook_from_dbc_string(dbc_string: &str) -> Result<Protocol> {
       let factor = signal.factor();
       let offset = signal.offset();
 
-      info!("Signal: {} (Length: {}, Start Bit: {}, Byte Order: {:?}, Unit: {:?}, Max: {}, Min: {}, Value Type: {:?}, Factor: {}, Offset: {})", name, length, start_bit, byte_order, unit, max, min, value_type, factor, offset);
+      // DBC's `start_bit` is always given in "sawtooth" / Intel bit
+      // numbering (bit 0 = LSB of byte 0, bit 7 = MSB of byte 0,
+      // bit 8 = LSB of byte 1, ...). `binary_parser::Buffer` interprets
+      // its `bit_start` differently depending on endianness:
+      //   * little-endian path: expects DBC sawtooth numbering (it
+      //     toggles to physical MSB-0 internally). Pass start_bit as-is.
+      //   * big-endian path: expects MSB-0 / network bit numbering and
+      //     reads bits contiguously upward. For a Motorola signal the
+      //     DBC start_bit points to the MSB, so we just need to translate
+      //     that single position from sawtooth to MSB-0:
+      //         msb0 = sawtooth + 7 - 2 * (sawtooth % 8)
+      //     and the signal extends from there for `length` bits.
+      let parser_start = match byte_order {
+        can_dbc::ByteOrder::LittleEndian => *start_bit,
+        can_dbc::ByteOrder::BigEndian => {
+          let sb = *start_bit;
+          sb + 7 - 2 * (sb % 8)
+        }
+      };
+
+      info!("Signal: {} (Length: {}, Start Bit: {} (parser_start={}), Byte Order: {:?}, Unit: {:?}, Max: {}, Min: {}, Value Type: {:?}, Factor: {}, Offset: {})", name, length, start_bit, parser_start, byte_order, unit, max, min, value_type, factor, offset);
 
       Arc::new(DecodingSchema::Variable(Variable {
         name: Some(name.to_string()),
@@ -63,7 +130,7 @@ pub fn gen_hook_from_dbc_string(dbc_string: &str) -> Result<Protocol> {
             })
             .collect()
         }),
-        start: Some(ExpressionValue::Integer(*start_bit)),
+        start: Some(ExpressionValue::Integer(parser_start)),
         enable: None,
         summary: None,
         endian: Some(match byte_order {
@@ -98,6 +165,92 @@ pub fn gen_hook_from_dbc_string(dbc_string: &str) -> Result<Protocol> {
     hooks: messages,
     derived_messages: Vec::new(),
   })
+}
+
+/// Flatten a multi-line `BU_:` (node list) block into a single
+/// space-separated line. opendbc's Tesla files write nodes as:
+///
+/// ```text
+/// BU_:
+///     NEO
+///     MCU
+///     GTW
+/// ```
+///
+/// but the DBC grammar (and `can_dbc`) require all nodes on the same
+/// line: `BU_: NEO MCU GTW`. Returns the input unchanged when no
+/// multi-line BU_ block is detected.
+fn flatten_bu_block(input: &str) -> String {
+  let Some(bu_pos) = find_line_start(input, "BU_:") else {
+    return input.to_string();
+  };
+
+  // Locate end of the `BU_:` line.
+  let line_end = input[bu_pos..]
+    .find('\n')
+    .map(|n| bu_pos + n)
+    .unwrap_or(input.len());
+  let bu_line = &input[bu_pos..line_end];
+
+  // Walk forward collecting indented / blank continuation lines until
+  // we hit a non-indented, non-blank line (start of next section).
+  let mut cursor = line_end + 1; // skip the '\n'
+  let mut extras: Vec<&str> = Vec::new();
+  let bytes = input.as_bytes();
+  while cursor < bytes.len() {
+    let next_nl = input[cursor..]
+      .find('\n')
+      .map(|n| cursor + n)
+      .unwrap_or(input.len());
+    let line = &input[cursor..next_nl];
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+      // Blank line — end of BU_ section per DBC convention.
+      cursor = next_nl + 1;
+      break;
+    }
+    let first = line.as_bytes()[0];
+    if first == b' ' || first == b'\t' {
+      extras.push(trimmed);
+      cursor = next_nl + 1;
+    } else {
+      // Non-indented line — already on the next section, stop here
+      // without consuming it.
+      break;
+    }
+  }
+
+  if extras.is_empty() {
+    return input.to_string();
+  }
+
+  let mut rebuilt = String::with_capacity(input.len());
+  rebuilt.push_str(&input[..bu_pos]);
+  rebuilt.push_str(bu_line.trim_end());
+  for node in &extras {
+    for tok in node.split_whitespace() {
+      rebuilt.push(' ');
+      rebuilt.push_str(tok);
+    }
+  }
+  rebuilt.push('\n');
+  rebuilt.push_str(&input[cursor..]);
+  rebuilt
+}
+
+fn find_line_start(input: &str, needle: &str) -> Option<usize> {
+  if input.starts_with(needle) {
+    return Some(0);
+  }
+  let mut search_from = 0;
+  while let Some(rel) = input[search_from..].find(needle) {
+    let abs = search_from + rel;
+    if abs == 0 || input.as_bytes()[abs - 1] == b'\n' {
+      return Some(abs);
+    }
+    search_from = abs + 1;
+  }
+  None
 }
 
 #[cfg(test)]

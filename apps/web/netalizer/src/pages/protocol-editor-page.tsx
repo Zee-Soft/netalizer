@@ -1167,7 +1167,7 @@ export default function ProtocolEditorPage() {
  No hooks. Click <strong>Add Hook</strong> to attach this protocol.
  </div>
  ) : (
- <div className="divide-y divide-border border border-border">
+ <div className="border border-border">
  <div className="grid grid-cols-[minmax(0,1fr)_140px_140px_24px_24px] items-center gap-1.5 bg-card/30 px-2 py-1 text-[9px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
  <span>Expression</span>
  <span>Location</span>
@@ -1175,6 +1175,7 @@ export default function ProtocolEditorPage() {
  <span />
  <span />
  </div>
+ <div className="max-h-[40vh] divide-y divide-border overflow-y-auto">
  {protocolModel.hooks.map((hook) => (
  <div key={hook.id} className="grid grid-cols-[minmax(0,1fr)_140px_140px_24px_24px] items-center gap-1.5 px-2 py-1">
  <InlineExpressionEditor
@@ -1232,6 +1233,7 @@ export default function ProtocolEditorPage() {
  </button>
  </div>
  ))}
+ </div>
  </div>
  )}
  </section>

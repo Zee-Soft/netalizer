@@ -38,9 +38,11 @@ utoipa = { version = "5.3.1", features = ["axum_extras", "chrono"] }
 indexmap = { version = "2", features = ["serde"] }
 utoipa-scalar = "0.3.0"
 tempfile = "3.23.0"
-uuid = { version = "1.18.1", features = ["v4", "serde"] }
+uuid = { version = "1.18.1", features = ["v4", "v5", "serde"] }
 async-nats = "0.35"
 futures-util.workspace = true
+serde_yaml = "0.9.34"
+zstd = "0.13"
 
 [dependencies.binary_parser]
 path = "../../../crates/binary_parser"
@@ -53,6 +55,9 @@ path = "../../../crates/yml_parser"
 
 [dependencies.protocol_to_hook]
 path = "../../../crates/protocol_to_hook"
+
+[dependencies.dbc_parser]
+path = "../../../crates/dbc_parser"
 
 [dependencies.pcap_parser]
 path = "../../../crates/pcap_parser"

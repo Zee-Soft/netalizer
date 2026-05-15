@@ -1,4 +1,5 @@
 pub(crate) mod auth;
+pub(crate) mod builtins;
 pub(crate) mod config;
 pub(crate) mod live_source;
 pub(crate) mod repository;
@@ -77,6 +78,10 @@ struct AppState {
     /// Optional secondary protocol root with DBC files. Loaded recursively
     /// after `protocol_root` when building the per-request message parser.
     dbc_root: Option<Arc<PathBuf>>,
+    /// Read-only catalog of built-in platforms, one per `*.dbc` directly
+    /// inside `dbc_root`. Surfaced through the regular `/platforms` API so
+    /// the frontend treats them uniformly with user-created platforms.
+    builtin_platforms: Arc<builtins::BuiltinCatalog>,
     repository: Arc<Repository>,
     storage: Arc<CaptureStorage>,
     auth: Arc<AuthService>,
@@ -476,9 +481,18 @@ async fn main() -> Result<()> {
         log::warn!("Initial protocol load failed: {error:#}");
     }
 
+    let builtin_platforms = Arc::new(builtins::BuiltinCatalog::from_root(
+        config.dbc_root.as_deref(),
+    ));
+    log::info!(
+        "Built-in platforms discovered: {}",
+        builtin_platforms.len()
+    );
+
     let state = AppState {
         protocol_root: Arc::new(config.protocol_root.clone()),
         dbc_root: config.dbc_root.clone().map(Arc::new),
+        builtin_platforms,
         repository,
         storage,
         auth,
@@ -1094,10 +1108,15 @@ async fn list_vehicle_context(
         })
         .collect::<Vec<_>>();
 
-    let platforms = vehicle_platforms
+    // Built-in platforms come first so users see the curated list above
+    // their own uploads.
+    let mut platforms: Vec<VehiclePlatformRecordDto> = state
+        .builtin_platforms
+        .platforms()
         .iter()
-        .map(map_vehicle_platform_record)
-        .collect::<Vec<_>>();
+        .map(map_builtin_platform_record)
+        .collect();
+    platforms.extend(vehicle_platforms.iter().map(map_vehicle_platform_record));
 
     Ok((
         StatusCode::OK,
@@ -1748,10 +1767,13 @@ async fn list_vehicle_platforms(
         .list_vehicle_platforms_for_user(current_user.record.id)
         .await
         .map_err(internal_error)?;
-    let response = vehicle_platforms
+    let mut response: Vec<VehiclePlatformRecordDto> = state
+        .builtin_platforms
+        .platforms()
         .iter()
-        .map(map_vehicle_platform_record)
-        .collect::<Vec<_>>();
+        .map(map_builtin_platform_record)
+        .collect();
+    response.extend(vehicle_platforms.iter().map(map_vehicle_platform_record));
     Ok((StatusCode::OK, Json(response)))
 }
 
@@ -1774,6 +1796,14 @@ async fn list_platform_versions(
     AxumPath(platform_id): AxumPath<Uuid>,
 ) -> ApiResult<impl IntoResponse> {
     let current_user = require_authenticated_user(&headers, &state).await?;
+
+    if let Some(builtin) = state.builtin_platforms.get_platform(platform_id) {
+        return Ok((
+            StatusCode::OK,
+            Json(vec![map_builtin_platform_version_record(builtin)]),
+        ));
+    }
+
     if state
         .repository
         .get_vehicle_platform(platform_id, current_user.record.id)
@@ -1814,6 +1844,14 @@ async fn get_latest_platform_version(
     AxumPath(platform_id): AxumPath<Uuid>,
 ) -> ApiResult<impl IntoResponse> {
     let current_user = require_authenticated_user(&headers, &state).await?;
+
+    if let Some(builtin) = state.builtin_platforms.get_platform(platform_id) {
+        return Ok((
+            StatusCode::OK,
+            Json(map_builtin_platform_version_record(builtin)),
+        ));
+    }
+
     if state
         .repository
         .get_vehicle_platform(platform_id, current_user.record.id)
@@ -2088,10 +2126,11 @@ async fn list_global_protocols(
     headers: HeaderMap,
 ) -> ApiResult<impl IntoResponse> {
     let _ = require_authenticated_user(&headers, &state).await?;
+    // Built-in globals are only the cross-protocol ANDF YAML files under
+    // `protocol_root`. DBCs from `dbc_root` are surfaced as their own
+    // platforms (see `/platforms` and `/databases`) instead of polluting
+    // the global-protocol namespace.
     let mut records = enumerate_builtin_protocols(state.protocol_root.as_ref().as_path());
-    if let Some(dbc_root) = state.dbc_root.as_deref() {
-        records.extend(enumerate_builtin_protocols(dbc_root.as_path()));
-    }
     let stored = state
         .repository
         .list_global_protocols()
@@ -2397,23 +2436,25 @@ async fn get_global_protocol_content(
         let canonical = resolve_builtin_protocol_path(&state, relative)
             .ok_or_else(|| not_found_error("Builtin protocol not found"))?;
         let bytes = std::fs::read(&canonical).map_err(internal_error)?;
-        let name = canonical
+        let raw_name = canonical
             .file_name()
             .map(|value| value.to_string_lossy().into_owned())
             .unwrap_or_else(|| relative.to_string());
+        let (text, content_type, name) =
+            transcode_protocol_for_frontend(&bytes, &raw_name).map_err(internal_error)?;
         return Ok((
             StatusCode::OK,
             [
                 (
                     axum::http::header::CONTENT_TYPE,
-                    "text/plain; charset=utf-8".to_string(),
+                    content_type.to_string(),
                 ),
                 (
                     axum::http::header::CONTENT_DISPOSITION,
                     format!("inline; filename=\"{name}\""),
                 ),
             ],
-            bytes,
+            text.into_bytes(),
         ));
     }
 
@@ -2430,22 +2471,22 @@ async fn get_global_protocol_content(
         .await
         .map_err(internal_error)?;
 
+    let (text, content_type, name) =
+        transcode_protocol_for_frontend(&bytes, &record.name).map_err(internal_error)?;
+
     Ok((
         StatusCode::OK,
         [
             (
                 axum::http::header::CONTENT_TYPE,
-                record
-                    .content_type
-                    .clone()
-                    .unwrap_or_else(|| "application/octet-stream".to_string()),
+                content_type.to_string(),
             ),
             (
                 axum::http::header::CONTENT_DISPOSITION,
-                format!("inline; filename=\"{}\"", record.name),
+                format!("inline; filename=\"{name}\""),
             ),
         ],
-        bytes.to_vec(),
+        text.into_bytes(),
     ))
 }
 
@@ -2693,10 +2734,17 @@ async fn list_databases(
         .await
         .map_err(internal_error)?;
 
-    let records = databases
+    // Built-in DBC platforms are surfaced as virtual databases pinned to
+    // their synthetic platform/version pair. The frontend already filters
+    // databases by `platformId`, so showing them in the same list lets the
+    // editor pick them up without bespoke wiring.
+    let mut records: Vec<ProtocolDatabaseRecordDto> = state
+        .builtin_platforms
+        .platforms()
         .iter()
-        .map(map_protocol_database_record)
-        .collect::<Vec<_>>();
+        .map(map_builtin_protocol_database_record)
+        .collect();
+    records.extend(databases.iter().map(map_protocol_database_record));
 
     Ok((StatusCode::OK, Json(records)))
 }
@@ -2920,28 +2968,51 @@ async fn get_database_content(
         let canonical = resolve_builtin_protocol_path(&state, relative)
             .ok_or_else(|| not_found_error("Builtin protocol not found"))?;
         let bytes = std::fs::read(&canonical).map_err(internal_error)?;
-        let name = canonical
+        let raw_name = canonical
             .file_name()
             .map(|value| value.to_string_lossy().into_owned())
             .unwrap_or_else(|| relative.to_string());
+        let (text, content_type, name) =
+            transcode_protocol_for_frontend(&bytes, &raw_name).map_err(internal_error)?;
         return Ok((
             StatusCode::OK,
             [
                 (
                     axum::http::header::CONTENT_TYPE,
-                    "text/plain; charset=utf-8".to_string(),
+                    content_type.to_string(),
                 ),
                 (
                     axum::http::header::CONTENT_DISPOSITION,
                     format!("inline; filename=\"{name}\""),
                 ),
             ],
-            bytes,
+            text.into_bytes(),
         ));
     }
 
     let database_uuid =
         Uuid::parse_str(&database_id).map_err(|_| bad_request_error("Invalid protocol id"))?;
+
+    // Built-in platform databases use deterministic UUIDs derived from the
+    // DBC's slug. Resolve those by reading the file straight from disk and
+    // running it through the same DBC→YAML transcoder used elsewhere.
+    if let Some(builtin) = state.builtin_platforms.find_by_database(database_uuid) {
+        let bytes = std::fs::read(&builtin.file_path).map_err(internal_error)?;
+        let (text, content_type, name) =
+            transcode_protocol_for_frontend(&bytes, &builtin.file_name)
+                .map_err(internal_error)?;
+        return Ok((
+            StatusCode::OK,
+            [
+                (axum::http::header::CONTENT_TYPE, content_type.to_string()),
+                (
+                    axum::http::header::CONTENT_DISPOSITION,
+                    format!("inline; filename=\"{name}\""),
+                ),
+            ],
+            text.into_bytes(),
+        ));
+    }
     let database = state
         .repository
         .get_protocol_database(database_uuid, current_user.record.id)
@@ -2954,22 +3025,22 @@ async fn get_database_content(
         .await
         .map_err(internal_error)?;
 
+    let (text, content_type, name) =
+        transcode_protocol_for_frontend(&bytes, &database.file_name).map_err(internal_error)?;
+
     Ok((
         StatusCode::OK,
         [
             (
                 axum::http::header::CONTENT_TYPE,
-                database
-                    .content_type
-                    .clone()
-                    .unwrap_or_else(|| "application/octet-stream".to_string()),
+                content_type.to_string(),
             ),
             (
                 axum::http::header::CONTENT_DISPOSITION,
-                format!("inline; filename=\"{}\"", database.file_name),
+                format!("inline; filename=\"{name}\""),
             ),
         ],
-        bytes.to_vec(),
+        text.into_bytes(),
     ))
 }
 
@@ -4295,6 +4366,149 @@ fn enumerate_builtin_protocols(root: &Path) -> Vec<GlobalProtocolRecordDto> {
     records
 }
 
+/// Transcode a raw protocol-database file to the YAML "ANDF Protocol +
+/// Hooks" wire format the frontend speaks.
+///
+/// - `.dbc` → parsed with `dbc_parser::gen_hook_from_dbc_string`, then the
+///   resulting `Protocol` is re-serialized as YAML so the editor and runtime
+///   see the same structure as a hand-written ANDF file.
+/// - `.yml` / `.yaml` → returned verbatim.
+/// - Other extensions → returned verbatim and labeled with their original
+///   filename; the caller already restricts uploads to known kinds, so this
+///   path mostly handles legacy or unknown content.
+///
+/// Returns `(content_string, mime_type, file_name)`.
+fn transcode_protocol_for_frontend(
+    raw: &[u8],
+    file_name: &str,
+) -> Result<(String, &'static str, String), anyhow::Error> {
+    let extension = std::path::Path::new(file_name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase());
+
+    match extension.as_deref() {
+        Some("dbc") => {
+            let dbc_text = std::str::from_utf8(raw)
+                .context("DBC file is not valid UTF-8")?;
+            let protocol = dbc_parser::gen_hook_from_dbc_string(dbc_text)
+                .context("failed to parse DBC")?;
+            // Serialize to YAML, then post-process: the DBC parser emits each
+            // hook's decoding inline (`hook.decoding: { type: group, ... }`),
+            // but the ANDF editor / runtime expect a top-level `decodings:`
+            // map with hooks referencing decodings by name. Lift the inline
+            // objects out so both shapes match.
+            let yaml_doc =
+                serde_yaml::to_value(&protocol).context("failed to convert DBC to YAML")?;
+            let lifted = lift_inline_decodings(yaml_doc);
+            let yaml = serde_yaml::to_string(&lifted)
+                .context("failed to serialize transcoded protocol")?;
+            // Surface the file to the UI as YAML even though the source was a
+            // DBC, so editors / validators apply ANDF rules instead of DBC ones.
+            let new_name = match file_name.strip_suffix(".dbc").or_else(|| {
+                file_name
+                    .strip_suffix(".DBC")
+                    .or_else(|| file_name.strip_suffix(".Dbc"))
+            }) {
+                Some(stem) => format!("{stem}.yml"),
+                None => format!("{file_name}.yml"),
+            };
+            Ok((yaml, "text/yaml; charset=utf-8", new_name))
+        }
+        _ => {
+            let text = std::str::from_utf8(raw)
+                .context("protocol file is not valid UTF-8")?
+                .to_string();
+            Ok((text, "text/plain; charset=utf-8", file_name.to_string()))
+        }
+    }
+}
+
+/// Walk a serialized `Protocol` YAML value and lift every inline hook
+/// decoding object into a top-level `decodings:` map, leaving each hook
+/// with a plain string reference. The frontend protocol editor and runtime
+/// require this shape (`hooks[*].decoding` must be a string, not an inline
+/// object); the DBC parser emits inline objects, so we normalize here.
+///
+/// Names are derived from the decoding's own `name` field; collisions get
+/// numeric suffixes (`Foo`, `Foo_2`, ...).
+fn lift_inline_decodings(mut doc: serde_yaml::Value) -> serde_yaml::Value {
+    use serde_yaml::{Mapping, Value};
+
+    let decodings_key = Value::String("decodings".to_string());
+    let hooks_key = Value::String("hooks".to_string());
+    let decoding_key = Value::String("decoding".to_string());
+
+    let Some(root) = doc.as_mapping_mut() else {
+        return doc;
+    };
+
+    // Start with any pre-existing `decodings:` map (extracted up front so we
+    // can mutate `hooks` without overlapping borrows).
+    let mut decodings_map: Mapping = root
+        .remove(&decodings_key)
+        .and_then(|v| match v {
+            Value::Mapping(m) => Some(m),
+            _ => None,
+        })
+        .unwrap_or_default();
+    let mut used_names: std::collections::HashSet<String> = decodings_map
+        .keys()
+        .filter_map(|k| k.as_str().map(str::to_string))
+        .collect();
+
+    if let Some(hooks_value) = root.get_mut(&hooks_key)
+        && let Some(hooks) = hooks_value.as_sequence_mut()
+    {
+        for hook in hooks.iter_mut() {
+            let Some(hook_map) = hook.as_mapping_mut() else {
+                continue;
+            };
+            let Some(decoding_value) = hook_map.get(&decoding_key).cloned() else {
+                continue;
+            };
+
+            // Already a string reference — nothing to do.
+            if decoding_value.is_string() {
+                continue;
+            }
+            let Some(decoding_obj) = decoding_value.as_mapping() else {
+                continue;
+            };
+
+            // Derive a stable, unique name for this lifted decoding.
+            let candidate_name = decoding_obj
+                .get(&Value::String("name".to_string()))
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+                .or_else(|| {
+                    decoding_obj
+                        .get(&Value::String("tag".to_string()))
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string)
+                })
+                .unwrap_or_else(|| "Decoding".to_string());
+
+            let mut name = candidate_name.clone();
+            let mut suffix = 2usize;
+            while used_names.contains(&name) {
+                name = format!("{candidate_name}_{suffix}");
+                suffix += 1;
+            }
+            used_names.insert(name.clone());
+
+            decodings_map.insert(Value::String(name.clone()), decoding_value);
+            hook_map.insert(decoding_key.clone(), Value::String(name));
+        }
+    }
+
+    if !decodings_map.is_empty() {
+        root.insert(decodings_key, Value::Mapping(decodings_map));
+    }
+
+    doc
+}
+
 /// Resolve a `builtin:<relative>` id to its on-disk path, searching the
 /// primary protocol root first and the DBC root second. Returns the
 /// canonicalized path on success so callers can serve the bytes safely
@@ -4784,8 +4998,12 @@ fn resolve_capture_kind(
 }
 
 fn infer_capture_kind(file_name: &str, bytes: &[u8]) -> String {
+    // Treat `.foo.zst` the same as `.foo` for kind inference — the upload
+    // pipeline auto-decompresses zstd-wrapped captures, so a file named
+    // `drive.pcap.zst` should still classify as `message`.
     let lower = file_name.to_ascii_lowercase();
-    let extension = std::path::Path::new(&lower)
+    let lower_trimmed = lower.strip_suffix(".zst").unwrap_or(&lower);
+    let extension = std::path::Path::new(lower_trimmed)
         .extension()
         .and_then(|ext| ext.to_str())
         .unwrap_or("");
@@ -4908,6 +5126,63 @@ fn map_vehicle_platform_record(vehicle_platform: &DbVehiclePlatform) -> VehicleP
         slug: vehicle_platform.slug.clone(),
         description: vehicle_platform.description.clone(),
         created_at: vehicle_platform.created_at.to_rfc3339(),
+    }
+}
+
+/// Render a synthetic built-in platform with the same shape user-created
+/// platforms have, so the frontend can render them in the same list.
+fn map_builtin_platform_record(platform: &builtins::BuiltinPlatform) -> VehiclePlatformRecordDto {
+    VehiclePlatformRecordDto {
+        id: platform.platform_id.to_string(),
+        name: platform.name.clone(),
+        slug: platform.slug.clone(),
+        description: Some(format!(
+            "Built-in DBC protocol from {}",
+            platform.file_name
+        )),
+        created_at: platform.modified_at.to_rfc3339(),
+    }
+}
+
+/// One immutable v1 version per built-in platform. Returned by both the
+/// list-versions and latest-version endpoints so frontend flows that load
+/// "the latest version" work without special-casing built-ins.
+fn map_builtin_platform_version_record(
+    platform: &builtins::BuiltinPlatform,
+) -> VehiclePlatformVersionRecordDto {
+    VehiclePlatformVersionRecordDto {
+        id: platform.version_id.to_string(),
+        platform_id: platform.platform_id.to_string(),
+        version_number: 1,
+        label: Some("Built-in".to_string()),
+        notes: None,
+        created_at: platform.modified_at.to_rfc3339(),
+    }
+}
+
+/// Render a built-in's underlying DBC as a regular protocol-database listing
+/// row. The frontend already knows how to fetch `/databases/{id}/content`
+/// (where the server transcodes DBC → ANDF YAML on the fly), so no client
+/// changes are needed to consume these.
+fn map_builtin_protocol_database_record(
+    platform: &builtins::BuiltinPlatform,
+) -> ProtocolDatabaseRecordDto {
+    ProtocolDatabaseRecordDto {
+        id: platform.database_id.to_string(),
+        owner_subject: "builtin".to_string(),
+        owner_display_name: Some("Netalizer (built-in)".to_string()),
+        name: platform.name.clone(),
+        file_name: platform.file_name.clone(),
+        content_type: Some("text/yaml; charset=utf-8".to_string()),
+        file_size: platform.file_size,
+        checksum_sha256: String::new(),
+        file_kind: "dbc".to_string(),
+        platform_id: platform.platform_id.to_string(),
+        platform_name: Some(platform.name.clone()),
+        platform_version_id: platform.version_id.to_string(),
+        platform_version_number: 1,
+        platform_version_label: Some("Built-in".to_string()),
+        uploaded_at: platform.modified_at.to_rfc3339(),
     }
 }
 

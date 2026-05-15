@@ -64,8 +64,8 @@ fn resolve_init_decoding(
 
   let target_tag = init.strip_suffix(".main").unwrap_or(init);
 
-  for decoding in decodings.values() {
-    let processed = process_decoding(&crate::serde_decoding::Decoding::Inline(decoding.clone()), &Some(decodings.clone()))?;
+  for (name, _) in decodings.iter() {
+    let processed = process_decoding(name, &Some(decodings.clone()))?;
     if decoding_root_tag(&processed).as_deref() == Some(target_tag) {
       return Ok(Some(Arc::new(processed)));
     }
@@ -87,58 +87,45 @@ fn decoding_root_tag(decoding: &protocol_to_hook::DecodingSchema) -> Option<Stri
   }
 }
 
+/// Resolve a hook's `decoding:` string reference against the top-level
+/// `decodings:` map, recursively inlining any `extend:` chains.
+///
+/// Inline decoding objects are no longer accepted at the hook level — they
+/// must be declared in `decodings:` and referenced by name. Callers that
+/// receive YAML containing inline objects (e.g. the DBC transcoder) must
+/// lift them out before reaching this point.
 fn process_decoding(
-  decoding: &crate::serde_decoding::Decoding,
+  name: &str,
   decodings: &Option<HashMap<String, Arc<DecodingSchema>>>,
 ) -> Result<protocol_to_hook::DecodingSchema> {
   let decodings = decodings.clone().unwrap_or_default();
 
-  serde_yaml::from_value(match decoding {
-    crate::serde_decoding::Decoding::Inline(decoding_schema) => {
-      let decoding_yml =
-        serde_yaml::to_value(decoding_schema).context("could not decode schema")?;
-      extract_state_from_decoding(
-        decoding_yml,
-        &mut decodings
-          .iter()
-          .map(|(k, v)| {
-            Ok((
-              k.clone(),
-              serde_yaml::to_value(v)
-                .context(format!("could not extract value from key {}", k))?,
-            ))
-          })
-          .collect::<Result<_>>()
-          .context("issue creating variable hashmap")?,
-        &mut HashSet::new(),
-      )?
-    }
-    crate::serde_decoding::Decoding::Name(name) => extract_state_from_decoding(
-      serde_yaml::to_value(
-        decodings
-          .get(name)
-          .context(format!("variable {} not found in Variable list", name))?
-          .clone(),
-      )
-      .context(format!(
-        "could not extract serde value from variable {}",
-        name
-      ))?,
-      &mut decodings
-        .iter()
-        .map(|(k, v)| {
-          Ok((
-            k.clone(),
-            serde_yaml::to_value(v)
-              .context(format!("variable {} not found in Variable list", name))?,
-          ))
-        })
-        .collect::<Result<_>>()
-        .context("issue creating variable hashmap")?,
-      &mut HashSet::new(),
-    )?,
-  })
-  .context("could not extract serde value from final decoding")
+  let resolved = extract_state_from_decoding(
+    serde_yaml::to_value(
+      decodings
+        .get(name)
+        .context(format!("variable {} not found in Variable list", name))?
+        .clone(),
+    )
+    .context(format!(
+      "could not extract serde value from variable {}",
+      name
+    ))?,
+    &mut decodings
+      .iter()
+      .map(|(k, v)| {
+        Ok((
+          k.clone(),
+          serde_yaml::to_value(v)
+            .context(format!("variable {} not found in Variable list", name))?,
+        ))
+      })
+      .collect::<Result<_>>()
+      .context("issue creating variable hashmap")?,
+    &mut HashSet::new(),
+  )?;
+
+  serde_yaml::from_value(resolved).context("could not extract serde value from final decoding")
 }
 
 fn extract_state_from_decoding(

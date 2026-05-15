@@ -27,7 +27,13 @@ pub struct ProtocolFileParameters {
 pub struct HookLister {
   pub expression: ExpressionValue,
   pub location: String,
-  pub decoding: Decoding,
+  /// Name of a decoding declared in the top-level `decodings:` map.
+  ///
+  /// Inline objects are no longer accepted — every hook must reference an
+  /// existing decoding by name. Tooling (such as the DBC transcoder on the
+  /// server) is expected to lift any inline shapes out into `decodings:`
+  /// before the YAML is fed into the loader.
+  pub decoding: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -36,13 +42,6 @@ pub struct DerivedMessageLister {
   pub location: String,
   pub init: String,
   pub lua: String,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum Decoding {
-  Name(String),
-  Inline(Arc<DecodingSchema>),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

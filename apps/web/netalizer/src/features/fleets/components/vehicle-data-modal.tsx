@@ -39,7 +39,8 @@ function formatBytes(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-const ACCEPTED_EXTENSIONS = ".pcap,.pcapng,.blf,.asc,.mf4,.csv,.parquet";
+const ACCEPTED_EXTENSIONS =
+  ".pcap,.pcapng,.blf,.asc,.mf4,.csv,.parquet,.zst,.pcap.zst,.pcapng.zst,.mf4.zst";
 
 export function VehicleDataModal({
   open,
